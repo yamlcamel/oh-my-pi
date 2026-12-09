@@ -29,32 +29,32 @@ provider "factory-droid" {
 	// clients ship this list and narrow it per account with feature flags, org
 	// policy and live routing (discovery/factory-droid.ts). The rows never enter
 	// models.json: gated models must stay hidden until live flags prove access,
-	// and each account rebuilds them on its residency host and wire path. Cost is
-	// zero here because Factory bills credits; `list-price-from` supplies the
-	// upstream list price shown beside the credit rate.
+	// and each account rebuilds them on its residency host and wire path. Factory
+	// bills credits; a row's cost is the upstream list price shown beside the
+	// credit rate, zero where none is known.
 	seed api="factory-droid-agent" base-url="https://api.factory.ai" bundle="never" {
 		model "claude-fable-5.2" name="Fable 5.2" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=8 output=40 cache-read=0.2 cache-write=10
 			limits context=867000 max-tokens=128000
 		}
 		model "claude-fable-5.1" name="Fable 5.1" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=10 output=50 cache-read=0.25 cache-write=12.5
 			limits context=867000 max-tokens=128000
 		}
 		model "claude-fable-5" name="Fable 5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=10 output=50 cache-read=1 cache-write=12.5
 			limits context=867000 max-tokens=128000
 		}
 		model "claude-opus-5-5" name="Opus 5.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=4 output=20 cache-read=0.2 cache-write=5
 			limits context=872000 max-tokens=128000
 		}
 		model "claude-opus-5-5-fast" name="Opus 5.5 Fast Mode" {
@@ -66,7 +66,7 @@ provider "factory-droid" {
 		model "claude-opus-5" name="Opus 5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=5 output=25 cache-read=0.5 cache-write=6.25
 			limits context=867000 max-tokens=128000
 		}
 		model "claude-opus-5-fast" name="Opus 5 Fast Mode" {
@@ -78,7 +78,7 @@ provider "factory-droid" {
 		model "claude-opus-4-8" name="Opus 4.8" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=5 output=25 cache-read=0.5 cache-write=6.25
 			limits context=867000 max-tokens=128000
 		}
 		model "claude-opus-4-8-fast" name="Opus 4.8 Fast Mode" {
@@ -90,61 +90,61 @@ provider "factory-droid" {
 		model "claude-opus-4-7" name="Opus 4.7" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=5 output=25 cache-read=0.5 cache-write=6.25
 			limits context=867000 max-tokens=128000
 		}
 		model "claude-opus-4-6" name="Opus 4.6" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=5 output=25 cache-read=0.5 cache-write=6.25
 			limits context=867000 max-tokens=128000
 		}
 		model "claude-opus-4-5-20251101" name="Opus 4.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=5 output=25 cache-read=0.5 cache-write=6.25
 			limits context=180000 max-tokens=64000
 		}
 		model "claude-sonnet-5-5" name="Sonnet 5.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=10 cache-read=0.1 cache-write=2.5
 			limits context=872000 max-tokens=128000
 		}
 		model "claude-sonnet-5" name="Sonnet 5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=10 cache-read=0.2 cache-write=2.5
 			limits context=872000 max-tokens=128000
 		}
 		model "claude-sonnet-4-6" name="Sonnet 4.6" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=3 output=15 cache-read=0.3 cache-write=3.75
 			limits context=931000 max-tokens=64000
 		}
 		model "claude-sonnet-4-5-20250929" name="Sonnet 4.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=3 output=15 cache-read=0.3 cache-write=3.75
 			limits context=180000 max-tokens=32000
 		}
 		model "claude-haiku-5-5" name="Haiku 5.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.1 output=0.5 cache-read=0.01 cache-write=0.125
 			limits context=872000 max-tokens=128000
 		}
 		model "claude-haiku-4-5-20251001" name="Haiku 4.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1 output=5 cache-read=0.1 cache-write=1.25
 			limits context=180000 max-tokens=32000
 		}
 		model "gpt-6-astra" name="GPT-6 Astra" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=10 output=50 cache-read=1 cache-write=12.5
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-6-astra-ultrafast" name="GPT-6 Astra Ultra Fast" {
@@ -168,13 +168,13 @@ provider "factory-droid" {
 		model "gpt-6.1-terra" name="GPT-6.1 Terra" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1 output=5 cache-read=0.05 cache-write=1.25
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-6-sol" name="GPT-6 Sol" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=10 cache-read=0.2 cache-write=2.5
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-6-sol-fast" name="GPT-6 Sol Fast Mode" {
@@ -186,7 +186,7 @@ provider "factory-droid" {
 		model "gpt-6-luna" name="GPT-6 Luna" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.1 output=0.5 cache-read=0.01 cache-write=0.125
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-6-luna-fast" name="GPT-6 Luna Fast Mode" {
@@ -198,7 +198,7 @@ provider "factory-droid" {
 		model "gpt-5.6-sol" name="GPT-5.6 Sol" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=5 output=30 cache-read=0.5 cache-write=6.25
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-5.6-sol-fast" name="GPT-5.6 Sol Fast Mode" {
@@ -210,19 +210,19 @@ provider "factory-droid" {
 		model "gpt-5.6-terra" name="GPT-5.6 Terra" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=12 cache-read=0.2 cache-write=2.5
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-5.6-luna" name="GPT-5.6 Luna" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.2 output=1.2 cache-read=0.02 cache-write=0.25
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-5.5" name="GPT-5.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=5 output=30 cache-read=0.5 cache-write=0
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-5.5-fast" name="GPT-5.5 Fast Mode" {
@@ -234,13 +234,13 @@ provider "factory-droid" {
 		model "gpt-5.5-pro" name="GPT-5.5 Pro" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=30 output=180 cache-read=0 cache-write=0
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-5.4" name="GPT-5.4" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2.5 output=15 cache-read=0.25 cache-write=0
 			limits context=922000 max-tokens=128000
 		}
 		model "gpt-5.4-fast" name="GPT-5.4 Fast Mode" {
@@ -252,7 +252,7 @@ provider "factory-droid" {
 		model "gpt-5.4-mini" name="GPT-5.4 Mini" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.75 output=4.5 cache-read=0.075 cache-write=0
 			limits context=272000 max-tokens=128000
 		}
 		model "gpt-5.4-mini-fast" name="GPT-5.4 Mini Fast Mode" {
@@ -264,7 +264,7 @@ provider "factory-droid" {
 		model "gpt-5.3-codex" name="GPT-5.3-Codex" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1.75 output=14 cache-read=0.175 cache-write=0
 			limits context=272000 max-tokens=128000
 		}
 		model "gpt-5.3-codex-fast" name="GPT-5.3-Codex Fast Mode" {
@@ -276,7 +276,7 @@ provider "factory-droid" {
 		model "gpt-5.2" name="GPT-5.2" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1.75 output=14 cache-read=0.175 cache-write=0
 			limits context=272000 max-tokens=128000
 		}
 		model "garnet-07-15" name="Garnet 07/15 (Preview)" {
@@ -288,67 +288,67 @@ provider "factory-droid" {
 		model "gemini-4-neon" name="Gemini 4 Neon" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=3 output=15 cache-read=0.15 cache-write=0
 			limits context=1048576 max-tokens=65536
 		}
 		model "gemini-4-hydrogen" name="Gemini 4 Hydrogen" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1.5 output=7.5 cache-read=0.075 cache-write=0
 			limits context=1000000 max-tokens=65536
 		}
 		model "gemini-4-carbon" name="Gemini 4 Carbon" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=10 cache-read=0.1 cache-write=0
 			limits context=934464 max-tokens=65536
 		}
 		model "gemini-4-argon" name="Gemini 4 Argon" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=10 cache-read=0.1 cache-write=0
 			limits context=934464 max-tokens=65536
 		}
 		model "gemini-3.1-pro-preview" name="Gemini 3.1 Pro" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=12 cache-read=0.2 cache-write=0
 			limits context=1000000 max-tokens=65536
 		}
 		model "gemini-3.8-flash" name="Gemini 3.8 Flash" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.75 output=3.75 cache-read=0.075 cache-write=0
 			limits context=1000000 max-tokens=65536
 		}
 		model "gemini-3.7-flash" name="Gemini 3.7 Flash" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.75 output=3.75 cache-read=0.075 cache-write=0
 			limits context=1000000 max-tokens=65536
 		}
 		model "gemini-3.6-flash" name="Gemini 3.6 Flash" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.75 output=3.75 cache-read=0.075 cache-write=0
 			limits context=1000000 max-tokens=65536
 		}
 		model "gemini-3.5-flash" name="Gemini 3.5 Flash" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1.5 output=9 cache-read=0.15 cache-write=0
 			limits context=1000000 max-tokens=65536
 		}
 		model "gemini-3-flash-preview" name="Gemini 3 Flash" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.5 output=3 cache-read=0.05 cache-write=0
 			limits context=1000000 max-tokens=65536
 		}
 		model "inkling" name="Inkling" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1 output=4.05 cache-read=0.17 cache-write=0
 			limits context=1007232 max-tokens=32768
 		}
 		model "mistral-large-4" name="Mistral Large 4" {
@@ -366,43 +366,43 @@ provider "factory-droid" {
 		model "glm-5.3-flash" name="GLM-5.3-Flash" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.15 output=0.5 cache-read=0.03 cache-write=0
 			limits context=917504 max-tokens=131072
 		}
 		model "glm-5.3" name="GLM-5.3" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1.4 output=4.4 cache-read=0.26 cache-write=0
 			limits context=908928 max-tokens=131072
 		}
 		model "glm-5.2" name="GLM-5.2" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=1.4 output=4.4 cache-read=0.26 cache-write=0
 			limits context=908928 max-tokens=131072
 		}
 		model "glm-5.2-fast" name="GLM-5.2 Fast" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2.1 output=6.6 cache-read=0.21 cache-write=0
 			limits context=393216 max-tokens=131072
 		}
 		model "kimi-k3.1-pro" name="Kimi K3.1 Pro" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=10 cache-read=0.2 cache-write=2
 			limits context=868928 max-tokens=131072
 		}
 		model "kimi-k3" name="Kimi K3" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=3 output=15 cache-read=0.3 cache-write=0
 			limits context=196608 max-tokens=65536
 		}
 		model "qwen3.8-max" name="Qwen3.8 Max" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=6 cache-read=0.25 cache-write=0
 			limits context=131072 max-tokens=131072
 		}
 		model "nemotron-3.5-super" name="Nemotron 3.5 Super" {
@@ -414,7 +414,7 @@ provider "factory-droid" {
 		model "nemotron-3-ultra" name="Nemotron 3 Ultra" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.6 output=2.4 cache-read=0.12 cache-write=0
 			limits context=136464 max-tokens=65536
 		}
 		model "muse-spark-open" name="Muse Spark Open" {
@@ -444,49 +444,49 @@ provider "factory-droid" {
 		model "deepseek-v4.1-flash-1017" name="DeepSeek V4.1 Flash 1017" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.3 output=1.2 cache-read=0.006 cache-write=0
 			limits context=908928 max-tokens=131072
 		}
 		model "deepseek-v4.1-flash" name="DeepSeek V4.1 Flash" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.3 output=1.2 cache-read=0.006 cache-write=0
 			limits context=908928 max-tokens=131072
 		}
 		model "deepseek-v4-flash-0731" name="DeepSeek V4 Flash 0731" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.175 output=0.35 cache-read=0.035 cache-write=0
 			limits context=908928 max-tokens=131072
 		}
 		model "deepseek-v4-pro" name="DeepSeek V4 Pro" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.435 output=0.87 cache-read=0.003625 cache-write=0
 			limits context=908928 max-tokens=131072
 		}
 		model "minimax-m3" name="MiniMax M3" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.3 output=1.2 cache-read=0.06 cache-write=0
 			limits context=448000 max-tokens=64000
 		}
 		model "grok-4.7" name="Grok 4.7" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=6 cache-read=0.5 cache-write=0
 			limits context=436644 max-tokens=63356
 		}
 		model "grok-4.6" name="Grok 4.6" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=6 cache-read=0.5 cache-write=0
 			limits context=200000 max-tokens=63356
 		}
 		model "grok-4.5" name="Grok 4.5" {
 			reasoning #true
 			input "text" "image"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=2 output=6 cache-read=0.3 cache-write=0
 			limits context=200000 max-tokens=63356
 		}
 		model "atlas-07-21" name="Atlas 07/21 (Preview)" {
@@ -504,7 +504,7 @@ provider "factory-droid" {
 		model "minimax-m2.7" name="MiniMax M2.7" {
 			reasoning #true
 			input "text"
-			cost input=0 output=0 cache-read=0 cache-write=0
+			cost input=0.3 output=1.2 cache-read=0.06 cache-write=0
 			limits context=196600 max-tokens=64000
 		}
 		// `generate_image` models, in the CLI's tool preference order. GPT Image 2
@@ -553,7 +553,7 @@ provider "factory-droid" {
 
 	// Per-model registry entries: live-routing family, upstream rotation (first
 	// entry is the default `x-api-provider`), region overrides, Standard Credits
-	// rates, list-price source, org-policy aliases, the effort ladder (an off/none
+	// rates, org-policy aliases, the effort ladder (an off/none
 	// rung means `thinking-requires-effort #false`), and account gates. A credit
 	// promotion is two dated `effective-rates` cards copied from the droid
 	// release's model registry: the discounted `input` from its start and the
@@ -564,7 +564,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic"
 		region-upstreams-eu
 		credit-rates { input 3.2; output 5 }
-		list-price-from "anthropic" "claude-fable-5-2"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -578,7 +577,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic"
 		region-upstreams-eu "vertex_anthropic"
 		credit-rates { input 4; output 5; cache-read 0.025 }
-		list-price-from "anthropic" "claude-fable-5-1"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -589,7 +587,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic"
 		region-upstreams-eu "vertex_anthropic"
 		credit-rates { input 4; output 5 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -599,7 +596,6 @@ provider "factory-droid" {
 		routing-family "anthropic"
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic" "azure_anthropic" "snowflake"
 		credit-rates { input 1.6; output 5; cache-read 0.05 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -618,7 +614,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic" "azure_anthropic" "snowflake"
 		region-upstreams-eu "vertex_anthropic" "bedrock_anthropic"
 		credit-rates { input 2 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -637,7 +632,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic" "azure_anthropic" "snowflake"
 		region-upstreams-eu "vertex_anthropic" "bedrock_anthropic"
 		credit-rates { input 2 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -656,7 +650,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic"
 		region-upstreams-eu "vertex_anthropic" "bedrock_anthropic"
 		credit-rates { input 2 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -665,7 +658,6 @@ provider "factory-droid" {
 		routing-family "anthropic"
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic" "azure_anthropic" "snowflake"
 		credit-rates { input 2 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -675,7 +667,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic"
 		region-upstreams-us "vertex_anthropic" "bedrock_anthropic"
 		credit-rates { input 2 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #false
 		default-reasoning-off #true
@@ -684,7 +675,6 @@ provider "factory-droid" {
 		routing-family "anthropic"
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic" "azure_anthropic"
 		credit-rates { input 0.8; output 5; cache-read 0.05 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -694,7 +684,6 @@ provider "factory-droid" {
 		routing-family "anthropic"
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic" "azure_anthropic"
 		credit-rates { input 0.8; output 5 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -703,7 +692,6 @@ provider "factory-droid" {
 		routing-family "anthropic"
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic"
 		credit-rates { input 1.2 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -713,7 +701,6 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic"
 		region-upstreams-us "vertex_anthropic" "bedrock_anthropic"
 		credit-rates { input 1.2 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #false
 		default-reasoning-off #true
@@ -722,7 +709,6 @@ provider "factory-droid" {
 		routing-family "anthropic"
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic" "azure_anthropic"
 		credit-rates { input 0.04; output 5 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "medium"
@@ -733,17 +719,22 @@ provider "factory-droid" {
 		upstream-rotation "anthropic" "vertex_anthropic" "bedrock_anthropic"
 		region-upstreams-us "vertex_anthropic" "bedrock_anthropic"
 		credit-rates { input 0.4 }
-		list-price-from "anthropic"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #false
 		default-reasoning-off #true
 	}
 	models "gpt-6-astra" {
+		long-context-cost {
+			input-threshold 272000
+			input 20
+			output 75
+			cache-read 2
+			cache-write 25
+		}
 		routing-family "openai"
 		upstream-rotation "openai" "bedrock_openai" "snowflake" "azure_openai"
 		region-upstreams-eu
 		credit-rates { input 4; output 5 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -784,21 +775,33 @@ provider "factory-droid" {
 		}
 	}
 	models "gpt-6.1-terra" {
+		long-context-cost {
+			input-threshold 272000
+			input 2
+			output 7.5
+			cache-read 0.1
+			cache-write 2.5
+		}
 		routing-family "openai"
 		upstream-rotation "openai"
 		credit-rates { input 0.4; output 5; cache-read 0.05 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "medium"
 		entitlement { feature-flag "gpt_6_1_terra" }
 	}
 	models "gpt-6-sol" {
+		long-context-cost {
+			input-threshold 272000
+			input 4
+			output 15
+			cache-read 0.4
+			cache-write 5
+		}
 		routing-family "openai"
 		upstream-rotation "openai" "bedrock_openai" "azure_openai"
 		region-upstreams-eu "openai"
 		credit-rates { input 0.8; output 5 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "medium"
@@ -813,11 +816,17 @@ provider "factory-droid" {
 		entitlement { base-variant "gpt-6-sol" }
 	}
 	models "gpt-6-luna" {
+		long-context-cost {
+			input-threshold 272000
+			input 0.2
+			output 0.75
+			cache-read 0.02
+			cache-write 0.25
+		}
 		routing-family "openai"
 		upstream-rotation "openai" "bedrock_openai" "azure_openai"
 		region-upstreams-eu "openai"
 		credit-rates { input 0.04; output 5 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "medium"
@@ -832,6 +841,13 @@ provider "factory-droid" {
 		entitlement { base-variant "gpt-6-luna" }
 	}
 	models "gpt-5.6-sol" {
+		long-context-cost {
+			input-threshold 272000
+			input 8
+			output 30
+			cache-read 0.8
+			cache-write 10
+		}
 		routing-family "openai"
 		upstream-rotation "openai" "bedrock_openai" "azure_openai" "snowflake" "databricks"
 		region-upstreams-eu "openai"
@@ -849,7 +865,6 @@ provider "factory-droid" {
 				}
 			}
 		}
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "medium"
@@ -878,21 +893,33 @@ provider "factory-droid" {
 		entitlement { base-variant "gpt-5.6-sol" }
 	}
 	models "gpt-5.6-terra" {
+		long-context-cost {
+			input-threshold 272000
+			input 4
+			output 18
+			cache-read 0.4
+			cache-write 5
+		}
 		routing-family "openai"
 		upstream-rotation "openai" "bedrock_openai" "azure_openai" "snowflake" "databricks"
 		region-upstreams-eu "openai"
 		credit-rates { input 0.8; output 6 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "medium"
 	}
 	models "gpt-5.6-luna" {
+		long-context-cost {
+			input-threshold 272000
+			input 0.4
+			output 1.8
+			cache-read 0.04
+			cache-write 0.5
+		}
 		routing-family "openai"
 		upstream-rotation "openai" "bedrock_openai" "azure_openai" "snowflake" "databricks"
 		region-upstreams-eu "openai"
 		credit-rates { input 0.08; output 6 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "medium"
@@ -902,7 +929,6 @@ provider "factory-droid" {
 		upstream-rotation "openai" "bedrock_openai" "azure_openai" "databricks"
 		region-upstreams-eu "openai"
 		credit-rates { input 2; output 6 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -920,7 +946,6 @@ provider "factory-droid" {
 		routing-family "openai"
 		upstream-rotation "openai"
 		credit-rates { input 12; output 6 }
-		list-price-from "openai"
 		thinking-efforts "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -930,7 +955,6 @@ provider "factory-droid" {
 		upstream-rotation "openai" "bedrock_openai" "azure_openai" "databricks"
 		region-upstreams-eu "openai"
 		credit-rates { input 1; output 6 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -954,7 +978,6 @@ provider "factory-droid" {
 		routing-family "openai"
 		upstream-rotation "openai" "azure_openai"
 		credit-rates { input 0.3; output 6 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -973,7 +996,6 @@ provider "factory-droid" {
 		upstream-rotation "openai" "azure_openai"
 		region-upstreams-us
 		credit-rates { input 0.7 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -992,7 +1014,6 @@ provider "factory-droid" {
 		routing-family "openai"
 		upstream-rotation "openai" "azure_openai"
 		credit-rates { input 0.7 }
-		list-price-from "openai"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #false
 		thinking-default-level "low"
@@ -1018,7 +1039,6 @@ provider "factory-droid" {
 			output 5
 			cache-read 0.05
 		}
-		list-price-from "google"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1036,7 +1056,6 @@ provider "factory-droid" {
 			output 5
 			cache-read 0.05
 		}
-		list-price-from "google"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1046,6 +1065,22 @@ provider "factory-droid" {
 	// Its list price is the Gemini API row's, where the Gemini class rules
 	// (classes/gemini.kdl) carry Google's $2/$10 until 2026-11-30, then $4/$20.
 	models "gemini-4-carbon" {
+		// List price: $2/$10 (cache read $0.10), $4/$20 (cache read $0.20) from 2026-12-01.
+		cost-patch {
+			input 2
+			output 10
+			cache-read 0.1
+			cache-write 0
+			effective-rates {
+				list-price {
+					effective-from "2026-12-01T08:00:00Z"
+					input 4
+					output 20
+					cache-read 0.2
+					cache-write 0
+				}
+			}
+		}
 		routing-family "google"
 		upstream-rotation "google"
 		region-upstreams-us
@@ -1064,7 +1099,6 @@ provider "factory-droid" {
 				}
 			}
 		}
-		list-price-from "google"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -1072,6 +1106,22 @@ provider "factory-droid" {
 	}
 	// Launches Global-only: Factory serves it from neither US nor EU inference.
 	models "gemini-4-argon" {
+		// List price: $2/$10 (cache read $0.10), $4/$20 (cache read $0.20) from 2026-12-01.
+		cost-patch {
+			input 2
+			output 10
+			cache-read 0.1
+			cache-write 0
+			effective-rates {
+				list-price {
+					effective-from "2026-12-01T08:00:00Z"
+					input 4
+					output 20
+					cache-read 0.2
+					cache-write 0
+				}
+			}
+		}
 		routing-family "google"
 		upstream-rotation "google"
 		region-upstreams-us
@@ -1090,7 +1140,6 @@ provider "factory-droid" {
 				}
 			}
 		}
-		list-price-from "google"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "medium"
@@ -1101,7 +1150,6 @@ provider "factory-droid" {
 		upstream-rotation "google"
 		region-upstreams-us
 		credit-rates { input 0.8 }
-		list-price-from "google"
 		policy-aliases "gemini-3-pro-preview"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #true
@@ -1125,7 +1173,6 @@ provider "factory-droid" {
 				}
 			}
 		}
-		list-price-from "google"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1148,7 +1195,6 @@ provider "factory-droid" {
 				}
 			}
 		}
-		list-price-from "google"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1158,7 +1204,6 @@ provider "factory-droid" {
 		upstream-rotation "google"
 		region-upstreams-eu "google"
 		credit-rates { input 0.6; output 5 }
-		list-price-from "google"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1168,7 +1213,6 @@ provider "factory-droid" {
 		upstream-rotation "google"
 		region-upstreams-eu "google"
 		credit-rates { input 0.6 }
-		list-price-from "google"
 		thinking-efforts "minimal" "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1178,7 +1222,6 @@ provider "factory-droid" {
 		upstream-rotation "google"
 		region-upstreams-us
 		credit-rates { input 0.2 }
-		list-price-from "google"
 		thinking-efforts "minimal" "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1204,13 +1247,12 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks"
 		credit-rates { input 0.4; output 4.05; cache-read 0.17 }
-		list-price-from "fireworks"
 		thinking-efforts "minimal" "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
 	}
-	// Factory bills the Standard list-price ceiling, above the bundled Mistral
-	// row, so no list price is borrowed.
+	// Factory bills the Standard list-price ceiling, so the row carries no
+	// upstream list price.
 	models "mistral-large-4" {
 		routing-family "factory"
 		upstream-rotation "mistral"
@@ -1235,7 +1277,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks" "baseten" "databricks"
 		credit-rates { input 0.06; output 3.34; cache-read 0.2 }
-		list-price-from "fireworks"
 		thinking-efforts "low" "high" "max"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1246,7 +1287,6 @@ provider "factory-droid" {
 		region-upstreams-global "fireworks" "baseten" "databricks"
 		region-upstreams-eu "mistral"
 		credit-rates { input 0.56; output 3.15 }
-		list-price-from "fireworks"
 		thinking-efforts "low" "high" "max"
 		thinking-requires-effort #true
 		thinking-default-level "max"
@@ -1258,7 +1298,6 @@ provider "factory-droid" {
 		region-upstreams-eu "mistral"
 		region-limits-eu { context-window 200000; max-tokens 65536 }
 		credit-rates { input 0.56; output 3.15 }
-		list-price-from "fireworks"
 		policy-aliases "glm-5.1"
 		thinking-efforts "high" "max"
 		thinking-requires-effort #false
@@ -1268,7 +1307,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "baseten"
 		credit-rates { input 0.84; output 3.2 }
-		list-price-from "fireworks"
 		policy-aliases "glm-5p2-fast"
 		thinking-efforts "high" "max"
 		thinking-requires-effort #false
@@ -1279,7 +1317,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks" "baseten" "databricks"
 		credit-rates { input 0.8; output 5 }
-		list-price-from "kimi-code" "k3.1-pro"
 		thinking-efforts "low" "high" "max"
 		thinking-requires-effort #true
 		thinking-default-level "max"
@@ -1289,7 +1326,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks" "baseten" "databricks"
 		credit-rates { input 1.2; output 5 }
-		list-price-from "fireworks"
 		thinking-efforts "low" "high" "max"
 		// Native Factory exposes off even though direct K3 deployments do not.
 		thinking-requires-effort #false
@@ -1299,7 +1335,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks"
 		credit-rates { input 0.8; output 3 }
-		list-price-from "fireworks"
 		thinking-efforts "low" "medium" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "xhigh"
@@ -1317,7 +1352,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "baseten" "fireworks"
 		credit-rates { input 0.24; output 4 }
-		list-price-from "baseten" "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B"
 		thinking-efforts "high"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -1326,7 +1360,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "baseten"
 		credit-rates { input 0.5; output 3.4; cache-read 0.12 }
-		list-price-from "meta" "muse-spark-1.2"
 		thinking-efforts "low" "medium" "high" "xhigh" "max"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1337,7 +1370,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks"
 		credit-rates { input 0.5; output 3.4; cache-read 0.12 }
-		list-price-from "meta"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1349,7 +1381,6 @@ provider "factory-droid" {
 		upstream-rotation "google"
 		region-upstreams-us
 		credit-rates { input 0.5; output 3.4; cache-read 0.12 }
-		list-price-from "meta"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1368,7 +1399,6 @@ provider "factory-droid" {
 		upstream-rotation "fireworks" "baseten" "databricks"
 		credit-rates { input 0.12; output 4; cache-read 0.024 }
 		// No bundled Fireworks row for the 1017 slug; Fireworks prices it like V4.1 Flash.
-		list-price-from "fireworks" "deepseek-v4.1-flash"
 		thinking-efforts "low" "high" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -1378,7 +1408,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks" "baseten" "databricks"
 		credit-rates { input 0.12; output 4; cache-read 0.024 }
-		list-price-from "fireworks"
 		thinking-efforts "low" "high" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -1387,7 +1416,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks" "baseten"
 		credit-rates { input 0.176; output 3; cache-read 0.032 }
-		list-price-from "fireworks"
 		thinking-efforts "low" "high" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -1397,7 +1425,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks" "baseten"
 		credit-rates { input 0.528; output 3; cache-read 0.034 }
-		list-price-from "fireworks"
 		thinking-efforts "low" "high" "max"
 		thinking-requires-effort #false
 		thinking-default-level "high"
@@ -1407,35 +1434,46 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks"
 		credit-rates { input 0.12; output 4 }
-		list-price-from "fireworks"
 		thinking-efforts "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"
 	}
 	models "grok-4.7" {
+		long-context-cost {
+			input-threshold 200000
+			input-threshold-inclusive #true
+			multiplier 2
+		}
 		routing-family "xai"
 		upstream-rotation "xai"
 		credit-rates { input 0.8; output 3; cache-read 0.25 }
-		list-price-from "xai"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "high"
 	}
 	models "grok-4.6" {
+		long-context-cost {
+			input-threshold 200000
+			input-threshold-inclusive #true
+			multiplier 2
+		}
 		routing-family "xai"
 		upstream-rotation "xai"
 		credit-rates { input 0.8; output 3; cache-read 0.25 }
-		list-price-from "xai"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-requires-effort #true
 		thinking-default-level "high"
 	}
 	models "grok-4.5" {
+		long-context-cost {
+			input-threshold 200000
+			input-threshold-inclusive #true
+			multiplier 2
+		}
 		routing-family "xai"
 		upstream-rotation "xai"
 		region-upstreams-us
 		credit-rates { input 0.8; output 3; cache-read 0.15 }
-		list-price-from "xai"
 		thinking-efforts "low" "medium" "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"
@@ -1464,7 +1502,6 @@ provider "factory-droid" {
 		routing-family "factory"
 		upstream-rotation "fireworks"
 		credit-rates { input 0.12; output 4 }
-		list-price-from "fireworks"
 		thinking-efforts "high"
 		thinking-requires-effort #true
 		thinking-default-level "high"

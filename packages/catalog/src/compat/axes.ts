@@ -774,7 +774,6 @@ export const AXES: Readonly<Record<string, AxisDef>> = {
 	 * List price borrowed from a bundled catalog row: provider id, then the
 	 * row id when it differs from the model's own. Absent means no list price.
 	 */
-	"list-price-from": { key: "listPriceFrom", set: "catalog", shape: "array" },
 	/** Provider family whose live routing defaults apply to the model. */
 	"routing-family": {
 		key: "routingFamily",

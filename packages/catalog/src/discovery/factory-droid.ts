@@ -8,7 +8,6 @@ import {
 import { hasModelScopedEffortLadder, resolveModelPolicy } from "../compat/resolve";
 import { serverSideFallbackModels } from "../compat/server-side-fallback";
 import type { RequestPolicy } from "../compat/types";
-import { getBundledModel, isGeneratedProvider } from "../models";
 import type { FetchImpl, ModelSpec, ThinkingConfig, ThinkingControlMode } from "../types";
 import {
 	type AccountScope,
@@ -295,13 +294,6 @@ export function buildFactoryDroidModel(
 	{ spec, policy }: FactoryDroidRegistryModel,
 	options: FactoryDroidModelBuildOptions = {},
 ): ModelSpec<"factory-droid-agent"> {
-	// Runtime-unsafe lookup by design: a models.json regen can drop a referenced
-	// id, and a missing reference must keep the seed's zero cost, not break discovery.
-	const priceRef = policy.listPriceFrom;
-	const reference =
-		priceRef && isGeneratedProvider(priceRef.provider)
-			? getBundledModel(priceRef.provider, priceRef.modelId)
-			: undefined;
 	const model: ModelSpec<"factory-droid-agent"> = {
 		id: spec.id,
 		name: spec.name,
@@ -310,7 +302,7 @@ export function buildFactoryDroidModel(
 		baseUrl: factoryDroidWireBaseUrl(policy.wire, options.region),
 		reasoning: true,
 		input: [...spec.input],
-		cost: { ...(reference?.cost ?? spec.cost) },
+		cost: { ...spec.cost },
 		...factoryDroidRegionalLimits(policy, resolveFactoryDroidInferenceRegion(options)),
 		...(options.orgId ? { factoryDroidOrgId: options.orgId } : {}),
 		...(policy.creditRates ? { factoryDroidCredits: policy.creditRates.input } : {}),

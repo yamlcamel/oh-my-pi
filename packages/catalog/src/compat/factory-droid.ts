@@ -56,8 +56,6 @@ export interface FactoryDroidModelPolicy {
 	limits: FactoryDroidLimits;
 	euLimits: Partial<FactoryDroidLimits>;
 	creditRates?: FactoryDroidCreditRates;
-	/** Bundled catalog row whose list price the model shows. */
-	listPriceFrom?: { provider: string; modelId: string };
 	/** Provider family whose live routing defaults apply. */
 	routingFamily?: string;
 	/** Other ids organization policy may use for the model. */
@@ -96,7 +94,6 @@ function readPolicy(spec: ModelSpec<"factory-droid-agent">): FactoryDroidModelPo
 	const credits = isRecord(catalog.creditRates) ? catalog.creditRates : {};
 	const entitlement = isRecord(catalog.entitlement) ? catalog.entitlement : {};
 	const creditInput = numberField(credits, "input");
-	const [priceProvider, priceModelId] = stringList(catalog.listPriceFrom) ?? [];
 	const euContextWindow = numberField(euLimits, "contextWindow");
 	const euMaxTokens = numberField(euLimits, "maxTokens");
 	const creditOutput = numberField(credits, "output");
@@ -125,9 +122,6 @@ function readPolicy(spec: ModelSpec<"factory-droid-agent">): FactoryDroidModelPo
 				...(creditCacheRead !== undefined && { cacheRead: creditCacheRead }),
 				...(creditCards.length > 0 && { effectiveRates: creditCards }),
 			},
-		}),
-		...(priceProvider !== undefined && {
-			listPriceFrom: { provider: priceProvider, modelId: priceModelId ?? spec.id },
 		}),
 		...(typeof catalog.routingFamily === "string" && { routingFamily: catalog.routingFamily }),
 		policyAliases: stringList(catalog.policyAliases) ?? [],

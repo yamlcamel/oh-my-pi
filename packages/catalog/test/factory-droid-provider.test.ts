@@ -239,6 +239,13 @@ describe("Factory Droid model builder", () => {
 		expect(model.cost).toEqual(zeroCost);
 		expect(quotaTierFor("factory-droid", "mistral-large-4")).toBe("core");
 	});
+
+	it("prices registry models at their upstream list price, long-context tier included", () => {
+		const opus = buildModel(buildFactoryDroidModel(registryModel("claude-opus-4-6")));
+		expect(opus.cost).toEqual({ input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 });
+		const astra = buildModel(buildFactoryDroidModel(registryModel("gpt-6-astra")));
+		expect(astra.cost).toMatchObject({ input: 10, output: 50, longContext: { inputThreshold: 272000, input: 20 } });
+	});
 });
 
 describe("Factory Droid route policy scoping", () => {
