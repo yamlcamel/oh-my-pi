@@ -39,8 +39,7 @@ can be fed bytes as they come.
   text anchors, so `grep -z 'x$'` searched the whole buffer and `$` never
   matched before a NUL.
 - `Cargo.toml`: `publish = false`. The crates.io `Cargo.toml.orig`, `Cargo.lock`
-  and VCS metadata are dropped; `BUILD.bazel` and `rustfmt.toml` are workspace
-  wiring.
+  and VCS metadata are dropped; `rustfmt.toml` is workspace wiring.
 
 Everything else is byte-identical to the 0.1.18 release.
 

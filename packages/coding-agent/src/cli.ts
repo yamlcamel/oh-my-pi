@@ -157,8 +157,8 @@ async function showHelp(config: CliConfig<CommandMetadata>): Promise<void> {
  * compiled binaries and the npm CLI bundle. Version/help paths do not spawn
  * worker modules or serve dashboard assets on a fresh install, so this probe is
  * the minimal end-to-end test that proves those distribution-only paths work.
- * Wired into `scripts/install-tests/run-ci.sh` so binary / source-link /
- * tarball installs all exercise it on every CI run.
+ * Run it with `bun run ci:test:smoke` (source) or `dist/omp --smoke-test`
+ * (compiled binary).
  */
 async function runSmokeTest(): Promise<void> {
 	const { smokeTestSpotlightWorker, smokeTestSyncWorker, startServer } = await import("@oh-my-pi/omp-stats");

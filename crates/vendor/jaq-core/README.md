@@ -19,6 +19,6 @@ pi's `jq` builtin (`crates/pi-builtins/src/jq.rs`) must behave like jq 1.8.2, no
 - `src/load/`: jq's lexer, its bison grammar (the LALR tables of jq 1.8.2's `parser.c`, driven by a port of `yyparse` with its error messages), constant folding for object keys and module metadata, and jq's module search and messages.
 - `src/compile.rs`: jq's compile errors (`$x is not defined`, `f/1 is not defined`, …). Comma chains (`a, b, c, …`) compile iteratively so a long array such as `builtins` does not use one stack frame per element.
 - `src/val.rs`: `ValT` gains `getpath`, `setpath`, `delpaths`, `cmp_op` and `null`.
-- `Cargo.toml` and `BUILD.bazel`: workspace build wiring. The original crate's examples, standalone tests, `arbitrary` support and operator-precedence parser are omitted.
+- `Cargo.toml`: workspace build wiring. The original crate's examples, standalone tests, `arbitrary` support and operator-precedence parser are omitted.
 
 Remove this fork only together with the jq-parity requirement.

@@ -14,6 +14,6 @@ pi's `jq` builtin (`crates/pi-builtins/src/jq.rs`) must behave like jq 1.8.2, no
 - `src/read.rs`, `src/read/`: a port of jq's incremental parser (`jv_parse.c`) with its error messages and positions, `--seq`, `--stream`, `--stream-errors`, number literals as jq's decimal library reads them, and UTF-8 repair. Parsing fails past `MAX_DEPTH` (10000, jq's `MAX_PARSING_DEPTH`) nested arrays and objects. Replaces the hifijson-based reader.
 - `src/write.rs`: jq's string escaping (`jvp_dump_string`), including invalid UTF-8 repair and `--ascii-output`. A value nested deeper than `MAX_DEPTH` (10000, jq's `MAX_PRINT_DEPTH`) prints as `TOO_DEEP` (`<skipped: too deep>`), which bounds the recursion of `Display`, `tojson` and `write`.
 - `src/funs.rs`: `fromjson`, `tojson` and `tostring` as jq's natives.
-- `Cargo.toml` and `BUILD.bazel`: workspace build wiring. The original crate's tests and its `serde` feature are omitted.
+- `Cargo.toml`: workspace build wiring. The original crate's tests and its `serde` feature are omitted.
 
 Remove this fork only together with the jq-parity requirement.

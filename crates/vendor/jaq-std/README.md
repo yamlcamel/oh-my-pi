@@ -14,6 +14,6 @@ pi's `jq` builtin (`crates/pi-builtins/src/jq.rs`) must behave like jq 1.8.2, no
 - `src/time.rs`: jq's date functions on top of the C library's semantics (`timegm`, `mktime`, `strftime`, `strptime`) and jq's messages.
 - `src/math.rs`: jq's full set of math builtins, taking the functions jq gets from the C library from `libm`.
 - `src/input.rs`: `input` raises `"break"` once the inputs run out, as jq's `f_input`.
-- `Cargo.toml` and `BUILD.bazel`: workspace build wiring. The original crate's tests and the `regex-bites`, `aho-corasick`, `base64`, `urlencoding` and `log` dependencies are dropped.
+- `Cargo.toml`: workspace build wiring. The original crate's tests and the `regex-bites`, `aho-corasick`, `base64`, `urlencoding` and `log` dependencies are dropped.
 
 Remove this fork only together with the jq-parity requirement.

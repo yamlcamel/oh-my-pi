@@ -1,10 +1,8 @@
 #!/usr/bin/env bun
 /**
  * `bun setup` entrypoint. Chains the four setup steps (install → native
- * addon build → coding-agent link → omp link). The native host build uses
- * the local Cargo/N-API backend by default; set
- * `OMP_NATIVE_BUILD_BACKEND=bazel` to opt into bazel. Flags after `--` are
- * appended to the native build invocation.
+ * addon build → coding-agent link → omp link). The native addon builds for
+ * this machine through Cargo/N-API (`scripts/build-natives.ts`).
  *
  * On Windows the final `link omp` step runs natively in this file instead of
  * spawning `sh` (issue #12483): same target check, same global-bin lookup
@@ -14,17 +12,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 const repoRoot = path.join(import.meta.dir, "..");
-
-const argv = process.argv.slice(2);
-const passthrough: string[] = [];
-for (let i = 0; i < argv.length; i++) {
-	const arg = argv[i];
-	if (arg === "--") {
-		passthrough.push(...argv.slice(i + 1));
-		break;
-	}
-	passthrough.push(arg);
-}
 
 interface Step {
 	label: string;
@@ -82,7 +69,7 @@ function linkOmpWindows(repoRoot: string): number {
 
 const steps: Step[] = [
 	{ label: "bun install", cmd: ["bun", "install"] },
-	{ label: "build:native", cmd: ["bun", "run", "build:native", ...passthrough] },
+	{ label: "build:native", cmd: ["bun", "run", "build:native"] },
 	{ label: "coding-agent link", cmd: ["bun", "--cwd=packages/coding-agent", "link"] },
 	{ label: "link omp", cmd: ["sh", "scripts/link-omp.sh"] },
 ];

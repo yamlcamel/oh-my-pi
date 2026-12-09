@@ -10,7 +10,6 @@
 # the context root, so nested build dirs (go-port/*/target, packages/*/dist)
 # were shipped on every build.
 **/target/
-bazel-*
 **/node_modules
 **/dist/
 runs/

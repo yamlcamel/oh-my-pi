@@ -1,9 +1,8 @@
 /**
  * Local napi build: regenerates the TypeScript bindings (native/index.d.ts)
- * and the runtime enum exports, then installs the host addon. This is the
- * default backend for the `host` target (`bun run build` →
- * scripts/bazel-natives.ts); release addons build through Bazel with explicit
- * //:natives-* targets. Host target only — no cross-compilation.
+ * and the runtime enum exports, then installs the host addon. `bun run build`
+ * (scripts/build-natives.ts) runs this and then load-probes the result.
+ * Host target only — no cross-compilation.
  *
  * `OMP_NATIVE_CARGO_PROFILE` selects the cargo profile (default `local`:
  * incremental, unstripped). Image builds set `ci` for a stripped addon.
@@ -65,8 +64,7 @@ const localAddon = resolveLocalHostAddon({ platform: process.platform, arch: pro
 // Pin Rust target-cpu so x64 addons get a reproducible x86-64-v2 ISA floor
 // (hot paths dispatch on runtime CPU features for AVX2 and up) instead of
 // inheriting the host CPU when RUSTFLAGS is unset; generic tuning keeps the
-// dispatched AVX2 loads whole (see _X64_RUSTC_FLAGS in
-// crates/natives/BUILD.bazel). Non-x64 builds keep
+// dispatched AVX2 loads whole. Non-x64 builds keep
 // the target's default CPU features: `-C target-cpu=native` would bake the build
 // host's CPU features into the addon and trips ring 0.17's aarch64-apple
 // const assertion (CAPS_STATIC == MIN_STATIC_FEATURES). Shipping Windows addons

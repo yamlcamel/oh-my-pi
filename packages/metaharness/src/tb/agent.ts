@@ -12,8 +12,8 @@ function shellQuote(value: string): string {
 	return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-async function run(command: string[], cwd?: string): Promise<void> {
-	const process = Bun.spawn(command, { cwd, stdout: "inherit", stderr: "inherit" });
+async function run(command: string[], cwd?: string, env?: Record<string, string>): Promise<void> {
+	const process = Bun.spawn(command, { cwd, env: { ...Bun.env, ...env }, stdout: "inherit", stderr: "inherit" });
 	const exitCode = await process.exited;
 	if (exitCode !== 0) throw new Error(`${command.join(" ")} exited with code ${exitCode}`);
 }
@@ -70,10 +70,9 @@ export async function prepareAgentBinaries(opts: {
 	if (missing.length > 0) {
 		await fs.mkdir(opts.cacheDir, { recursive: true });
 		await refreshCrossNatives(missing, manifest.version);
-		const targets = missing.map(arch => `linux-${arch}`).join(",");
-		await run(["bun", "scripts/ci-release-build-binaries.ts", "--targets", targets], REPO_ROOT);
 		for (const arch of missing) {
-			const source = path.join(CODING_AGENT_DIR, "binaries", `omp-linux-${arch}`);
+			await run(["bun", "scripts/build-binary.ts"], CODING_AGENT_DIR, { CROSS_TARGET: `linux-${arch}` });
+			const source = path.join(CODING_AGENT_DIR, "dist", `omp-linux-${arch}`);
 			const destination = cached[arch]!;
 			if (!(await Bun.file(source).exists())) throw new Error(`Binary build did not produce ${source}`);
 			await Bun.write(destination, Bun.file(source));

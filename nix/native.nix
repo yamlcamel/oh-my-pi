@@ -32,7 +32,7 @@ let
       x86_64-darwin = {
         addon = "pi_natives.darwin-x64.node";
         nativeLibrary = "libpi_natives.dylib";
-        # Mirrors _X64_RUSTC_FLAGS in crates/natives/BUILD.bazel.
+        # Mirrors the x64 RUSTFLAGS in packages/natives/scripts/build-bindings.ts.
         rustFlags = "-C target-cpu=x86-64-v2 -Z tune-cpu=generic";
       };
       x86_64-linux = {

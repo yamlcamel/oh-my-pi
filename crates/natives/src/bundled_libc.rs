@@ -5,13 +5,12 @@
 //! leaving only what 2.17 keeps out of reach: `libc.so.6`, `libpthread.so.0`,
 //! `libdl.so.2` and the dynamic loader. The link binds every caller in the
 //! addon to these (Rust, the C dependencies, omp-shell's `libc::openpty`),
-//! and nothing in the host interposes on them at load time: `BUILD.bazel`'s
-//! `:exports_map` keeps them local, and `build.rs`'s `-Bsymbolic` binds them
-//! in cargo builds.
+//! and nothing in the host interposes on them at load time: `build.rs`'s
+//! `-Bsymbolic` binds them within the addon.
 //!
-//! The set is exactly what the addon references. `scripts/bazel-natives.ts`
-//! rejects a glibc addon that needs any other library, so code that starts
-//! calling another libm function fails the build until it is added here.
+//! The set is exactly what the addon references. Code that starts calling
+//! another libm function brings `libm.so.6` back into `DT_NEEDED` until the
+//! function is added here (`llvm-readelf --dyn-syms` lists the imports).
 
 use std::ffi::{c_char, c_int};
 
