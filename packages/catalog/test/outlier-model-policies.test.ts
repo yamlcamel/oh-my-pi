@@ -15,32 +15,14 @@ test.each([
 	["local", "nemotron-streaming-en-0.6b", "stt"],
 	["local", "whisper-large-v3-turbo", "stt"],
 	["local", "lfm2.5-230m", "tiny"],
-	// Hosted seeds keep the kinds their dedicated runners require.
-	["openai-codex", "gpt-image-2", "image"],
-	["deepinfra", "black-forest-labs/FLUX-2-pro", "image"],
-	["deepinfra", "hexgrad/Kokoro-82M", "tts"],
-	["deepinfra", "Qwen/Qwen3-TTS", "tts"],
-	["deepinfra", "sesame/csm-1b", "tts"],
-	["xai", "grok-tts", "tts"],
-	["xai-oauth", "grok-imagine-image", "image"],
-	["xai-oauth", "grok-tts", "tts"],
 ] as const)("seed %s/%s builds as kind %s", (provider, id, kind) => {
 	expect(buildModel(seedModels(provider).find(model => model.id === id)!).kind).toBe(kind);
 });
 
 test("api-level kinds and chat providers' grounding capability", () => {
-	expect(probe("typesafe", "typesafe").kind).toBe("judge");
 	expect(probe("web", "web-search").kind).toBe("search");
-	const grounding = [
-		["google", "google-generative-ai", "gemini"],
-		["anthropic", "anthropic-messages", "anthropic"],
-		["openai-codex", "openai-codex-responses", "codex"],
-		["xai", "openai-responses", "xai"],
-		["xai-oauth", "openai-responses", "xai"],
-		["openrouter", "openrouter", "openrouter"],
-	] as const;
-	for (const [provider, api, webSearch] of grounding) expect(probe(provider, api).webSearch).toBe(webSearch);
+	expect(probe("github-copilot", "anthropic-messages", "claude-sonnet-4.5").webSearch).toBe("anthropic");
 	// OpenAI grounding excludes Realtime-only models from Responses web search.
-	expect(probe("openai", "openai-responses", "gpt-6-luna").webSearch).toBe("openai");
-	expect(probe("openai", "openai-responses", "gpt-realtime-2.1").webSearch).toBeUndefined();
+	expect(probe("github-copilot", "openai-responses", "gpt-6-luna").webSearch).toBe("openai");
+	expect(probe("github-copilot", "openai-responses", "gpt-realtime-2.1").webSearch).toBeUndefined();
 });

@@ -25,10 +25,6 @@ import {
 	type ModelSpec,
 	type OpenAICompat,
 	type ResolvedAnthropicCompat,
-	type ResolvedBedrockCompat,
-	type ResolvedDevinCompat,
-	type ResolvedGoogleCompat,
-	type ResolvedOllamaCompat,
 	type ResolvedOpenAICompat,
 	type ResolvedOpenAIResponsesCompat,
 	type ResolvedOpenAISharedCompat,
@@ -37,7 +33,6 @@ import {
 	STANDARD_SAMPLING_PARAMETERS,
 	type ThinkingConfig,
 } from "../types";
-import { isOfficialCodexApiUrl } from "../wire/codex";
 import {
 	isAnthropicSigningProxyUrl,
 	isAzureAnthropicRoute,
@@ -375,7 +370,7 @@ interface OpenAIDetection {
 }
 
 function detectOpenAI(
-	spec: ModelSpec<"openai-completions" | "openrouter">,
+	spec: ModelSpec<"openai-completions">,
 	facts: IdentityFacts,
 	reasoningCapable: boolean,
 ): OpenAIDetection {
@@ -419,7 +414,7 @@ function detectOpenAI(
  * here; compound host×identity branches remain, keyed on identity fields.
  */
 function detectOpenAICompat(
-	spec: ModelSpec<"openai-completions" | "openrouter">,
+	spec: ModelSpec<"openai-completions">,
 	d: OpenAIDetection,
 	reasoningCapable: boolean,
 ): ResolvedOpenAICompat {
@@ -669,7 +664,7 @@ function detectStreamMarkupHealing(
 }
 
 function fixupOpenAICompat(
-	spec: ModelSpec<"openai-completions" | "openrouter">,
+	spec: ModelSpec<"openai-completions">,
 	compat: ResolvedOpenAICompat,
 	d: OpenAIDetection,
 	axes: ResolvedAxes,
@@ -726,7 +721,7 @@ function fixupOpenAICompat(
 }
 
 function resolveOpenAICompletionsPolicy(
-	spec: ModelSpec<"openai-completions" | "openrouter">,
+	spec: ModelSpec<"openai-completions">,
 	facts: IdentityFacts,
 	axes: ResolvedAxes,
 ): ResolvedOpenAICompat {
@@ -742,7 +737,7 @@ function resolveOpenAICompletionsPolicy(
 
 /** Detected Responses-API baseline (ported from `buildOpenAIResponsesCompat`). */
 function resolveOpenAIResponsesPolicy(
-	spec: ModelSpec<"openai-responses" | "azure-openai-responses" | "openai-codex-responses" | "openrouter">,
+	spec: ModelSpec<"openai-responses">,
 	facts: IdentityFacts,
 	axes: ResolvedAxes,
 	api: Api,
@@ -844,7 +839,7 @@ function resolveOpenAIResponsesPolicy(
 		connectionBoundNativeHistory: false,
 		// The Codex backend is official at the URL its requests default to when `baseUrl` is unset, and at paths
 		// under it such as `/codex` and `/codex/responses`, which its requests resolve to the same endpoint.
-		officialEndpoint: endpoint.official || (api === "openai-codex-responses" && isOfficialCodexApiUrl(baseUrl)),
+		officialEndpoint: endpoint.official,
 		harmonyLeakMitigation: false,
 		rejectRootObjectUnion: false,
 		retryWithoutStrictOnGrammarError: false,
@@ -897,32 +892,6 @@ function resolveOpenAIResponsesPolicy(
 		compat.omitReasoningEffort = false;
 	}
 	return compat;
-}
-
-type ResponsesOnlyCompat = Omit<ResolvedOpenAIResponsesCompat, keyof ResolvedOpenAISharedCompat>;
-
-function pickResponsesOnly(compat: ResolvedOpenAIResponsesCompat): ResponsesOnlyCompat {
-	return {
-		supportsLongPromptCacheRetention: compat.supportsLongPromptCacheRetention,
-		strictResponsesPairing: compat.strictResponsesPairing,
-		supportsImageDetailOriginal: compat.supportsImageDetailOriginal,
-		supportsObfuscationOptOut: compat.supportsObfuscationOptOut,
-		storeResponses: compat.storeResponses,
-		toolNamePrefix: compat.toolNamePrefix,
-		reasoningSummaryDefault: compat.reasoningSummaryDefault,
-		connectionBoundNativeHistory: compat.connectionBoundNativeHistory,
-		supportsAllTurnsReasoningContext: compat.supportsAllTurnsReasoningContext,
-		supportsConfigurationUpdate: compat.supportsConfigurationUpdate,
-		supportsSteering: compat.supportsSteering,
-		uncachedInstructions: compat.uncachedInstructions,
-		officialEndpoint: compat.officialEndpoint,
-		harmonyLeakMitigation: compat.harmonyLeakMitigation,
-		cacheControlFormat: compat.cacheControlFormat,
-		requiresReasoningOffJuiceInstruction: compat.requiresReasoningOffJuiceInstruction,
-		supportsReasoningSummary: compat.supportsReasoningSummary,
-		statefulResponses: compat.statefulResponses,
-		isVercelGatewayHost: compat.isVercelGatewayHost,
-	} satisfies ResponsesOnlyCompat;
 }
 
 function resolveAnthropicPolicy(
@@ -995,74 +964,6 @@ function resolveAnthropicPolicy(
 	return compat;
 }
 
-const BEDROCK_REASONING_STREAM_IDLE_TIMEOUT_MS = 600_000;
-function resolveBedrockPolicy(spec: ModelSpec<"bedrock-converse-stream">, axes: ResolvedAxes): ResolvedBedrockCompat {
-	// Prompt-cache checkpoint tables are rule-owned (class/family/revision
-	// rules under `on "amazon-bedrock"`); the baseline is the conservative
-	// no-checkpoint shape.
-	const compat: ResolvedBedrockCompat = {
-		promptCacheMode: "none",
-		supportsServerCompaction: false,
-		supportsLongPromptCacheRetention: false,
-		supportsReasoningSummary: false,
-		promptCacheMinimumTokens: 0,
-		promptCacheMaximumCheckpoints: 0,
-		supportsForcedToolChoice: true,
-		// Opt-out: every prefix-bound Claude line on Converse takes the controls,
-		// including custom Bedrock-wire providers; KDL or models.yml sets `false`.
-		supportsThinkingBindingControls: true,
-	};
-	// Reasoning capability is a mechanism gate; adaptive-lineage duration is rule-owned.
-	compat.streamIdleTimeoutMs = compatReasoning(spec, axes) ? BEDROCK_REASONING_STREAM_IDLE_TIMEOUT_MS : undefined;
-	applyWireAxes(compat, axes.wire, "bedrock-converse-stream");
-	applyCompatOverrides(compat, spec.compat);
-	return compat;
-}
-
-function resolveOllamaPolicy(spec: ModelSpec<"ollama-chat">, axes: ResolvedAxes): ResolvedOllamaCompat {
-	const compat: ResolvedOllamaCompat = { stripThinkingHistory: false, supportsSamplingParams: undefined };
-	applyWireAxes(compat, axes.wire, "ollama-chat");
-	applyCompatOverrides(compat, spec.compat);
-	return compat;
-}
-
-function resolveDevinPolicy(spec: ModelSpec<"devin-agent">, axes: ResolvedAxes): ResolvedDevinCompat {
-	const compat: ResolvedDevinCompat = {
-		// Rule-owned: `on-api "devin-agent"` in providers/devin.kdl opts in.
-		trustExplicitThinkingOnly: false,
-		modelRouter: false,
-		supportsParallelToolCalls: false,
-		temperatureFloor: undefined,
-	};
-	applyWireAxes(compat, axes.wire, "devin-agent");
-	applyCompatOverrides(compat, spec.compat);
-	return compat;
-}
-
-function resolveGooglePolicy(
-	spec: ModelSpec<"google-generative-ai" | "google-vertex">,
-	axes: ResolvedAxes,
-): ResolvedGoogleCompat {
-	const compat: ResolvedGoogleCompat = {
-		supportsFunctionPartId: false,
-		requiresSkipThoughtSignature: false,
-		requiresSkipThoughtSignatureOnFirstFunctionCall: false,
-		multimodalFunctionResponse: false,
-		stripImageInput: false,
-		// Unset means "no image contract": images go out as sent. Keys exist so
-		// a KDL rule or a user `compat` block can declare one.
-		maxImageDimension: undefined,
-		maxImagePayloadBytes: undefined,
-		// Unset keeps the bundled catalog rows byte-identical; the key must exist for `compat` overrides to apply.
-		base64SkipThoughtSignature: undefined,
-		supportsSamplingParams: undefined,
-		samplingParameters: undefined,
-	};
-	applyWireAxes(compat, axes.wire, spec.api);
-	applyCompatOverrides(compat, spec.compat);
-	return compat;
-}
-
 // ---------------------------------------------------------------------------
 // Thinking resolution
 // ---------------------------------------------------------------------------
@@ -1071,9 +972,7 @@ const DEFAULT_REASONING_EFFORTS: readonly Effort[] = [Effort.Minimal, Effort.Low
 const DEFAULT_REASONING_EFFORTS_WITH_XHIGH: readonly Effort[] = [...DEFAULT_REASONING_EFFORTS, Effort.XHigh];
 
 function omitsWireReasoningEffort(api: Api, compat: CompatOf<Api>): boolean {
-	if (api !== "openai-responses" && api !== "openai-codex-responses" && api !== "azure-openai-responses") {
-		return false;
-	}
+	if (api !== "openai-responses") return false;
 	return compat !== undefined && "supportsReasoningEffort" in compat && compat.supportsReasoningEffort === false;
 }
 
@@ -1094,23 +993,12 @@ const FIREWORKS_THINKING_EFFORT_MAP: Readonly<Partial<Record<Effort, string>>> =
 /** Identity/API-derived default control mode; `thinking-mode` rules override. */
 function defaultThinkingMode<TApi extends Api>(spec: ModelSpec<TApi>, facts: IdentityFacts): ThinkingConfig["mode"] {
 	switch (spec.api) {
-		case "google-generative-ai":
-		case "google-vertex":
-			// Gemini 3+ `google-level` is a `thinking-mode` rule in classes/gemini.kdl.
-			return "budget";
 		case "anthropic-messages":
 			if (facts.is("anthropic")) {
 				// Haiku stays on budget thinking until 5.5, its first adaptive generation.
 				if (facts.revGte(facts.family("haiku") ? "5.5" : "4.6")) return "anthropic-adaptive";
 				if (facts.family("opus") && facts.revGte("4.5")) return "anthropic-budget-effort";
 			}
-			return "budget";
-		case "bedrock-converse-stream":
-			if (facts.is("anthropic")) {
-				if (facts.anthropicAdaptiveGenAtLeast("4.6")) return "anthropic-adaptive";
-				if (facts.family("opus") && facts.revGte("4.5")) return "anthropic-budget-effort";
-			}
-			if (facts.is("openai")) return "effort";
 			return "budget";
 		default:
 			return "effort";
@@ -1120,12 +1008,7 @@ function defaultThinkingMode<TApi extends Api>(spec: ModelSpec<TApi>, facts: Ide
 /** API/compat-generic fallback ladder for targets no rule covered. */
 function fallbackEfforts<TApi extends Api>(spec: ModelSpec<TApi>, compat: CompatOf<TApi>): readonly Effort[] {
 	if (spec.api === "anthropic-messages") return DEFAULT_REASONING_EFFORTS_WITH_XHIGH;
-	if (spec.api === "bedrock-converse-stream") return DEFAULT_REASONING_EFFORTS;
-	if (
-		(spec.api === "openai-completions" || spec.api === "openrouter") &&
-		compat !== undefined &&
-		"thinkingFormat" in compat
-	) {
+	if (spec.api === "openai-completions" && compat !== undefined && "thinkingFormat" in compat) {
 		// Both dialects pass the effort string through unvalidated (top-level
 		// field or template kwarg), so neither narrows the generic ladder.
 		if (
@@ -1136,13 +1019,7 @@ function fallbackEfforts<TApi extends Api>(spec: ModelSpec<TApi>, compat: Compat
 		}
 		return DEFAULT_REASONING_EFFORTS;
 	}
-	if (
-		spec.api === "openai-responses" ||
-		spec.api === "openai-codex-responses" ||
-		spec.api === "azure-openai-responses"
-	) {
-		return DEFAULT_REASONING_EFFORTS_WITH_XHIGH;
-	}
+	if (spec.api === "openai-responses") return DEFAULT_REASONING_EFFORTS_WITH_XHIGH;
 	return DEFAULT_REASONING_EFFORTS;
 }
 
@@ -1247,13 +1124,7 @@ function resolveThinkingPolicy<TApi extends Api>(
 	const unverified = !compatReasoning(spec, axes) && explicitThinking === undefined;
 	if (unverified) {
 		const supportedApi =
-			spec.api === "openai-completions" ||
-			spec.api === "openrouter" ||
-			spec.api === "openai-responses" ||
-			spec.api === "azure-openai-responses" ||
-			spec.api === "anthropic-messages" ||
-			spec.api === "google-generative-ai" ||
-			spec.api === "google-vertex";
+			spec.api === "openai-completions" || spec.api === "openai-responses" || spec.api === "anthropic-messages";
 		if ((spec.kind ?? "chat") !== "chat" || (!supportedApi && rule.unverified !== true)) return undefined;
 		return markThinkingDialect(spec, axes, {
 			mode: rule.mode ?? defaultThinkingMode(spec, facts),
@@ -1322,10 +1193,7 @@ function markThinkingDialect(spec: ModelSpec<Api>, axes: ResolvedAxes, thinking:
  * rules override per deployment.
  */
 function defaultSupportsDisplay<TApi extends Api>(spec: ModelSpec<TApi>, facts: IdentityFacts): boolean {
-	return (
-		(spec.api === "anthropic-messages" || spec.api === "bedrock-converse-stream") &&
-		facts.anthropicAdaptiveGenAtLeast("4.7")
-	);
+	return spec.api === "anthropic-messages" && facts.anthropicAdaptiveGenAtLeast("4.7");
 }
 
 function mergeEffortMap(
@@ -1335,7 +1203,7 @@ function mergeEffortMap(
 	efforts: readonly Effort[],
 ): Partial<Record<Effort, string>> | undefined {
 	const detected =
-		(spec.api === "openai-completions" || spec.api === "openrouter") &&
+		spec.api === "openai-completions" &&
 		modelMatchesHost({ provider: spec.provider, baseUrl: spec.baseUrl ?? "" }, "fireworks")
 			? FIREWORKS_THINKING_EFFORT_MAP
 			: undefined;
@@ -1508,11 +1376,7 @@ export function resolveModelPolicy(input: ModelSpec<Api>, route?: ResolveRoute):
 	target.upstream = route?.upstream;
 	const axes = resolveCascade(target);
 	let compat: CompatOf<Api>;
-	if (specUsesApi(spec, "openrouter")) {
-		const chat = resolveOpenAICompletionsPolicy(spec, facts, axes);
-		const responses = resolveOpenAIResponsesPolicy(spec, facts, axes, "openrouter");
-		compat = { ...chat, ...pickResponsesOnly(responses) };
-	} else if (specUsesApi(spec, "openai-completions")) {
+	if (specUsesApi(spec, "openai-completions")) {
 		compat = resolveOpenAICompletionsPolicy(spec, facts, axes);
 	} else if (specUsesApi(spec, "openai-images")) {
 		// Image endpoints read only `compat.extraBody` (e.g. SenseNova's `watermark: false`); a row
@@ -1524,22 +1388,10 @@ export function resolveModelPolicy(input: ModelSpec<Api>, route?: ResolveRoute):
 					axes,
 				)
 			: undefined;
-	} else if (
-		specUsesApi(spec, "openai-responses") ||
-		specUsesApi(spec, "azure-openai-responses") ||
-		specUsesApi(spec, "openai-codex-responses")
-	) {
+	} else if (specUsesApi(spec, "openai-responses")) {
 		compat = resolveOpenAIResponsesPolicy(spec, facts, axes, spec.api);
 	} else if (specUsesApi(spec, "anthropic-messages")) {
 		compat = resolveAnthropicPolicy(spec, facts, axes);
-	} else if (specUsesApi(spec, "bedrock-converse-stream")) {
-		compat = resolveBedrockPolicy(spec, axes);
-	} else if (specUsesApi(spec, "ollama-chat")) {
-		compat = resolveOllamaPolicy(spec, axes);
-	} else if (specUsesApi(spec, "devin-agent")) {
-		compat = resolveDevinPolicy(spec, axes);
-	} else if (specUsesApi(spec, "google-generative-ai") || specUsesApi(spec, "google-vertex")) {
-		compat = resolveGooglePolicy(spec, axes);
 	} else {
 		compat = undefined;
 	}

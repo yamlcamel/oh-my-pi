@@ -20,7 +20,7 @@ import {
 } from "../src/discovery/factory-droid";
 import { Effort } from "../src/effort";
 import { resolveProviderModels } from "../src/model-manager";
-import { getBundledModel, getFactoryDroidCreditRate } from "../src/models";
+import { getFactoryDroidCreditRate } from "../src/models";
 import { resolveModelCacheProviderId } from "../src/provider-models/cache-provider-id";
 import { factoryDroidModelManagerOptions } from "../src/provider-models/special";
 import type { FetchImpl } from "../src/types";
@@ -175,24 +175,6 @@ describe("Factory Droid model builder", () => {
 		expect(model.reasoning).toBe(false);
 	});
 
-	it("prices from the referenced catalog entry and carries the base credit rate", () => {
-		const ref = { provider: "anthropic", modelId: "claude-opus-5" } as const;
-		const referenced = buildFactoryDroidModel(
-			syntheticModel({ listPriceFrom: ref, creditRates: { input: 1.6, output: 5 } }),
-		);
-		expect(referenced.cost).toEqual(getBundledModel(ref.provider, ref.modelId).cost);
-		expect(referenced.factoryDroidCredits).toBe(1.6);
-
-		// Factory-only SKUs have no list price; a zero credit rate survives.
-		const unreferenced = buildFactoryDroidModel(syntheticModel({ creditRates: { input: 0 } }));
-		expect(unreferenced.cost).toEqual(zeroCost);
-		expect(unreferenced.factoryDroidCredits).toBe(0);
-		expect(buildFactoryDroidModel(syntheticModel({})).factoryDroidCredits).toBeUndefined();
-		// A reference to a provider without bundled rows keeps the zero cost.
-		const unknown = buildFactoryDroidModel(syntheticModel({ listPriceFrom: { provider: "nope", modelId: "x" } }));
-		expect(unknown.cost).toEqual(zeroCost);
-	});
-
 	describe("dated credit rates", () => {
 		const startsAt = Date.parse("2026-08-22T00:00:00Z");
 		const endsAt = Date.parse("2026-11-22T00:00:00Z");
@@ -249,18 +231,6 @@ describe("Factory Droid model builder", () => {
 				}
 			});
 		});
-	});
-
-	it("builds Haiku 5.5 with an Off rung and Anthropic's list price on the Standard pool", () => {
-		const model = buildFactoryDroidModel(registryModel("claude-haiku-5-5"));
-		expect(model.thinking).toMatchObject({
-			mode: "anthropic-adaptive",
-			efforts: [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh, Effort.Max],
-			requiresEffort: false,
-			defaultLevel: Effort.Medium,
-		});
-		expect(model.cost).toEqual(getBundledModel("anthropic", "claude-haiku-5-5").cost);
-		expect(quotaTierFor("factory-droid", "claude-haiku-5-5")).toBe("standard");
 	});
 
 	it("builds Mistral Large 4 on the Core pool without borrowing the lower Mistral list price", () => {

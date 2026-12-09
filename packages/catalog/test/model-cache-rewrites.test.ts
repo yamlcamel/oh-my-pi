@@ -16,8 +16,7 @@ import {
 } from "@oh-my-pi/pi-catalog/model-cache";
 import { fingerprintStaticModels, resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
 import { type GeneratedProvider, getBundledModels, getBundledProviders } from "@oh-my-pi/pi-catalog/models";
-import { modelsDevCatalogFallback } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
-import type { FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import type { Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { VERSION } from "@oh-my-pi/pi-utils";
 import { removeWithRetries } from "../../utils/src/temp";
 import rules from "../src/compat/rules.json" with { type: "json" };
@@ -461,24 +460,6 @@ describe("model cache write churn", () => {
 			if (entry?.models.length !== models.length) rejected.push(providerId);
 		}
 		expect(rejected).toEqual([]);
-	});
-
-	it("keeps an offline fallback snapshot instead of writing and deleting it every startup", async () => {
-		const offlineFetch: FetchImpl = async () => {
-			throw new Error("offline");
-		};
-		const modelsDev = modelsDevCatalogFallback("azure", offlineFetch);
-		if (!modelsDev) throw new Error("azure has no shared catalog fallback");
-		const options = { providerId: "azure", modelsDev, cacheDbPath: dbPath };
-		const bundled = getBundledModels("azure");
-		expect(bundled.some(m => m.baseUrl === "")).toBe(true);
-
-		await resolveProviderModels(options, "online");
-		expect(readModelCache("azure", TTL_MS, Date.now, dbPath)?.models.length).toBe(bundled.length);
-		const before = payloadWrites();
-		await resolveProviderModels(options, "online");
-		expect(payloadWrites()).toBe(before);
-		expect(readModelCache("azure", TTL_MS, Date.now, dbPath)?.models.length).toBe(bundled.length);
 	});
 });
 

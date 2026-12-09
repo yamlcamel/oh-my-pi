@@ -1,8 +1,6 @@
 export * from "./compat/collapse";
-export * from "./compat/openai";
 export * from "./discovery";
 export * from "./effort";
-export * from "./fireworks-model-id";
 export * from "./identity";
 export * from "./model-cache";
 export * from "./model-manager";
@@ -13,8 +11,5 @@ export * from "./models";
 export * from "./provider-models";
 export * from "./types";
 export * from "./utils";
-export * from "./wire/codex";
-export * from "./wire/coreweave";
 export * from "./wire/github-copilot";
 export * from "./wire/image-fetchers";
-export * from "./wire/kiro";

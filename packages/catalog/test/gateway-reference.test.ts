@@ -1,31 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { buildModel } from "../src/build";
 import { getBundledModelReferenceIndex } from "../src/identity/bundled";
-import { inheritReferenceThinking, resolveModelReference } from "../src/identity/reference";
+import { resolveModelReference } from "../src/identity/reference";
 import { spec } from "./helpers/ucatalog2";
 
 const index = getBundledModelReferenceIndex();
 
 describe("Bundled model references", () => {
-	test("excludes providers isolated from cross-provider bare-id enrichment", () => {
-		const reference = resolveModelReference("glm-5.3-flash", index);
-		expect(reference).toBeDefined();
-		expect(reference?.provider).not.toBe("cline-pass");
-	});
-
 	test("Portkey @modal ids do not fuzzy-match bundled catalog entries", () => {
 		expect(resolveModelReference("@modal/GLM-5-2-FP8", index)).toBeUndefined();
-	});
-
-	test.each(["fp8", "search", "thinking", "free"])("strips the compiled -%s marker for proxy recovery", marker => {
-		expect(resolveModelReference(`claude-opus-4-6-${marker}`, index)?.id).toBe("claude-opus-4-6");
-	});
-
-	test("cross-provider references do not inherit wire routing thinking", () => {
-		const kiloGigaPotato = resolveModelReference("giga-potato", index);
-		expect(kiloGigaPotato?.provider).toBe("kilo");
-		expect(kiloGigaPotato?.thinking?.effortRouting).toBeDefined();
-		expect(inheritReferenceThinking(undefined, kiloGigaPotato, "gateway")).toBeUndefined();
 	});
 });
 

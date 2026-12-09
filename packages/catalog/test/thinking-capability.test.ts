@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { fetchOpenAICompatibleModels } from "@oh-my-pi/pi-catalog/discovery/openai-compatible";
-import { Effort, THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
+import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
 import { clampThinkingLevelForModel, withoutUnverifiedThinking } from "@oh-my-pi/pi-catalog/model-thinking";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
@@ -14,7 +14,7 @@ import {
 	withThinkingCapability,
 	writeThinkingCapability,
 } from "@oh-my-pi/pi-catalog/thinking-capability";
-import type { Api, ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { fixtureModel } from "./helpers/ucatalog1";
 
@@ -76,19 +76,6 @@ describe("unknown host reasoning dialect", () => {
 		}
 	});
 
-	it("leaves the dialect verified for endpoint types, catalog providers, known hosts and configured controls", () => {
-		for (const verified of [
-			deepseek({ providerType: "sglang" }),
-			deepseek({ provider: "sglang" }),
-			deepseek({ provider: "together" }),
-			deepseek({ baseUrl: "https://api.together.xyz/v1" }),
-			deepseek({ compat: { thinkingFormat: "openai" } }),
-			deepseek({ compat: { reasoningDisableMode: "none-effort" } }),
-		]) {
-			expect(buildModel(verified).thinking?.dialectUnverified).toBeUndefined();
-		}
-	});
-
 	it("recomputes the fact instead of trusting a value carried by explicit spec thinking", () => {
 		const projected = toModelSpec(buildModel(deepseek()));
 		expect(projected.thinking?.dialectUnverified).toBe(true);
@@ -97,42 +84,6 @@ describe("unknown host reasoning dialect", () => {
 });
 
 describe("unknown reasoning capability", () => {
-	it("offers all six provisional efforts only for unknown supported chat APIs", () => {
-		const supported: Api[] = [
-			"openai-completions",
-			"openrouter",
-			"openai-responses",
-			"azure-openai-responses",
-			"anthropic-messages",
-			"google-generative-ai",
-			"google-vertex",
-		];
-		for (const api of supported) {
-			const model = buildModel({ ...spec(), api, compat: undefined });
-			expect(model).toMatchObject({ reasoning: true, thinking: { unverified: true, efforts: THINKING_EFFORTS } });
-		}
-		const explicit = buildModel(spec({ reasoning: false }));
-		expect(explicit.reasoning).toBe(false);
-		for (const model of [
-			explicit,
-			buildModel(spec({ kind: "image" })),
-			buildModel({ ...spec(), api: "openai-embeddings", compat: undefined }),
-		]) {
-			expect(model.thinking).toBeUndefined();
-		}
-	});
-
-	it("preserves reviewed unverified rules for capability-less false seeds", () => {
-		for (const provider of ["meta", "muse-code"]) {
-			const model = buildModel({
-				...spec({ provider, reasoning: false }),
-				api: "openai-responses",
-				compat: undefined,
-			});
-			expect(model).toMatchObject({ reasoning: true, thinking: { unverified: true, efforts: THINKING_EFFORTS } });
-		}
-	});
-
 	it("preserves unknown provenance across rebuilds but gives effortless requests a safe view", () => {
 		const model = buildModel(spec());
 		const projected = toModelSpec(model);
@@ -318,37 +269,6 @@ describe("persisted thinking controls", () => {
 		expect(learned.thinking).toEqual({ ...ladder, efforts: [Effort.Low, Effort.High] });
 		expect(learned.compat).toMatchObject({ thinkingFormat: "openai", reasoningDisableMode: "none-effort" });
 		expect(learned.compat.reasoningEffortMap).toEqual(model.compat.reasoningEffortMap);
-	});
-
-	it("learns binary toggles without inventing effort parameters and maps native modes", () => {
-		const model = buildModel(spec());
-		const binaryFormats: readonly ("zai" | "qwen")[] = ["zai", "qwen"];
-		for (const format of binaryFormats) {
-			const learned = applyThinkingCapability(model, {
-				enable: capability({
-					format,
-					efforts: THINKING_EFFORTS,
-					attempts: [{ format, accepted: true, observed: false }],
-				}),
-			});
-			expect(learned.compat.thinkingFormat).toBe(format);
-			expect(learned.compat.supportsReasoningEffort).toBe(false);
-			expect(learned.compat.omitReasoningEffort).toBe(true);
-			expect(learned.thinking?.efforts).toEqual(THINKING_EFFORTS);
-		}
-		const responseModel = buildModel({ ...spec(), api: "openai-responses", compat: undefined });
-		const responses = applyThinkingCapability(responseModel, { enable: capability({ format: "responses" }) });
-		expect(responses.compat.supportsReasoningEffort).toBe(true);
-		expect(responses.compat.omitReasoningEffort).toBe(false);
-		for (const [api, format, mode] of [
-			["anthropic-messages", "anthropic-adaptive", "anthropic-adaptive"],
-			["anthropic-messages", "anthropic-budget", "budget"],
-			["google-generative-ai", "google-level", "google-level"],
-			["google-generative-ai", "google-budget", "budget"],
-		] as const) {
-			const native = buildModel({ ...spec(), api, compat: undefined });
-			expect(applyThinkingCapability(native, { enable: capability({ format }) }).thinking?.mode).toBe(mode);
-		}
 	});
 
 	it("distinguishes native reasoning without a dial from verified nonreasoning", () => {

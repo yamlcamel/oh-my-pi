@@ -8,13 +8,10 @@ import { modelLimitsFor, pricingPeerFor } from "../src/compat/behavior";
 import { isCollapsedVariantSpec } from "../src/compat/collapse";
 import { resolveModelPolicy } from "../src/compat/resolve";
 import { compareRevision, parseRevision } from "../src/compat/revision";
-import { seedModels } from "../src/compat/providers";
 import { classifyModel } from "../src/compat/taxonomy";
 import { resolveCursorInput } from "../src/discovery/cursor";
 import { bareModelId, getLongestModelLikeIdSegment } from "../src/identity/id";
-import { CatalogMetricsIndex } from "../src/identity/metrics";
 import { buildModelReferenceIndex, resolveModelReference } from "../src/identity/reference";
-import { isOllamaCloudOutputCapped, OLLAMA_CLOUD_MAX_OUTPUT_TOKENS } from "../src/provider-models/ollama";
 import { providerEntry } from "../src/compat/providers";
 import type { Api, Model, ModelSpec } from "../src/types";
 import { buildCanonicalModelIndex, buildCanonicalReferenceData } from "./equivalence";
@@ -89,24 +86,13 @@ export function rebakeModelThinking(model: ModelSpec<Api>): void {
 		model.thinking
 	)
 		return;
-	if (
-		model.provider === "alibaba-token-plan" &&
-		(model.id === "qwen3.8-max-preview" || model.id === "qwen3.8-max") &&
-		model.thinking
-	) {
-		return;
-	}
-	if (model.provider === "cline-pass" && model.thinking) return;
 	// Discovery rows that trust only their explicit thinking carry a live
 	// ladder (or deliberately none); the generic deriver would erase it.
 	if (model.compat && "trustExplicitThinkingOnly" in model.compat && model.compat.trustExplicitThinkingOnly === true)
 		return;
-	if (model.provider === "openrouter" && model.thinking?.requiresEffort === true) return;
-	const requiresProviderAuthoredEffort =
-		model.provider === "umans" && (model.thinking?.requiresEffort === true || model.id === "umans-kimi-k2.7");
 	const thinking = resolveModelPolicy({ ...model, thinking: undefined }).thinking;
 	if (thinking) {
-		model.thinking = requiresProviderAuthoredEffort ? { ...thinking, requiresEffort: true } : thinking;
+		model.thinking = thinking;
 		// Mirror `buildModel`: an exact `thinking-efforts` rule upgrades a
 		// neutral discovery default, so the bundled row stays reasoning-capable.
 		model.reasoning = true;
@@ -229,43 +215,6 @@ export function applyCanonicalLimitFallback(models: ModelSpec<Api>[]): void {
 	}
 }
 
-/**
- * Pin the max-output figure for Ollama Cloud models whose deployment enforces a
- * lower ceiling than their advertised window.
- *
- * Ollama's `/api/show` never reports a per-model output cap, so discovery and
- * previous snapshots leave `maxTokens` at the full context window (or a stale
- * conservative fallback, as with `deepseek-v4-flash:0731`). DeepSeek V4
- * Pro/Flash deployments actually reject any output budget above
- * {@link OLLAMA_CLOUD_MAX_OUTPUT_TOKENS} (ollama/ollama#16890, #3392/#3394), so
- * pin those ids to `min(contextWindow, ceiling)` — the true amount the endpoint
- * accepts (#7266). Other cloud models keep their discovered limits.
- */
-export function applyOllamaCloudOutputCap(models: ModelSpec<Api>[]): void {
-	for (const model of models) {
-		if (model.provider !== "ollama-cloud" || model.contextWindow === null) continue;
-		if (!isOllamaCloudOutputCapped(model.id)) continue;
-		model.maxTokens = Math.min(model.contextWindow, OLLAMA_CLOUD_MAX_OUTPUT_TOKENS);
-	}
-}
-
-/**
- * Scores built rows from the live stencil.so catalog (`catalog`, its rows built alike): each
- * row's `int`/`tps` become what the catalog has for its model, or go when it has none. Rows
- * reach the generator carrying the previous bundle's scores (snapshot fallbacks, the bundled
- * references discovery maps through); kept, those would outlive every rescoring upstream.
- */
-export function applyCatalogScores(models: readonly Model<Api>[], catalog: readonly Model<Api>[]): void {
-	const index = new CatalogMetricsIndex(catalog);
-	for (const model of models) {
-		const scores = index.resolve(model);
-		if (scores?.int === undefined) delete model.int;
-		else model.int = scores.int;
-		if (scores?.tps === undefined) delete model.tps;
-		else model.tps = scores.tps;
-	}
-}
-
 function applyGeneratedModelPolicy(model: ModelSpec<Api>): void {
 	if (model.provider === "cursor") {
 		model.input = resolveCursorInput(model.id, model.input);
@@ -274,9 +223,5 @@ function applyGeneratedModelPolicy(model: ModelSpec<Api>): void {
 	if (limits) {
 		if (limits.context !== undefined) model.contextWindow = limits.context;
 		if (limits.maxTokens !== undefined) model.maxTokens = limits.maxTokens;
-	}
-	if (model.provider === "alibaba-token-plan") {
-		const reference = seedModels("alibaba-token-plan").find(candidate => candidate.id === model.id);
-		if (reference) model.name = reference.name;
 	}
 }

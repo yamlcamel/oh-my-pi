@@ -9,7 +9,6 @@
 
 import rules from "./compat/rules.json" with { type: "json" };
 import { resolveDiscoveryApi, resolveModelPolicy } from "./compat/resolve";
-import type { ModelIdentity } from "./compat/types";
 import { resolveModelTokenizer } from "./model-tokenizer";
 import {
 	applyDueDatedCostCard,
@@ -61,14 +60,7 @@ function applyCatalogAssignments<TApi extends Api>(model: Model<TApi>, catalog: 
 		delete model.longContextWindowUncapped;
 	}
 	const webSearch = catalog.webSearch;
-	if (
-		webSearch === "gemini" ||
-		webSearch === "anthropic" ||
-		webSearch === "codex" ||
-		webSearch === "xai" ||
-		webSearch === "openrouter" ||
-		webSearch === "openai"
-	) {
+	if (webSearch === "anthropic" || webSearch === "openai") {
 		model.webSearch = webSearch;
 	}
 	if (typeof catalog.webSearchModel === "string") model.webSearchModel = catalog.webSearchModel;
@@ -360,59 +352,10 @@ export function applyCatalogCorrections(
 	}
 }
 
-/**
- * Direct first-party OpenAI Responses endpoints (api.openai.com, Azure OpenAI
- * deployments). Gates GA computer-use detection; identity supplies the model
- * generation.
- */
-function isDirectOpenAIResponsesEndpoint(spec: ModelSpec<Api>): boolean {
-	if (spec.api === "openai-responses") {
-		if (spec.provider !== "openai") return false;
-		if (!spec.baseUrl) return true;
-		try {
-			const url = new URL(spec.baseUrl);
-			return url.protocol === "https:" && url.hostname === "api.openai.com";
-		} catch {
-			return false;
-		}
-	}
-	if (spec.api !== "azure-openai-responses" || (spec.provider !== "azure" && spec.provider !== "azure-openai")) {
-		return false;
-	}
-	if (!spec.baseUrl) return true;
-	try {
-		const url = new URL(spec.baseUrl);
-		return (
-			url.protocol === "https:" &&
-			(url.hostname.endsWith(".openai.azure.com") || url.hostname === "models.inference.ai.azure.com")
-		);
-	} catch {
-		return false;
-	}
-}
-
 function explicitComputerUseConfig(spec: ModelSpec<Api>): boolean | undefined {
 	if (!("supportsComputerUseConfig" in spec)) return spec.supportsComputerUse;
 	const value: unknown = Reflect.get(spec, "supportsComputerUseConfig");
 	return typeof value === "boolean" ? value : undefined;
-}
-
-function revisionAtLeast(identity: ModelIdentity, major: number, minor: number): boolean {
-	if (identity.revision === undefined) return false;
-	const [revMajor = 0, revMinor = 0] = identity.revision.split(".").map(Number);
-	return revMajor > major || (revMajor === major && revMinor >= minor);
-}
-
-function supportsOpenAIGAComputerUse(
-	spec: ModelSpec<Api>,
-	identity: ModelIdentity,
-	explicitSupport: boolean | undefined,
-): boolean {
-	if (explicitSupport !== undefined) return explicitSupport;
-	if (!isDirectOpenAIResponsesEndpoint(spec)) return false;
-	const wireIdentity =
-		spec.requestModelId === undefined ? identity : resolveModelPolicy({ ...spec, id: spec.requestModelId }).identity;
-	return wireIdentity.class === "openai" && revisionAtLeast(wireIdentity, 5, 4);
 }
 
 /**
@@ -464,7 +407,7 @@ export function buildModel<TApi extends Api>(spec: ModelSpec<TApi>): Model<TApi>
 		requiresGlyphTokenization: policy.identity.class === "anthropic",
 		tokenizer: spec.tokenizer ?? resolveModelTokenizer(spec.requestModelId ?? spec.id, spec.provider),
 		thinking: policy.thinking,
-		supportsComputerUse: supportsOpenAIGAComputerUse(spec, policy.identity, supportsComputerUseConfig),
+		supportsComputerUse: supportsComputerUseConfig ?? false,
 		supportsComputerUseConfig,
 		compat: policy.compat,
 		compatConfig: spec.compat,

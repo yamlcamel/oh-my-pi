@@ -1,9 +1,8 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { bypassCascadeMemoForTesting, setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
+import { setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
 import { clampsContextOverride, resolveMaxContextWindow } from "@oh-my-pi/pi-catalog/compat/context-window";
-import { hasModelScopedEffortLadder, resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
 import {
 	getModelCacheWriteStats,
 	type ModelCacheWriteOutcome,
@@ -12,8 +11,7 @@ import {
 	writeModelCacheAsync,
 } from "@oh-my-pi/pi-catalog/model-cache";
 import { resolveProviderModels } from "@oh-my-pi/pi-catalog/model-manager";
-import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
-import type { Api, Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
+import type { Model, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -57,19 +55,6 @@ async function cacheDb() {
 	};
 }
 
-/** Everything policy resolution yields for one spec, or the error it throws. */
-function resolvePolicyOutputs(spec: ModelSpec<Api>) {
-	try {
-		return {
-			model: buildModel(spec),
-			policy: resolveModelPolicy(spec),
-			scopedEfforts: hasModelScopedEffortLadder(spec),
-		};
-	} catch (error) {
-		return { error: error instanceof Error ? error.message : String(error) };
-	}
-}
-
 describe("model policy resolution memo", () => {
 	it("uses the backend's context limits when a configured provider changes backends", () => {
 		const backend = "refresh-yield-context-backend";
@@ -86,33 +71,6 @@ describe("model policy resolution memo", () => {
 		}
 		expect(resolveMaxContextWindow(rerouted)).toBeUndefined();
 		expect(clampsContextOverride(rerouted)).toBe(false);
-	});
-
-	it("resolves 2,000 models of one provider identically with and without the rule-ranking memo", () => {
-		const bundled = getBundledModels("openrouter");
-		// Bundled ids hit exact model selectors; suffixed copies share their
-		// identity but fall through to glob and identity-scoped rules.
-		const specs = Array.from({ length: 2_000 }, (_, index): ModelSpec<Api> => {
-			const source = bundled[index % bundled.length];
-			const round = Math.floor(index / bundled.length);
-			const { input, output, cacheRead, cacheWrite } = source.cost;
-			return {
-				id: round === 0 ? source.id : `${source.id}-memo-${round}`,
-				name: source.name,
-				api: source.api,
-				provider: source.provider,
-				baseUrl: source.baseUrl,
-				reasoning: index % 3 === 0 ? !source.reasoning : source.reasoning,
-				input: source.input,
-				cost: { input, output, cacheRead, cacheWrite },
-				contextWindow: source.contextWindow,
-				maxTokens: source.maxTokens,
-			};
-		});
-		const resolveAll = () => specs.map(spec => resolvePolicyOutputs(spec));
-		const memoized = resolveAll();
-		expect(memoized.filter(output => "model" in output).length).toBeGreaterThan(0);
-		expect(memoized).toStrictEqual(bypassCascadeMemoForTesting(resolveAll));
 	});
 });
 

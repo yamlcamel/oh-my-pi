@@ -1,20 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import {
 	deliveredImageSize,
 	type ImageTokenization,
 	imageTokens,
-	resolveImageMaxEdge,
 	resolveImageTokenization,
 } from "@oh-my-pi/pi-catalog/compat/image-tokenization";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { isRecord } from "@oh-my-pi/pi-utils/type-guards";
 import rules from "../src/compat/rules.json";
-import { fixtureModel } from "./helpers/ucatalog1";
 
 const HIRES: ImageTokenization = { regime: "anthropic-patch", verified: true, maxEdge: 2576, maxTokens: 4784 };
-/** The Anthropic-wire fallback: the high-res numbers, unmeasured for the readers it prices. */
-const HIRES_FALLBACK: ImageTokenization = { regime: "anthropic-patch", maxEdge: 2576, maxTokens: 4784 };
 const STANDARD: ImageTokenization = { regime: "anthropic-patch", maxEdge: 1568, maxTokens: 1568 };
 /** GPT-5.5's sizing; `auto` sizes like `original`. */
 const GPT_PATCH: ImageTokenization = {
@@ -58,22 +52,6 @@ describe("resolveImageTokenization", () => {
 		expect(resolveImageTokenization({ provider: "anthropic", id })).toEqual(rule);
 	});
 
-	it("resolves Claude lineage before the gateway or cloud wire fallback", () => {
-		for (const [provider, id, api, expected] of [
-			["openrouter", "anthropic/claude-opus-4.6", "openai-completions", STANDARD],
-			["openrouter", "anthropic/claude-sonnet-4.6", "openai-completions", { ...STANDARD, verified: true }],
-			["amazon-bedrock", "us.anthropic.claude-opus-4-7-v1:0", "bedrock-converse-stream", HIRES],
-			["google-vertex", "claude-fable-5@20250929", "google-vertex", HIRES],
-		] as const)
-			expect(resolveImageTokenization({ provider, api, id })).toEqual(expected);
-		for (const [provider, id] of [
-			["openrouter", "~anthropic/claude-opus-latest"],
-			["kilo", "~anthropic/claude-sonnet-latest"],
-			["nanogpt", "anthropic/claude-opus-latest"],
-		] as const)
-			expect(resolveImageTokenization(getBundledModel(provider, id))).toEqual(HIRES);
-	});
-
 	it.each([
 		["gpt-6-astra", true],
 		["gpt-6.1-sol", true],
@@ -90,46 +68,6 @@ describe("resolveImageTokenization", () => {
 		expect(imageTokens(rule, { width: 1568, height: 1562 }, "original")).toBe(2882);
 	});
 
-	it("distinguishes the measured Devin Gemini and xAI Grok rates from the default rules", () => {
-		expect(ruleFor("google", "gemini-3.8-flash")).toEqual({ regime: "fixed", tokens: 1120 });
-		for (const id of [
-			"gemini-3-5-flash",
-			"gemini-3-8-flash",
-			"gemini-4-carbon",
-			"gemini-4-neon-xhigh",
-			"gemini-4-argon-low",
-		]) {
-			expect(ruleFor("devin", id)).toEqual({ regime: "fixed", verified: true, tokens: 1089 });
-		}
-		expect(ruleFor("devin", "gemini-3-6-flash")).toEqual({ regime: "fixed", tokens: 1120 });
-		for (const [provider, id] of [
-			["xai-oauth", "grok-4.6"],
-			["xai", "grok-4.20-0309-reasoning"],
-		] as const) {
-			const rule = ruleFor(provider, id);
-			expect(rule.verified).toBe(true);
-			expect(imageTokens(rule, { width: 1568, height: 1562 }, "original")).toBe(2442);
-			expect(imageTokens(rule, { width: 2048, height: 2048 }, "original")).toBe(2442);
-		}
-		expect(resolveImageTokenization(getBundledModel("xai-oauth", "grok-4.5"))).toEqual(GPT_PATCH);
-	});
-
-	it("verifies the Google AI Ultra Interactions rate only for bundled models on google-interactions", () => {
-		for (const id of ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.5-flash-lite"]) {
-			expect(resolveImageTokenization(getBundledModel("google-ai-ultra", id))).toEqual({
-				regime: "fixed",
-				verified: true,
-				tokens: 1089,
-			});
-		}
-		expect(
-			resolveImageTokenization({ provider: "google-ai-ultra", api: "google-generative-ai", id: "gemini-4-neon" }),
-		).toEqual({ regime: "fixed", tokens: 1120 });
-		expect(
-			resolveImageTokenization({ provider: "google-ai-ultra", api: "google-interactions", id: "gemini-4-argon" }),
-		).toEqual({ regime: "fixed", tokens: 1120 });
-	});
-
 	it.each([
 		["gpt-6-astra", 4096, 512, "high", 2458],
 		["gpt-6-astra", 4096, 4096, "original", 19_661],
@@ -139,56 +77,6 @@ describe("resolveImageTokenization", () => {
 		["gpt-5.4-mini", 1932, 1920, "original", 4392],
 	] as const)("sizes %s (%dx%d) at %s", (id, width, height, detail, tokens) => {
 		expect(imageTokens(ruleFor("openai", id), { width, height }, detail)).toBe(tokens);
-	});
-
-	it("falls back to the wire for unruled models, not when lineage already supplies a rule", () => {
-		for (const api of [
-			"openai-completions",
-			"openai-responses",
-			"openai-codex-responses",
-			"azure-openai-responses",
-		]) {
-			expect(resolveImageTokenization({ api, provider: "openrouter", id: "moonshotai/kimi-k2.6" })).toEqual(
-				GPT_PATCH,
-			);
-		}
-		for (const api of ["google-generative-ai", "google-vertex"]) {
-			expect(resolveImageTokenization({ api, id: "gemini-2.5-pro" })).toEqual({ regime: "fixed", tokens: 1120 });
-		}
-		for (const api of ["anthropic-messages", "bedrock-converse-stream", "openrouter", "ollama-chat"]) {
-			expect(resolveImageTokenization({ api, id: "qwen/qwen3-vl" })).toEqual(HIRES_FALLBACK);
-		}
-		expect(resolveImageTokenization({ api: "anthropic-messages", id: "gemini-3.5-flash" })).toEqual({
-			regime: "fixed",
-			tokens: 1120,
-		});
-		expect(resolveImageTokenization({ api: "some-future-api", id: "qwen/qwen3-vl" })).toBeUndefined();
-		expect(resolveImageTokenization({ provider: "google", id: "gemini-2.5-pro" })).toBeUndefined();
-		expect(resolveImageTokenization({ provider: "openai", id: "gpt-5.1-codex-max" })).toBeUndefined();
-	});
-
-	it("uses built identity and recognizes separator-collapsed pre-GPT-5.6 revisions", () => {
-		const model = buildModel(fixtureModel("claude-opus-4-6", "anthropic-messages", "anthropic"));
-		expect(resolveImageTokenization(model)).toEqual(STANDARD);
-		expect(resolveImageTokenization({ ...model, identity: { ...model.identity, revision: "4.7.0" } })).toEqual(HIRES);
-		expect(resolveImageTokenization(getBundledModel("venice", "openai-gpt-55"))).toEqual(GPT_PATCH);
-	});
-
-	it("uses the DeepSeek V4.1 Flash vision config, but not on unmeasured later or retired foreign rows", () => {
-		for (const [provider, id] of [
-			["openrouter", "deepseek/deepseek-v4.1-flash-1017"],
-			["deepseek", "deepseek-flash"],
-			["deepseek", "deepseek-v4-flash-vision-exp"],
-			["fireworks", "deepseek-v4.1-flash"],
-			["together", "deepseek-ai/DeepSeek-V4.1-Flash"],
-		] as const)
-			expect(resolveImageTokenization(getBundledModel(provider, id))).toEqual(DEEPSEEK_PATCH);
-		expect(resolveImageTokenization(getBundledModel("openrouter", "deepseek/deepseek-v4-flash-vision-exp"))).toEqual(
-			HIRES_FALLBACK,
-		);
-		expect(
-			resolveImageTokenization({ provider: "fireworks", api: "openai-completions", id: "deepseek-v4.2-flash" }),
-		).toEqual(GPT_PATCH);
 	});
 });
 
@@ -319,20 +207,4 @@ describe("compiled image-tokenization payloads", () => {
 		expect(checked).toBeGreaterThan(0);
 		expect(offenders).toEqual([]);
 	});
-});
-
-it.each([
-	["cursor", "claude-opus-5-high", 1024],
-	["cursor", "gpt-5.4-nano", 1024],
-	["cursor", "default", 1024],
-	["cursor", "gemini-3.7-flash", undefined],
-	["cursor", "composer-2.5", undefined],
-	["anthropic", "claude-opus-5-5", undefined],
-	["openai-codex", "gpt-6.1-sol", undefined],
-] as const)("reports the edge limit on %s/%s", (provider, id, limit) => {
-	expect(resolveImageMaxEdge(getBundledModel(provider, id))).toBe(limit);
-	if (provider === "cursor" && id !== "default") {
-		expect(resolveImageMaxEdge({ provider, id })).toBe(limit);
-		expect(resolveImageMaxEdge({ api: "cursor-agent", id })).toBe(limit);
-	}
 });

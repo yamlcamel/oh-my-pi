@@ -9,22 +9,9 @@ export type { FetchImpl } from "@oh-my-pi/pi-utils";
 export type KnownApi =
 	| "openai-completions"
 	| "openai-responses"
-	| "openrouter"
-	| "openai-codex-responses"
-	| "azure-openai-responses"
 	| "anthropic-messages"
-	| "bedrock-converse-stream"
-	| "google-generative-ai"
-	| "google-vertex"
-	| "google-interactions"
-	| "kiro-api"
-	| "ollama-chat"
 	| "cursor-agent"
-	| "factory-droid-agent"
-	| "gitlab-duo-agent"
-	| "devin-agent"
-	| "antigravity-acp"
-	| "apple-foundation-models";
+	| "factory-droid-agent";
 export type Api = KnownApi | (string & {});
 
 /** Catalog kinds used to isolate role-specific runners from session chat models. */
@@ -46,47 +33,25 @@ export type ModelKind = (typeof MODEL_KINDS)[number];
 export const KIND_API_KINDS = ["image", "tts", "stt", "embedding", "rerank", "video"] as const;
 export type KindApiKind = (typeof KIND_API_KINDS)[number];
 /** Grounding transport available to chat models selected by the web role. */
-export type WebSearchGrounding = "gemini" | "anthropic" | "codex" | "xai" | "openrouter" | "openai";
+export type WebSearchGrounding = "anthropic" | "openai";
 /** Non-chat runner protocols accepted by catalog seeds, outside the chat dispatch union. */
 export const RUNNER_APIS = [
 	"local-inference",
 	"web-search",
-	"typesafe",
-	"openrouter-decisions",
 	"openai-decisions",
-	"google-decisions",
-	"workers-ai-systemone",
-	"liquid-systemone",
-	"nace-systemone",
 	"openai-images",
-	"openrouter-images",
-	"xai-tts",
 	"openai-speech",
 	"openai-embeddings",
-	"openrouter-rerank",
-	"openrouter-video",
 	"openai-transcriptions",
-	"xai-stt",
 ] as const;
 /** Kind each single-purpose runner API serves; `local-inference` hosts several kinds. */
 export const RUNNER_API_KINDS: Record<Exclude<(typeof RUNNER_APIS)[number], "local-inference">, ModelKind> = {
 	"web-search": "search",
-	typesafe: "judge",
-	"openrouter-decisions": "judge",
 	"openai-decisions": "judge",
-	"google-decisions": "judge",
-	"workers-ai-systemone": "judge",
-	"liquid-systemone": "judge",
-	"nace-systemone": "judge",
 	"openai-images": "image",
-	"openrouter-images": "image",
-	"xai-tts": "tts",
 	"openai-speech": "tts",
 	"openai-embeddings": "embedding",
-	"openrouter-rerank": "rerank",
-	"openrouter-video": "video",
 	"openai-transcriptions": "stt",
-	"xai-stt": "stt",
 };
 
 const RUNNER_API_KIND_BY_API: ReadonlyMap<Api, ModelKind> = new Map(Object.entries(RUNNER_API_KINDS));
@@ -96,20 +61,12 @@ export function runnerApiKind(api: Api): ModelKind | undefined {
 	return RUNNER_API_KIND_BY_API.get(api);
 }
 
-/** Audio containers an `openai-speech`/`xai-tts` runner can be asked to return. */
+/** Audio containers an `openai-speech` runner can be asked to return. */
 export const SPEECH_FORMATS = ["mp3", "wav", "pcm", "opus", "aac", "flac"] as const;
 export type SpeechFormat = (typeof SPEECH_FORMATS)[number];
 
 /** Catalog APIs `generate_image` runs through a pi-ai image client; the hosted Responses pair needs a carrier model. */
-export const IMAGE_GENERATION_APIS = [
-	"openai-images",
-	"openrouter-images",
-	"google-generative-ai",
-	"openai-responses",
-	"openai-codex-responses",
-	"factory-droid-agent",
-	"antigravity-acp",
-] as const;
+export const IMAGE_GENERATION_APIS = ["openai-images", "openai-responses", "factory-droid-agent"] as const;
 export type ImageGenerationApi = (typeof IMAGE_GENERATION_APIS)[number];
 
 const CHAT_TRANSPORT_KINDS: readonly ModelKind[] = ["chat", "tiny"];
@@ -118,7 +75,7 @@ const IMAGE_CHAT_TRANSPORT_KINDS: readonly ModelKind[] = ["chat", "tiny", "image
 /**
  * Kinds a model on `api` may declare: a runner api serves its own kind; a chat
  * transport serves `chat` and `tiny`, plus `image` when `generate_image` runs it
- * (hosted Responses image tool, Gemini and Factory Droid image models). `undefined` for
+ * (hosted Responses image tool and Factory Droid image models). `undefined` for
  * `local-inference`, which hosts several kinds chosen by the model itself.
  */
 export function servedKinds(api: Api): readonly ModelKind[] | undefined {
@@ -935,93 +892,6 @@ export interface AnthropicCompat {
 }
 
 /**
- * Compatibility settings for Bedrock Converse requests and native streaming
- * side-compaction. Cache pricing does not imply these capabilities.
- */
-export interface BedrockCompat {
-	/** Explicit disabled-thinking wire form; unset preserves the provider's existing behavior. */
-	disabledThinking?: AnthropicCompat["disabledThinking"];
-	/** Whether this endpoint accepts no checkpoints, automatic caching, or explicit cachePoint blocks. */
-	promptCacheMode?: "none" | "automatic" | "explicit";
-	/** Whether this wire may revise already-streamed text (`stream-revision` axis). Unassigned: append-only. */
-	streamRevision?: "none" | "possible";
-	/** Whether the model can return a readable reasoning summary (Converse `reasoning.summary`). */
-	supportsReasoningSummary?: boolean;
-	/** Whether explicit cachePoint blocks accept `ttl: "1h"`; omitted TTL means Bedrock's 5-minute default. */
-	supportsLongPromptCacheRetention?: boolean;
-	/**
-	 * Bedrock-enforced minimum prompt-prefix tokens for an effective checkpoint.
-	 * Capability metadata only: emitters must not estimate local token counts.
-	 * Zero means no explicit checkpoints.
-	 */
-	promptCacheMinimumTokens?: number;
-	/**
-	 * Bedrock-enforced maximum explicit cache checkpoints per request.
-	 * Capability metadata only; zero means no explicit checkpoints.
-	 */
-	promptCacheMaximumCheckpoints?: number;
-	/**
-	 * Stream-watchdog idle-timeout fallback in ms; 0 disables the idle watchdog.
-	 * Undefined defers to `PI_STREAM_IDLE_TIMEOUT_MS`, then the legacy
-	 * `PI_OPENAI_STREAM_IDLE_TIMEOUT_MS` alias, then the 300s default.
-	 */
-	streamIdleTimeoutMs?: number;
-	/**
-	 * Whether the served model accepts explicit sampling parameters
-	 * (`temperature`, `topP`, …). Class rules set `false` for model lines that
-	 * reject them on every host. Unassigned: accepted.
-	 */
-	supportsSamplingParams?: boolean;
-	/**
-	 * Whether the model accepts a forced `toolChoice` (`any` / `tool`). Claude
-	 * Opus/Sonnet 5.5 reject it outright; the request builder downgrades forced
-	 * choices to `auto` when this is false. Default: true.
-	 */
-	supportsForcedToolChoice?: boolean;
-	/**
-	 * Whether the endpoint accepts thinking-binding controls (`thinking.block_binding`,
-	 * the `thinking-binding-controls-2026-08-01` beta and the `/input_transformations`
-	 * response path) on prefix-bound models. Only consulted when
-	 * `thinking.prefixBinding` is set; `false` omits the controls while keeping the
-	 * local prefix-binding safeguards. Default: true.
-	 */
-	supportsThinkingBindingControls?: boolean;
-	/**
-	 * Whether the model supports a compaction-only Bedrock Runtime
-	 * InvokeModelWithResponseStream request. Ordinary turns still use Converse.
-	 */
-	supportsServerCompaction?: boolean;
-}
-
-/** Fully-resolved Bedrock Converse and side-compaction capabilities, materialized once by `buildModel`. */
-export interface ResolvedBedrockCompat {
-	/** See {@link BedrockCompat.disabledThinking}. */
-	disabledThinking?: BedrockCompat["disabledThinking"];
-	promptCacheMode: NonNullable<BedrockCompat["promptCacheMode"]>;
-	/** See {@link BedrockCompat.streamRevision}. */
-	streamRevision?: BedrockCompat["streamRevision"];
-	/** See {@link BedrockCompat.supportsReasoningSummary}. */
-	supportsReasoningSummary?: BedrockCompat["supportsReasoningSummary"];
-	supportsLongPromptCacheRetention: boolean;
-	promptCacheMinimumTokens: number;
-	promptCacheMaximumCheckpoints: number;
-	/** See {@link BedrockCompat.supportsSamplingParams}. */
-	supportsSamplingParams?: boolean;
-	supportsForcedToolChoice: boolean;
-	/** See {@link BedrockCompat.supportsThinkingBindingControls}. */
-	supportsThinkingBindingControls: boolean;
-	/** See {@link BedrockCompat.supportsServerCompaction}; false unless the Bedrock model-card policy opts in. */
-	supportsServerCompaction: boolean;
-	/**
-	 * Stream-watchdog idle-timeout fallback in ms for hosts with no keepalive
-	 * events; 0 disables the idle watchdog. Undefined defers to
-	 * `PI_STREAM_IDLE_TIMEOUT_MS`, then the legacy
-	 * `PI_OPENAI_STREAM_IDLE_TIMEOUT_MS` alias, then the 300s default.
-	 */
-	streamIdleTimeoutMs?: number;
-}
-
-/**
  * OpenRouter provider routing preferences.
  * Controls which upstream providers OpenRouter routes requests to.
  * @see https://openrouter.ai/docs/provider-routing
@@ -1340,13 +1210,6 @@ export interface ResolvedOpenAIResponsesCompat extends ResolvedOpenAISharedCompa
 	cacheControlFormat?: OpenAICompat["cacheControlFormat"];
 }
 
-/**
- * OpenRouter is a pseudo API: runtime dispatch can use either Responses
- * (default) or Chat Completions (`PI_OPENROUTER_RESPONSES=0`) with the same
- * model object, so its resolved compat must satisfy both handlers.
- */
-export type ResolvedOpenRouterCompat = ResolvedOpenAICompat & ResolvedOpenAIResponsesCompat;
-
 /** Fully-resolved anthropic-messages compat view (same contract as `ResolvedOpenAICompat`). */
 export type ResolvedAnthropicCompat = Required<
 	Omit<
@@ -1420,161 +1283,24 @@ export type ResolvedAnthropicCompat = Required<
 	firstPartyProvider: boolean;
 };
 
-/**
- * Compatibility settings for the devin-agent (Codeium Cascade) API. Cascade
- * selects reasoning effort only by routing to a sibling model id (the
- * `thinking.effortRouting` baked by the compat collapse engine), never by a wire
- * reasoning/effort field, so the model-thinking deriver must not invent an
- * effort ladder from identity for these models.
- */
-export interface DevinCompat {
-	/**
-	 * Trust only explicit `thinking` metadata; never derive a thinking surface
-	 * from model identity. A reasoning model with no explicit routed thinking
-	 * resolves to `thinking: undefined` (`reasoning: true`, no controllable
-	 * effort) instead of a fabricated minimal/low/medium/high ladder.
-	 */
-	trustExplicitThinkingOnly?: boolean;
-	/**
-	 * Server-side router model. Providers must resolve the router through
-	 * `AssignModel` and send the returned assignment JWT with the chat request.
-	 */
-	modelRouter?: boolean;
-	/** Whether the upstream model supports native parallel tool calls. */
-	supportsParallelToolCalls?: boolean;
-	/** See {@link BedrockCompat.supportsSamplingParams}. */
-	supportsSamplingParams?: boolean;
-	/**
-	 * Smallest explicit `temperature` this wire accepts. Cascade rejects
-	 * `temperature: 0` with an opaque `invalid_argument` while any positive
-	 * value works, so callers that pin 0 for deterministic decoding (session
-	 * titles, memory extraction) would fail and silently fall back to another
-	 * model. Unset sends the caller's value through unchanged.
-	 */
-	temperatureFloor?: number;
-}
-
-/** Fully-resolved devin-agent compat view. */
-export type ResolvedDevinCompat = Required<Omit<DevinCompat, "supportsSamplingParams" | "temperatureFloor">> &
-	Pick<DevinCompat, "supportsSamplingParams" | "temperatureFloor">;
-/**
- * Compatibility settings for the Google API family (google-generative-ai,
- * google-vertex). Class-driven defaults come from the
- * compat cascade; sparse overrides follow the same shape.
- */
-export interface GoogleCompat {
-	/** Whether functionCall/functionResponse parts carry the `id` field. */
-	supportsFunctionPartId?: boolean;
-	/** Add the bypass sentinel to every unsigned Gemini function call. */
-	requiresSkipThoughtSignature?: boolean;
-	/** Add the bypass sentinel when a Gemini turn's first function call is unsigned. */
-	requiresSkipThoughtSignatureOnFirstFunctionCall?: boolean;
-	/**
-	 * Send the bypass sentinel base64-encoded. For gateways that decode
-	 * `thoughtSignature` as bytes and reject the raw literal.
-	 */
-	base64SkipThoughtSignature?: boolean;
-	/** Whether multimodal (non-text) functionResponse parts are accepted (Gemini 3+). */
-	multimodalFunctionResponse?: boolean;
-	/** Stream-watchdog first-event timeout in ms; 0 disables it. */
-	streamFirstEventTimeoutMs?: number;
-	/** Stream-watchdog idle-timeout floor in ms. */
-	streamIdleTimeoutMs?: number;
-	/** Strip image inputs before encoding (text-only serving of a multimodal id). */
-	stripImageInput?: boolean;
-	/**
-	 * Largest width or height a single image may carry for a Claude reader on
-	 * this host (see {@link AnthropicCompat.maxImageDimension}). Setting this or
-	 * {@link maxImagePayloadBytes} turns on Claude's image clamp, many-image
-	 * cap included; unset leaves images as sent.
-	 */
-	maxImageDimension?: number;
-	/**
-	 * Largest base64 payload a single image may carry, in bytes (see
-	 * {@link AnthropicCompat.maxImagePayloadBytes}).
-	 */
-	maxImagePayloadBytes?: number;
-	/** See {@link BedrockCompat.supportsSamplingParams}. */
-	supportsSamplingParams?: boolean;
-	/** Sampling knobs reported by discovery, when known. */
-	samplingParameters?: readonly SamplingParameterName[];
-}
-
-/** Fully-resolved google-API compat view, materialized once by `buildModel`. */
-export type ResolvedGoogleCompat = Required<
-	Omit<
-		GoogleCompat,
-		| "streamFirstEventTimeoutMs"
-		| "streamIdleTimeoutMs"
-		| "supportsSamplingParams"
-		| "samplingParameters"
-		| "base64SkipThoughtSignature"
-		| "maxImageDimension"
-		| "maxImagePayloadBytes"
-	>
-> & {
-	streamFirstEventTimeoutMs?: number;
-	streamIdleTimeoutMs?: number;
-	supportsSamplingParams?: boolean;
-	samplingParameters?: readonly SamplingParameterName[];
-	base64SkipThoughtSignature?: boolean;
-	maxImageDimension?: number;
-	maxImagePayloadBytes?: number;
-};
-
-/** Ollama chat history compatibility resolved by the catalog. */
-export interface OllamaCompat {
-	/** Omit assistant thinking when the deployment rejects it in history. */
-	stripThinkingHistory?: boolean;
-	/** See {@link BedrockCompat.supportsSamplingParams}. */
-	supportsSamplingParams?: boolean;
-}
-
-export type ResolvedOllamaCompat = Required<Pick<OllamaCompat, "stripThinkingHistory">> &
-	Pick<OllamaCompat, "supportsSamplingParams">;
-
 /** Sparse, user-authored compat overrides for a given API (models.json / config vocabulary). */
-export type CompatConfigOf<TApi extends Api> = TApi extends
-	| "openai-completions"
-	| "openrouter"
-	| "openai-responses"
-	| "azure-openai-responses"
-	| "openai-codex-responses"
-	| "openai-images"
+export type CompatConfigOf<TApi extends Api> = TApi extends "openai-completions" | "openai-responses" | "openai-images"
 	? OpenAICompat
 	: TApi extends "anthropic-messages"
 		? AnthropicCompat
-		: TApi extends "bedrock-converse-stream"
-			? BedrockCompat
-			: TApi extends "devin-agent"
-				? DevinCompat
-				: TApi extends "google-generative-ai" | "google-vertex"
-					? GoogleCompat
-					: TApi extends "ollama-chat"
-						? OllamaCompat
-						: undefined;
+		: undefined;
 
 /** Resolved compat for a given API: complete record, materialized once by `buildModel`. */
-export type CompatOf<TApi extends Api> = TApi extends "openrouter"
-	? ResolvedOpenRouterCompat
-	: TApi extends "openai-completions"
-		? ResolvedOpenAICompat
-		: // Image rows carry compat only when they configure `extraBody`.
-			TApi extends "openai-images"
-			? ResolvedOpenAICompat | undefined
-			: TApi extends "openai-responses" | "azure-openai-responses" | "openai-codex-responses"
-				? ResolvedOpenAIResponsesCompat
-				: TApi extends "anthropic-messages"
-					? ResolvedAnthropicCompat
-					: TApi extends "bedrock-converse-stream"
-						? ResolvedBedrockCompat
-						: TApi extends "devin-agent"
-							? ResolvedDevinCompat
-							: TApi extends "google-generative-ai" | "google-vertex"
-								? ResolvedGoogleCompat
-								: TApi extends "ollama-chat"
-									? ResolvedOllamaCompat
-									: undefined;
+export type CompatOf<TApi extends Api> = TApi extends "openai-completions"
+	? ResolvedOpenAICompat
+	: // Image rows carry compat only when they configure `extraBody`.
+		TApi extends "openai-images"
+		? ResolvedOpenAICompat | undefined
+		: TApi extends "openai-responses"
+			? ResolvedOpenAIResponsesCompat
+			: TApi extends "anthropic-messages"
+				? ResolvedAnthropicCompat
+				: undefined;
 
 /**
  * A configured snapcompact frame shape: a snapcompact shape variant name

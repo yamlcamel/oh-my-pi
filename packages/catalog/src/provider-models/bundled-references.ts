@@ -1,5 +1,4 @@
 import { isBareIdReferenceProvider } from "../compat/behavior";
-import { isZeroCostXaiOAuthReference } from "../identity/reference";
 import { getBundledModels, getBundledProviders } from "../models";
 import type { Api, Model, ModelSpec } from "../types";
 
@@ -53,7 +52,7 @@ function getGlobalReferences(): Map<string, Model<Api>> {
 			const candidate = model as Model<Api>;
 			// Gateway-specific metadata must remain provider-local when proxy
 			// discovery resolves references by bare model id.
-			if (!isBareIdReferenceProvider(candidate.provider) || isZeroCostXaiOAuthReference(candidate)) {
+			if (!isBareIdReferenceProvider(candidate.provider)) {
 				continue;
 			}
 			const existing = references.get(candidate.id);

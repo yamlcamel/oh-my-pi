@@ -19,31 +19,6 @@ function spec(id: string): ModelSpec<"openai-completions"> {
 }
 
 describe("resolveModelTokenizer", () => {
-	test("routes only tokenizer generations covered by embedded vocabularies", () => {
-		expect(resolveModelTokenizer("anthropic/claude-opus-4-7")).toBe("claude-v47");
-		expect(resolveModelTokenizer("claude-sonnet-5")).toBe("claude-v5-sonnet");
-		expect(resolveModelTokenizer("Qwen/Qwen3.8-27B")).toBe("qwen3");
-		expect(resolveModelTokenizer("qwen3-32b")).toBeUndefined();
-		expect(resolveModelTokenizer("deepseek-chat")).toBe("deepseek-v3");
-		expect(resolveModelTokenizer("deepseek-r1-0528")).toBe("deepseek-v3");
-		expect(resolveModelTokenizer("deepseek-r1-distill-qwen-32b")).toBeUndefined();
-		expect(resolveModelTokenizer("moonshotai/Kimi-K3")).toBe("kimi-k2");
-		expect(resolveModelTokenizer("moonshot-v1-128k")).toBeUndefined();
-		expect(resolveModelTokenizer("glm-5.2")).toBe("glm5");
-		expect(resolveModelTokenizer("glm-4.7")).toBeUndefined();
-		expect(resolveModelTokenizer("gpt-6.1-sol", "openai-codex")).toBe("o200k");
-		expect(resolveModelTokenizer("gpt-5.1-codex-max")).toBe("o200k");
-		expect(resolveModelTokenizer("openai/gpt-5.5", "openrouter")).toBe("o200k");
-		expect(resolveModelTokenizer("gpt-4-turbo")).toBe("cl100k");
-		expect(resolveModelTokenizer("gpt-4-0613")).toBe("cl100k");
-		expect(resolveModelTokenizer("gpt-3.5-turbo")).toBe("cl100k");
-		expect(resolveModelTokenizer("gpt-4.1")).toBeUndefined();
-		expect(resolveModelTokenizer("gpt-4o")).toBeUndefined();
-		expect(resolveModelTokenizer("gpt-realtime-2.1")).toBeUndefined();
-		expect(resolveModelTokenizer("openai/gpt-oss-120b")).toBeUndefined();
-		expect(resolveModelTokenizer("yolo")).toBeUndefined();
-		expect(resolveModelTokenizer("yolo-auto/yolo", "yolo-auto")).toBe("qwen3");
-	});
 	test("counts only documented Gemini wire models with their SDK tokenizer, across hosts", () => {
 		expect(resolveModelTokenizer("gemini-2.0-flash-lite-001", "google-vertex")).toBe("gemma3");
 		expect(resolveModelTokenizer("gemini-live-2.5-flash", "google")).toBe("gemma3");

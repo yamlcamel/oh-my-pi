@@ -7,7 +7,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createModelManager } from "@oh-my-pi/pi-catalog/model-manager";
-import { syntheticModelManagerOptions } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
+import { fetchOpenAICompatibleModels } from "@oh-my-pi/pi-catalog/discovery/openai-compatible";
 
 const payload = (id: string) => ({
 	data: [{ id, name: id, input_modalities: ["text"], context_length: 128000, max_output_length: 8192 }],
@@ -21,7 +21,16 @@ describe("alwaysRefetchDynamicModels", () => {
 			const fetchMock = vi.fn(async () => Response.json(payload(served)));
 			const manager = (cacheName: string, alwaysRefetchDynamicModels?: boolean) =>
 				createModelManager({
-					...syntheticModelManagerOptions({ apiKey: "cache-test-key", fetch: fetchMock }),
+					providerId: "always-refetch-test",
+					dynamicModelsAuthoritative: true,
+					fetchDynamicModels: () =>
+						fetchOpenAICompatibleModels({
+							api: "openai-completions",
+							provider: "always-refetch-test",
+							baseUrl: "https://models.example/v1",
+							apiKey: "cache-test-key",
+							fetch: fetchMock,
+						}),
 					alwaysRefetchDynamicModels,
 					cacheDbPath: path.join(tempDir, cacheName),
 				});

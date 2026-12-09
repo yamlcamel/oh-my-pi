@@ -50,22 +50,9 @@ import {
 const KNOWN_APIS = [
 	"openai-completions",
 	"openai-responses",
-	"openrouter",
-	"openai-codex-responses",
-	"azure-openai-responses",
 	"anthropic-messages",
-	"bedrock-converse-stream",
-	"google-generative-ai",
-	"google-vertex",
-	"google-interactions",
-	"kiro-api",
-	"ollama-chat",
 	"cursor-agent",
-	"gitlab-duo-agent",
-	"devin-agent",
 	"factory-droid-agent",
-	"antigravity-acp",
-	"apple-foundation-models",
 ] as const satisfies readonly KnownApi[];
 type _MissingKnownApis = Exclude<KnownApi, (typeof KNOWN_APIS)[number]>;
 true satisfies _MissingKnownApis extends never ? true : ["KNOWN_APIS is missing KnownApi values", _MissingKnownApis];
