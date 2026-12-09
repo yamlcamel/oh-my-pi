@@ -1,18 +1,17 @@
 ---
 group: Agents & collaboration
 slug: collab
-title: Collab & streaming
-lede: Let teammates join your live session, broadcast your terminal to viewers, or record a session to replay later.
+title: Collab & recording
+lede: Let teammates join your live session, or record a session to replay later.
 ---
 
-omp has three ways to show a session to other people. They differ in who can act and what leaves your machine.
+omp has two ways to show a session to other people, and a way to record one. They differ in who can act and what leaves your machine.
 
 | You want to | Use |
 |---|---|
 | Work on one session together. Teammates can prompt and interrupt. | `/collab` |
 | Let people follow a session without touching it. | `/collab view` |
-| Broadcast your terminal to an audience, with chat. | `omp stream` |
-| Capture a session and replay or publish it later. | `/record`, then `omp play` or `omp clip` |
+| Capture a session and replay it later. | `/record`, then `omp play` |
 
 To send a snapshot of a conversation instead of a live view, use `/share`. See [Sessions](/docs/sessions).
 
@@ -92,41 +91,15 @@ omp collab link <instanceId> --view
 
 `omp collab list` shows each sharing session with its instance ID, PID, directory, and model. `omp collab link` prints the browser link for one of them; `--view` asks for a read-only link. Both accept `--json`.
 
-## Livestream your terminal
-
-`omp stream` broadcasts your omp sessions to a public page at `live.omp.sh/<username>`, with a chat column. Viewers see what your terminal shows. They cannot type into the session.
-
-Streaming needs a Stencil account, which is invite-only. Sign in once: run `/login` in omp and choose **Stencil (invite only)**. Your Stencil username is your channel.
-
-1. In your project directory, start the stream:
-
-   ```sh
-   omp stream --title "Refactoring the parser"
-   ```
-
-2. In another terminal, start `omp` in the same directory. Each interactive session started while the stream runs joins it as its own pane. Its status line shows **● LIVE** and the viewer count.
-
-3. Press `Ctrl+C` in the stream terminal to go offline.
-
-Sessions that were already running when you started `omp stream` are not attached. Restart them.
-
-The stream terminal is a chat console. Type a message and press `Enter` to chat as the channel owner. `/title <text>` changes the title, and `/quit` stops the stream.
-
-| Flag | Default | What it does |
-|---|---|---|
-| `--title <text>` | Directory name | Stream title, up to 120 characters. |
-| `--server <url>` | `stream.serverUrl` | Stream server to use. |
-| `--no-tui` | off | Use a plain line log instead of the full-screen console. |
-
 ## Record and replay a session
 
 Run `/record` in any interactive session to start capturing the screen. The status line shows **● REC**. Run `/record` again to stop. omp prints where the file was saved:
 
 ```text
-Saved 4m12s recording to /tmp/omp-recordings/2026-09-22T10-00-00-1a2b3c4d.ompcast · replay: omp play · share: omp clip
+Saved 4m12s recording to /tmp/omp-recordings/2026-09-22T10-00-00-1a2b3c4d.ompcast · replay: omp play
 ```
 
-Recordings are saved in an `omp-recordings` folder inside your system's temporary directory. Recording needs no account and works alongside a live stream.
+Recordings are saved in an `omp-recordings` folder inside your system's temporary directory. Recording needs no account.
 
 Replay it in your terminal:
 
@@ -137,14 +110,6 @@ omp play <file> -s 2 -i 1     # 2x speed, pauses capped at 1 second
 
 During playback, `Space` pauses and resumes. `q`, `Esc`, or `Ctrl+C` quits.
 
-Publish a recording as a clip on `live.omp.sh`:
-
-```sh
-omp clip -t "Streaming the lexer" -d "Rewrote the tokenizer live"
-```
-
-`omp clip` uploads the newest recording, or the file you name, and prints the clip's page. It needs the same Stencil sign-in as `omp stream`.
-
 ## Privacy
 
 **Collab.** Session data is encrypted on your machine before it is sent. The relay passes messages between you and your guests but cannot read them. The key is part of the link, so the link is the only thing protecting the session:
@@ -154,16 +119,16 @@ omp clip -t "Streaming the lexer" -d "Rewrote the tokenizer live"
 - Guests receive the earlier conversation when they join, not only what happens next.
 - Advisor transcripts are not sent to guests.
 
-**Streaming and recording.** Viewers get the rendered screen, not the session data. Before a row leaves the session, omp masks secrets with `••••••`:
+**Recording.** A recording holds the rendered screen, not the session data. Before a row is written, omp masks secrets with `••••••`:
 
 - values of environment variables with secret-looking names, and every value in the directory's `.env` file;
 - entries in `.omp/secrets.yml` and `~/.omp/agent/secrets.yml`;
 - common credential formats, such as provider API keys, JWTs, and private key blocks;
 - anything matching a pattern you add to `stream.redactPatterns`.
 
-> **Warning:** Redaction only catches secrets omp can recognize. A token in an unusual format that omp has never seen is shown. A stream is public, and a row that has been sent cannot be recalled. Chat messages you type in the stream console are not redacted.
+> **Warning:** Redaction only catches secrets omp can recognize. A token in an unusual format that omp has never seen is recorded.
 
-Everything else on screen is visible to viewers: your prompts, file contents, command output, and paths. Recordings are redacted the same way when they are captured, so a clip uploads exactly what the recording file holds.
+Everything else on screen is in the recording: your prompts, file contents, command output, and paths.
 
 See [What leaves your machine](/docs/privacy).
 
@@ -175,8 +140,7 @@ See [What leaves your machine](/docs/privacy).
 | `collab.webUrl` | empty | Browser page used in `/collab` links. Empty derives it from the relay. |
 | `collab.displayName` | OS username | Name shown to other participants. |
 | `collab.autoStart` | `off` | Hosts every interactive session: `off`, `view`, or `control`. |
-| `stream.serverUrl` | `https://live.omp.sh` | Server used by `omp stream` and `omp clip`. |
-| `stream.redactPatterns` | empty | Extra regular expressions to mask in streams and recordings. |
+| `stream.redactPatterns` | empty | Extra regular expressions to mask in recordings. |
 
 ## Troubleshooting
 
@@ -186,9 +150,7 @@ See [What leaves your machine](/docs/privacy).
 | **Collab ended: …** | The relay closed the room or the connection fell too far behind. Run `/collab` again and send guests the new link. With `collab.autoStart` on, omp hosts a replacement room by itself. |
 | A guest's link stopped working. | The host switched sessions or stopped sharing. Links do not carry over to another session. |
 | `omp collab link` fails with `stale_generation`. | The session started a new room since you listed it. Run `omp collab list` again. |
-| **stream: a stencil.so account is required: run omp and use /login → Stencil, or set STENCIL_API_KEY** | Sign in with `/login` and choose **Stencil (invite only)**. |
-| A session does not appear on the stream. | It was started before `omp stream`, or in a different directory. Restart it in the stream's directory. |
-| **no recordings in …; start one with /record** | `omp play` and `omp clip` found nothing to use. Record a session first, or pass a file path. |
+| **no recordings in …; start one with /record** | `omp play` found nothing to use. Record a session first, or pass a file path. |
 | **omp play needs an interactive terminal** | Run `omp play` directly in a terminal, not through a pipe. |
 
 ## Related
@@ -196,4 +158,4 @@ See [What leaves your machine](/docs/privacy).
 - [Sessions](/docs/sessions): share a finished conversation as a link or export it
 - [What leaves your machine](/docs/privacy): the full picture of what omp sends and where
 - [Subagents](/docs/subagents): the Agent Hub that collab guests can use
-- [CLI reference](/docs/cli): every flag for `omp join`, `omp collab`, `omp stream`, `omp play`, and `omp clip`
+- [CLI reference](/docs/cli): every flag for `omp join`, `omp collab`, and `omp play`

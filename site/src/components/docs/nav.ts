@@ -90,7 +90,7 @@ export const docsNav: ReadonlyArray<DocsNavGroup> = [
 			{ path: "subagents", title: "Subagents", summary: "Delegate work to parallel agents and background jobs." },
 			{ path: "advisor", title: "Advisor", summary: "Add a second model that reviews as you go." },
 			{ path: "vibe", title: "Vibe mode", summary: "Direct a team of persistent workers." },
-			{ path: "collab", title: "Collab & streaming", summary: "Share a live session with teammates or viewers." },
+			{ path: "collab", title: "Collab & recording", summary: "Share a live session with teammates or viewers." },
 		],
 	},
 	{

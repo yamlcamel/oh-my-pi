@@ -27,7 +27,7 @@ omp models
 |---|---|---|
 | OAuth or coding subscription | ChatGPT Plus/Pro, Claude Pro/Max, Google AI Ultra, GitHub Copilot, Kiro, Kimi Code, and similar plans | Run `/login` (or `/login <provider>`) using the plan's provider ID, not the API provider ID |
 | API key | Usage-based APIs, CI, and non-interactive shells | Export the provider's environment variable, or run `/login <provider>` if guided key entry is available |
-| Local engine | Private or offline inference with Ollama, llama.cpp, LM Studio, or Apple Foundation Models | Start the engine; omp discovers it automatically without a login |
+| Local engine | Private or offline inference with Ollama, llama.cpp, or LM Studio | Start the engine; omp discovers it automatically without a login |
 | Custom endpoint | Team gateways, self-hosted APIs, and providers not built in | Add the endpoint to `~/.omp/agent/models.yml` |
 
 Account subscriptions and developer APIs are often separate products with separate provider IDs. Google, OpenAI, and Anthropic each have a dedicated section below.
@@ -284,7 +284,6 @@ omp probes these local runtimes automatically with no login or config file:
 | `ollama` | `http://127.0.0.1:11434` | `OLLAMA_BASE_URL`, then `OLLAMA_HOST` | Keyless by default |
 | `llama.cpp` | `http://127.0.0.1:8080` | `LLAMA_CPP_BASE_URL` | Keyless unless the server requires auth |
 | `lm-studio` | `http://127.0.0.1:1234/v1` | `LM_STUDIO_BASE_URL` | Keyless by default |
-| `apple` | In-process on macOS arm64 | — | Offers `apple/on-device` when Apple Intelligence is enabled; opt in with `--model apple/on-device` or `/model` |
 
 Start the local engine and load a model first, then check what omp discovered:
 
@@ -352,7 +351,7 @@ Run `omp models` after signing in for the live roster on your machine. Every bui
 | Decision (judge) providers | `cloudflare-workers-ai`, `liquid`, `nace`, `typesafe` | `/login <provider>` or API key; assign a model to the `judge` role |
 | Gateways and aggregators | `bifrost`, `cloudflare-ai-gateway`, `kilo`, `litellm`, `opencode-go`, `opencode-zen`, `vercel-ai-gateway`, `zenmux` | Gateway key plus any required base URL or account/gateway ID |
 | Cloud identity routes | `amazon-bedrock`, `bedrock-mantle`, `azure`, `google-vertex` | Cloud credentials plus region, project, or endpoint variables |
-| Local and on-device | `apple`, `llama.cpp`, `lm-studio`, `ollama`, `vllm` | Start the local runtime (or opt in to `apple/on-device` on macOS arm64) |
+| Local and on-device | `llama.cpp`, `lm-studio`, `ollama`, `vllm` | Start the local runtime |
 
 Exact environment-variable names for every provider are listed in [Environment variables](/docs/env).
 
@@ -374,7 +373,7 @@ Exact environment-variable names for every provider are listed in [Environment v
 | Cloudflare | `cloudflare-ai-gateway` requires gateway token, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_GATEWAY_ID` (`/login cloudflare-ai-gateway` stores all three). `cloudflare-workers-ai` serves Clef `judge` models and requires `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`. |
 | Factory Droid | Device-code sign-in only (`/login factory-droid`); no environment API key. |
 | ClinePass & Command Code | `/login cline-pass` (`CLINE_API_KEY`) discovers free and subscription models and reports quota windows in `/usage`. `/login commandcode` (`COMMAND_CODE_API_KEY`) routes Claude, GPT, and other models to their matching wire endpoints automatically. |
-| Local engines | Automatic discovery is skipped if the same provider ID is configured in `models.yml` or listed in `disabledProviders`. `apple/on-device` is never auto-selected because its context window is smaller than the full default prompt. |
+| Local engines | Automatic discovery is skipped if the same provider ID is configured in `models.yml` or listed in `disabledProviders`. |
 
 ## Troubleshooting
 

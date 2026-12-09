@@ -87,7 +87,6 @@ See [Sessions](/docs/sessions) for what each of these does to your history.
 | `--api-key <key>` | API key for this run. By default omp uses stored sign-ins and environment variables. |
 | `--provider <name>` | Legacy provider selector. Prefer `--model provider/id`. |
 | `--no-judge` | Run judge calls only on the active model's provider. |
-| `--no-spotlight` | Run Spotlight calls only on the active model's provider. |
 | `--offline` | Keep all auxiliary model calls on the active model's provider. This is not a network firewall. |
 | `--external-thinking` | Replace built-in reasoning with a private scratchpad on supported models. Providers have flagged this request shape as abuse; use at your own risk. |
 
@@ -185,7 +184,6 @@ Aliases appear once, next to the command they belong to.
 | `omp mv <source> <destination>` | Move a project folder together with its sessions, prompt history, and recaps. Close its sessions first. |
 | `omp gc [flags]` | Clean up storage. Shows what it would do unless you add `--apply`. Scope it with `--blobs`, `--archive`, `--wal`, `--stale`, `--compress`, or `--strip`. |
 | `omp play [file] [-s <speed>] [-i <seconds>]` | Replay a `/record` recording in the terminal. Space pauses, `q` quits. |
-| `omp clip [file] [-t <title>] [-d <description>]` | Upload a `/record` recording to live.omp.sh as a public clip and print its URL. |
 
 See [Sessions](/docs/sessions).
 
@@ -244,7 +242,6 @@ See [Models & roles](/docs/roles) and [Speed, usage & cost](/docs/usage).
 | `omp skill update`, `omp skill uninstall <name>...` | Update or remove installed skills. |
 | `omp skill search <query>`, `omp skill info <spec>` | Find skills in the registry. |
 | `omp skill list [dir]` | List the skills a session in that directory would load. |
-| `omp skill publish [dir]` | Publish a skill. Run `omp skill` for the full publishing command list. |
 | `omp config list` | List every setting and its value. `--scope global` or `--scope project` shows only what that file sets. |
 | `omp config get <key>` | Print one setting. |
 | `omp config set <key> <value>` | Change a setting. |
@@ -279,9 +276,8 @@ See [Commits & git](/docs/commit).
 | `omp join <link>` | Join a shared session. Same as `/join`. |
 | `omp collab list` | List sessions on this machine that are being shared. |
 | `omp collab link <id>` | Print the link for one of them. `--view` prints a view-only link. |
-| `omp stream [--title <text>]` | Broadcast your local sessions to your public live channel. |
 
-See [Collab & streaming](/docs/collab).
+See [Collab & recording](/docs/collab).
 
 ### Background processes, shells, and remote hosts
 

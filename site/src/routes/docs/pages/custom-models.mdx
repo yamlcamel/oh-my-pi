@@ -18,7 +18,6 @@ Start the server, then open `/model` in omp. omp looks for these engines on thei
 | Ollama | `http://127.0.0.1:11434` | `OLLAMA_BASE_URL` or `OLLAMA_HOST` |
 | llama.cpp | `http://127.0.0.1:8080`, then `http://127.0.0.1:9931` | `LLAMA_CPP_BASE_URL` |
 | LM Studio | `http://127.0.0.1:1234/v1` | `LM_STUDIO_BASE_URL` |
-| Apple Foundation Models | On-device, on Apple silicon Macs with Apple Intelligence enabled | Not applicable |
 
 No key is needed. Pick a model in `/model`, or start omp on one directly:
 
@@ -36,7 +35,6 @@ Notes on each engine:
 
 - **Ollama.** omp reads each model's context size from Ollama. Set `OLLAMA_CONTEXT_LENGTH` to tell omp a different size. This does not change the context Ollama actually loads the model with; configure that in Ollama.
 - **LM Studio and llama.cpp.** omp reads the context size the model was loaded with, and refreshes it after the first response loads the model.
-- **Apple Foundation Models.** The model appears as `apple/on-device`. omp never selects it for you, because its context window can be smaller than omp's own instructions. Choose it deliberately.
 - **Other OpenAI-compatible local servers.** A server that is not LM Studio but serves `/v1/models` can use the LM Studio slot: set `LM_STUDIO_BASE_URL` to its address.
 
 If your server needs a key, run `/login` and pick the engine, for example **Ollama (Local OpenAI-compatible)**, then paste the key.

@@ -1275,6 +1275,7 @@ Selected migrations applied whenever raw settings are loaded (global, project, o
 | `providers.parallelFetch`, `providers.fetch`, `providers.webKeyless`                                                     | removed                                                                                                      |
 | `providers` model/backend selectors, `tts.localModel`, `stt.modelName`                                                   | role/chain migrations described in [Models](#models); retired keys removed                                   |
 | `exa.*` / `searxng.*`                                                                                                    | removed                                                                                                      |
+| `stream.serverUrl`, `spotlight.url` / `.model` / `.thinking` / `.timeoutMs` / `.experiment.scoreFree`, `models.noSpotlight`| removed                                                                                                      |
 | `tools.discoveryMode`, `tools.essentialOverride`, `mcp.discoveryMode`, `mcp.discoveryDefaultServers`                     | removed                                                                                                      |
 
 ## Troubleshooting

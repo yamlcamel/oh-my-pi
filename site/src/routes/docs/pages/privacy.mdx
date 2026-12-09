@@ -9,7 +9,7 @@ omp runs locally on your machine. When you send a prompt, omp talks **directly**
 
 Two things are worth knowing up front:
 
-- **omp has no background usage analytics or crash-reporting telemetry.** Features that talk to omp/Stencil servers (auto-QA bug reports, session sharing, collab, livestreaming, Spotlight) are either consent-prompted or opt-in, except startup update checks and model catalog fetches, both of which you can turn off.
+- **omp has no background usage analytics or crash-reporting telemetry.** Features that talk to omp/Stencil servers (auto-QA bug reports, session sharing, collab) are either consent-prompted or opt-in, except startup update checks and model catalog fetches, both of which you can turn off.
 - **Turning off omp services does not change what goes to your model provider.** Whatever you include in a prompt, context file, or tool result is sent to the active model endpoint (use a local model or secret redaction if it must not leave your machine). Likewise, `--offline` restricts auxiliary model calls to your active provider—it is **not** a network firewall.
 
 ## During a normal session
@@ -35,8 +35,6 @@ These flows only run when you enable a feature, grant consent, or invoke a tool 
 | **Auto-QA tool bug reports** (`report_issue`) | `https://qa.omp.sh/v1/grievances` | Asks once before recording or pushing | Only sends concise tool bug descriptions (home paths rewritten to `~`, usernames to `<user>`) + install ID **after** you answer Yes to the consent popup. Answering No turns it off (`dev.autoqaConsent: denied`). Disable outright with `dev.autoqa: false` or `PI_AUTO_QA=0`. |
 | **Session sharing** (`/share`, `omp share`) | `https://my.omp.sh/s` (`share.store: blob`) or a secret GitHub Gist (`share.store: gist`) | Opt-in (manual command only) | Uploads an end-to-end encrypted session snapshot; the decryption key stays in the URL `#fragment`. Honors `share.redactSecrets: true` when `secrets.enabled: true`. Set `share.serverUrl` to self-host. |
 | **Live collaboration** (`/collab`) | `wss://my.omp.sh` (`collab.relayUrl`) | Opt-in (`collab.autoStart: off`) | Session traffic is end-to-end AES-256-GCM encrypted; the relay sees only room control envelopes, never plaintext prompts or code. Set `collab.relayUrl` to self-host. |
-| **Livestreaming & clips** (`omp stream`, `omp clip`) | `https://live.omp.sh` (requires Stencil login) | Opt-in (manual command only) | Sends rendered terminal screen rows (minus redacted secrets and `stream.redactPatterns`) and stream chat—not raw session JSONL. |
-| **Stencil Spotlight** (`spotlight.experiment.enabled`) | `https://cloud.stencil.so/v1/spotlight` | Off (`false`) | Experimental tool-output shaping/ranking. Stays off unless you opt in; `--no-spotlight` or `--offline` also restricts it. |
 | **MCP servers, GitHub/GitLab, Browser, LSP/grammars, `agy`** | Configured servers, GitHub/GitLab APIs, visited URLs, grammar/binary downloads | Only when configured or invoked | Disable external tools and extensions with `--no-tools`, `--no-lsp`, or `tools.approval.<tool>: deny`. |
 
 ## What stays on your machine
@@ -85,13 +83,12 @@ Custom entries support two modes:
 
 ## Restrict outbound traffic (`--offline` and air-gapped setups)
 
-Three launch flags (and matching settings) stop auxiliary features—such as `find` judgments, Spotlight, skill compression, job widgets, and memory helpers—from calling a *second* provider behind the scenes:
+Two launch flags (and matching settings) stop auxiliary features—such as `find` judgments, skill compression, job widgets, and memory helpers—from calling a *second* provider behind the scenes:
 
 | Flag | Setting | Default | Effect |
 |---|---|---|---|
 | `--no-judge` | `models.noJudge` | `false` | Restricts judge calls to the active model's provider. |
-| `--no-spotlight` | `models.noSpotlight` | `false` | Restricts Spotlight calls to the active model's provider. |
-| `--offline` | `models.offline` | `false` | Applies both restrictions above. |
+| `--offline` | `models.offline` | `false` | Applies every restriction above. |
 
 > **Warning:** `--offline` only constrains auxiliary model routing. It does **not** block `bash`, `eval`, `web_search`, `read <url>`, or MCP servers from making network connections.
 
@@ -127,4 +124,4 @@ You can verify omp's network behavior directly on your own machine:
 - [Credentials & secrets](/docs/secrets): how API keys and OAuth tokens are stored, encrypted, and isolated with an auth broker or gateway.
 - [Tool approvals](/docs/approvals): gate shell commands, restricted folders, and network-capable tools.
 - [Custom & local models](/docs/custom-models): run models entirely locally with Ollama, llama.cpp, or LM Studio.
-- [Collab & streaming](/docs/collab): self-host a collab relay or review how live sessions encrypt traffic.
+- [Collab & recording](/docs/collab): self-host a collab relay or review how live sessions encrypt traffic.
