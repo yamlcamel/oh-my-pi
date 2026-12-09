@@ -14,8 +14,8 @@ export const SUBAGENT_COMMAND_OUTPUT_TYPE = "slash-command-output";
  *
  * Host-only commands (lifecycle, plugins, account, collab), workspace
  * relocation (`/move`, `/wt`, `/add-dir`), main modes (`/plan`,
- * `/compact`), and mutating forms (such as `/usage reset`, which spends a saved
- * rate-limit reset, or `/jobs kill`, which cancels a running job) stay with the
+ * `/compact`), and mutating forms (such as `/jobs kill`, which cancels a
+ * running job) stay with the
  * main session. Commands with no text-mode handler (TUI-only dashboards) can
  * only ever run through `tui`.
  */

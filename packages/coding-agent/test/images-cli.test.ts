@@ -2,14 +2,12 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AuthStorage } from "@oh-my-pi/pi-ai";
 import type {
 	BlobBrokerDoctorCheck,
 	BlobBrokerPurgeRequest,
 	BlobBrokerPurgeResponse,
 	BlobBrokerStatus,
 } from "@oh-my-pi/pi-coding-agent/blob-broker/protocol";
-import { ProviderFileCache } from "@oh-my-pi/pi-coding-agent/blob-broker/provider-file-types";
 import {
 	type ImagesCliDependencies,
 	type ImagesCommandArgs,
@@ -17,7 +15,6 @@ import {
 	runImagesCommand,
 } from "@oh-my-pi/pi-coding-agent/cli/images-cli";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { FetchImpl } from "@oh-my-pi/pi-utils";
 
 let root: string;
 let requests: Array<{ pathname: string; body: unknown }>;
@@ -136,30 +133,6 @@ function purgeResponse(overrides: Partial<BlobBrokerPurgeResponse> = {}): BlobBr
 	};
 }
 
-function writeProviderFile(credential: string): void {
-	const cache = new ProviderFileCache(providerFileCachePath(), { saveDebounceMs: 60_000 });
-	cache.set("openai", credential, "a".repeat(64), {
-		provider: "openai",
-		id: "file-test-1",
-		mimeType: "image/png",
-		bytes: 321,
-		delete: {
-			method: "DELETE",
-			url: "https://api.openai.com/v1/files/file-test-1",
-			headers: { Authorization: `Bearer ${credential}` },
-		},
-	});
-	cache.save();
-}
-
-const providerFileEntries = () => new ProviderFileCache(providerFileCachePath()).status().entries;
-
-const authWith = (credential?: string) => async () => {
-	const storage = await AuthStorage.create(":memory:");
-	if (credential) storage.keys.setRuntime("openai", credential);
-	return storage;
-};
-
 describe("images status", () => {
 	test("renders fetcher attribution, duplicate GETs, and aggregate savings as text and one JSON document", async () => {
 		routes.set("/status", () => status);
@@ -245,45 +218,12 @@ test("images probe renders successful and failed probes and forwards the timeout
 
 describe("images purge", () => {
 	test("is a dry-run by default and sends the apply mutation boundary explicitly", async () => {
-		writeProviderFile("dry-run-secret");
 		routes.set("/purge", body => purgeResponse({ applied: (body as BlobBrokerPurgeRequest).apply === true }));
-		let authOpened = 0;
-		const dryRun = await run(
-			"purge",
-			{ all: true },
-			dependencies({
-				openAuthStorage: () => {
-					authOpened++;
-					return AuthStorage.create(":memory:");
-				},
-			}),
-		);
+		const dryRun = await run("purge", { all: true });
 
-		expect(dryRun).toMatchObject({
-			action: "purge",
-			exitCode: 0,
-			applied: false,
-			providerFiles: { selected: 1, deleted: 0 },
-		});
+		expect(dryRun).toMatchObject({ action: "purge", exitCode: 0, applied: false });
 		expect(requests.at(-1)?.body).toEqual({ apply: false, all: true, expiredOnly: false });
-		expect(authOpened).toBe(0);
-		expect(providerFileEntries()).toBe(1);
 		expect(output()).toContain("dry-run; pass --apply to delete");
-	});
-
-	test("keeps provider-file metadata and fails safely when the matching credential is unavailable", async () => {
-		writeProviderFile("unavailable-secret");
-		routes.set("/purge", () => purgeResponse());
-		const result = await run("purge", { apply: true, all: true }, dependencies({ openAuthStorage: authWith() }));
-
-		expect(result).toMatchObject({
-			action: "purge",
-			exitCode: 1,
-			providerFiles: { selected: 1, deleted: 0, skippedAuth: 1 },
-		});
-		expect(providerFileEntries()).toBe(1);
-		expect(output()).toContain("matching authentication was unavailable");
-		expect(output()).not.toContain("unavailable-secret");
 	});
 
 	test("redacts daemon remote-deletion credentials and capability URLs from text and JSON errors", async () => {

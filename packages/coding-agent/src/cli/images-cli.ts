@@ -3,7 +3,6 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { AuthStorage } from "@oh-my-pi/pi-ai";
 import { openLocalAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-broker";
-import { getBundledModels } from "@oh-my-pi/pi-catalog";
 import { $which, type FetchImpl, formatBytes, isEnoent, isRecord } from "@oh-my-pi/pi-utils";
 import {
 	type BlobDestinationId,
@@ -12,17 +11,11 @@ import {
 } from "../blob-broker/destinations";
 import type { BlobBrokerPurgeResponse, BlobBrokerStatus, BlobBrokerWorkerConfig } from "../blob-broker/protocol";
 import {
-	hashProviderFileCredential,
 	parsePersistedProviderFileEntry,
-	ProviderFileCache,
 	type ProviderFileCacheEntry,
 	type ProviderFileCacheStatus,
-	type ProviderFileClient,
 	type ProviderFileProvider,
 } from "../blob-broker/provider-file-types";
-import { createAnthropicFileClient } from "../blob-broker/provider-files-anthropic";
-import { createGeminiProviderFileClient } from "../blob-broker/provider-files-gemini";
-import { createOpenAIFileClient } from "../blob-broker/provider-files-openai";
 import {
 	type BlobBrokerSavingsStatus,
 	blobBrokerSavingsJournalPath,
@@ -80,13 +73,7 @@ export interface ImagesCliDependencies {
 	readonly resolveConfig: (settings: Settings, projectDir: string) => ImagesResolvedConfig;
 	readonly readSavings: typeof readBlobBrokerSavingsStatus;
 	readonly readProviderFileSnapshot: (indexPath: string) => Promise<ImagesProviderFileSnapshot>;
-	readonly loadProviderFileCache: (indexPath: string) => ProviderFileCache;
 	readonly openAuthStorage: () => Promise<AuthStorage>;
-	readonly createProviderFileClient: (
-		provider: ProviderFileProvider,
-		credential: string,
-		fetchImpl: FetchImpl,
-	) => ProviderFileClient | null;
 	readonly queryStatus: typeof queryBlobBrokerStatus;
 	readonly queryDoctor: typeof queryBlobBrokerDoctor;
 	readonly queryProbe: typeof queryBlobBrokerProbe;
@@ -138,19 +125,10 @@ export type ImagesDaemonPurgeResult = Readonly<
 	Pick<BlobBrokerPurgeResponse, "applied" | "purgedBlobs" | "reclaimedBytes" | "attempted" | "deleted" | "errors">
 >;
 
-export interface ImagesProviderPurgeResult {
-	readonly selected: number;
-	readonly bytes: number;
-	readonly deleted: number;
-	readonly skippedAuth: number;
-	readonly errors: readonly string[];
-}
-
 export interface ImagesPurgeResult extends ImagesActionResult<"purge"> {
 	readonly applied: boolean;
 	readonly all: boolean;
 	readonly daemon: ImagesDaemonPurgeResult | null;
-	readonly providerFiles: ImagesProviderPurgeResult;
 }
 
 export interface ImagesErrorResult {
@@ -218,25 +196,11 @@ const DEFAULT_DEPENDENCIES: ImagesCliDependencies = {
 	}),
 	readSavings: readBlobBrokerSavingsStatus,
 	readProviderFileSnapshot: defaultReadProviderFileSnapshot,
-	loadProviderFileCache: indexPath => new ProviderFileCache(indexPath),
 	openAuthStorage: async () => {
 		applyUnpausedProviders(await resolveEffectiveSettings());
 		const storage = new AuthStorage(await openLocalAuthCredentialStore());
 		await storage.credentials.reload();
 		return storage;
-	},
-	createProviderFileClient: (provider, credential, fetchImpl) => {
-		const create =
-			provider === "openai"
-				? createOpenAIFileClient
-				: provider === "anthropic"
-					? createAnthropicFileClient
-					: createGeminiProviderFileClient;
-		for (const model of getBundledModels(provider)) {
-			const client = create(model, credential, fetchImpl);
-			if (client) return client;
-		}
-		return null;
 	},
 	queryStatus: queryBlobBrokerStatus,
 	queryDoctor: queryBlobBrokerDoctor,
@@ -480,77 +444,11 @@ async function collectProbe({ projectDir, config, deps, flags }: ImagesContext):
 	};
 }
 
-async function credentialForEntry(storage: AuthStorage, entry: ProviderFileCacheEntry): Promise<string | undefined> {
-	const values = storage.credentials
-		.list(entry.provider)
-		.flatMap(({ credential }) =>
-			credential.type === "api_key" ? [credential.key] : credential.access ? [credential.access] : [],
-		);
-	try {
-		const resolved = await storage.keys.get(entry.provider);
-		if (resolved) values.push(resolved);
-	} catch {
-		// A failed refresh is reported as skipped authentication, never with credential detail.
-	}
-	return values.find(value => hashProviderFileCredential(value) === entry.credentialHash);
-}
-
-async function purgeProviderFiles(
-	{ config, deps }: ImagesContext,
-	entries: readonly ProviderFileCacheEntry[],
-	apply: boolean,
-): Promise<ImagesProviderPurgeResult> {
-	const result = {
-		selected: entries.length,
-		bytes: entries.reduce((total, entry) => total + entry.handle.bytes, 0),
-		deleted: 0,
-		skippedAuth: 0,
-		errors: [] as string[],
-	};
-	if (!apply || entries.length === 0) return result;
-	const cache = deps.loadProviderFileCache(config.providerFileCachePath);
-	let storage: AuthStorage;
-	try {
-		storage = await deps.openAuthStorage();
-	} catch {
-		return { ...result, skippedAuth: entries.length };
-	}
-	try {
-		for (const entry of entries) {
-			const credential = await credentialForEntry(storage, entry);
-			const client = credential ? deps.createProviderFileClient(entry.provider, credential, deps.fetch) : null;
-			if (!credential || !client) {
-				result.skippedAuth++;
-				continue;
-			}
-			try {
-				await client.delete(entry.handle);
-				cache.delete(entry.provider, credential, entry.contentHash);
-				result.deleted++;
-			} catch (error) {
-				result.errors.push(`${entry.provider}: ${safeDetail(error)}`);
-			}
-		}
-		if (result.deleted > 0) cache.save();
-	} finally {
-		storage.close();
-	}
-	return result;
-}
-
 async function collectPurge(context: ImagesContext): Promise<ImagesPurgeResult> {
-	const { projectDir, config, deps } = context;
+	const { projectDir, deps } = context;
 	const apply = context.flags.apply === true;
 	const all = context.flags.all === true;
-	const snapshot = await deps.readProviderFileSnapshot(config.providerFileCachePath);
-	const now = Date.now();
-	const selected = snapshot.entries.filter(
-		entry => all || (entry.handle.expiresAt !== undefined && entry.handle.expiresAt <= now),
-	);
-	const [response, purged] = await Promise.all([
-		deps.queryPurge(projectDir, { apply, all, expiredOnly: !all }),
-		purgeProviderFiles(context, selected, apply),
-	]);
+	const response = await deps.queryPurge(projectDir, { apply, all, expiredOnly: !all });
 	const daemon: ImagesDaemonPurgeResult | null = response && {
 		applied: response.applied,
 		purgedBlobs: response.purgedBlobs,
@@ -559,11 +457,8 @@ async function collectPurge(context: ImagesContext): Promise<ImagesPurgeResult> 
 		deleted: response.deleted,
 		errors: response.errors.map(safeDetail),
 	};
-	const providerFiles =
-		snapshot.lastError === undefined ? purged : { ...purged, errors: [...purged.errors, snapshot.lastError] };
-	const failed =
-		(daemon?.errors.length ?? 0) > 0 || providerFiles.errors.length > 0 || (apply && providerFiles.skippedAuth > 0);
-	return { action: "purge", exitCode: failed ? 1 : 0, projectDir, applied: apply, all, daemon, providerFiles };
+	const failed = (daemon?.errors.length ?? 0) > 0;
+	return { action: "purge", exitCode: failed ? 1 : 0, projectDir, applied: apply, all, daemon };
 }
 
 function renderStatus({ backends, enabled, daemon, savings, providerFiles }: ImagesStatusResult): string[] {
@@ -593,17 +488,12 @@ function renderStatus({ backends, enabled, daemon, savings, providerFiles }: Ima
 	return lines;
 }
 
-function renderPurge({ applied, daemon, providerFiles }: ImagesPurgeResult): string[] {
+function renderPurge({ applied, daemon }: ImagesPurgeResult): string[] {
 	const lines = [
 		applied ? "Image purge applied." : "Image purge dry-run; pass --apply to delete.",
 		`Daemon blobs: ${daemon?.purgedBlobs ?? 0}, ${formatBytes(daemon?.reclaimedBytes ?? 0)}`,
-		`Provider files: ${providerFiles.selected} selected, ${providerFiles.deleted} deleted, ${formatBytes(providerFiles.bytes)}`,
 	];
-	if (providerFiles.skippedAuth > 0) {
-		lines.push(`Skipped ${providerFiles.skippedAuth} provider file(s): matching authentication was unavailable.`);
-	}
 	for (const error of daemon?.errors ?? []) lines.push(`Daemon error: ${error}`);
-	for (const error of providerFiles.errors) lines.push(`Provider error: ${error}`);
 	return lines;
 }
 

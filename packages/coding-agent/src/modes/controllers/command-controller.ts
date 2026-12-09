@@ -2557,9 +2557,7 @@ export function renderUsageReports(
 			}
 		}
 		if (resetAccountLines.length > 0) {
-			lines.push(
-				`  ${uiTheme.fg("accent", "Saved rate-limit resets")} ${uiTheme.fg("dim", "(/usage reset to spend)")}`,
-			);
+			lines.push(`  ${uiTheme.fg("accent", "Saved rate-limit resets")}`);
 			for (const line of resetAccountLines) lines.push(uiTheme.fg("dim", line));
 		}
 
