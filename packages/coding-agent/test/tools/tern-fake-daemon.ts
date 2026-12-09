@@ -1,7 +1,7 @@
 /**
  * A fake Tern daemon for browser-backend tests: a Unix socket that speaks
  * Tern's JSON script protocol (`u32` LE length-prefixed JSON objects), records
- * the script's hellos and answers browser ops (and fork and stencil requests) through handlers.
+ * the script's hellos and answers browser ops (and fork requests) through handlers.
  */
 import * as fs from "node:fs/promises";
 import * as net from "node:net";
@@ -25,8 +25,6 @@ export interface FakeDaemon {
 	requests: FakeRequest[];
 	/** Every fork request, in order (`op` is its body). */
 	forks: FakeRequest[];
-	/** Every stencil request, in order (`op` is its body). */
-	stencils: FakeRequest[];
 	/** Answer request `id` later (for requests the handler left unanswered). */
 	answer(id: number, answer: FakeAnswer): void;
 	close(): Promise<void>;
@@ -48,8 +46,8 @@ export function jsonPayload(message: unknown): Uint8Array {
 /**
  * Start a fake daemon. `hangUp` makes it a Tern from before the JSON protocol:
  * it reads the hello and closes the connection without a word. `welcome` is
- * the welcome's body; `fork` and `stencil` answer those requests (without
- * them they go unanswered, as an older Tern skips them).
+ * the welcome's body; `fork` answers those requests (without it they go
+ * unanswered, as an older Tern skips them).
  */
 export async function startFakeDaemon(
 	handler: (op: Record<string, unknown>, id: number) => FakeAnswer | Promise<FakeAnswer>,
@@ -57,7 +55,6 @@ export async function startFakeDaemon(
 		hangUp?: boolean;
 		welcome?: Record<string, unknown>;
 		fork?: (request: Record<string, unknown>, id: number) => FakeAnswer;
-		stencil?: (id: number) => FakeAnswer;
 	} = {},
 ): Promise<FakeDaemon> {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tern-fake-"));
@@ -65,10 +62,9 @@ export async function startFakeDaemon(
 	const hellos: Uint8Array[] = [];
 	const requests: FakeRequest[] = [];
 	const forks: FakeRequest[] = [];
-	const stencils: FakeRequest[] = [];
 	const sockets = new Set<net.Socket>();
 	const owners = new Map<number, net.Socket>();
-	const channels = new Map<number, "browser" | "fork" | "stencil">();
+	const channels = new Map<number, "browser" | "fork">();
 	const send = (socket: net.Socket, payload: Uint8Array): void => {
 		if (!socket.destroyed) socket.write(frame(payload));
 	};
@@ -105,7 +101,6 @@ export async function startFakeDaemon(
 					id?: number;
 					browser?: Record<string, unknown>;
 					fork?: Record<string, unknown>;
-					stencil?: Record<string, unknown>;
 				};
 				if (message.hello !== undefined) {
 					hellos.push(payload);
@@ -123,12 +118,6 @@ export async function startFakeDaemon(
 					owners.set(id, socket);
 					channels.set(id, "fork");
 					if (opts.fork) answer(id, opts.fork(request, id));
-				} else if (message.stencil !== undefined && message.id !== undefined) {
-					const { id, stencil: request } = message;
-					stencils.push({ id, op: request });
-					owners.set(id, socket);
-					channels.set(id, "stencil");
-					if (opts.stencil) answer(id, opts.stencil(id));
 				}
 			}
 		});
@@ -142,7 +131,6 @@ export async function startFakeDaemon(
 		hellos,
 		requests,
 		forks,
-		stencils,
 		answer,
 		close: async () => {
 			for (const socket of sockets) socket.destroy();

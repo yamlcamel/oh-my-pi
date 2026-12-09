@@ -87,9 +87,8 @@ auth "my-gateway" {
 
 The endpoint, limits, modalities, and per-million-token prices above are example
 values; use the provider's verified deployment contract. Examples under
-`packages/catalog/src/compat/rules/auth/` include `stencil.kdl` for a declarative
-authorization-code flow, `factory-droid.kdl` for a declarative device-code flow,
-and `github-copilot.kdl` for a custom flow.
+`packages/catalog/src/compat/rules/auth/` include `factory-droid.kdl` for a
+declarative device-code flow and `github-copilot.kdl` for a custom flow.
 
 ## Field reference
 

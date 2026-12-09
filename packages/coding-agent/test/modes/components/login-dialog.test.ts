@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { PASTE_CODE_LOGIN_PROVIDERS } from "@oh-my-pi/pi-ai";
 import * as oauth from "@oh-my-pi/pi-ai/oauth";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { signal } from "@oh-my-pi/pi-tui";
@@ -218,8 +219,9 @@ describe("login dialog", () => {
 
 	it("keeps the setup code prompt and input visible when the wrapped URL cannot fit", async () => {
 		const providers = spyOn(oauth, "getOAuthProviders").mockReturnValue([
-			{ id: "stencil", name: "Stencil", available: true },
+			{ id: "example", name: "Example", available: true },
 		]);
+		const pasteCode = spyOn(PASTE_CODE_LOGIN_PROVIDERS, "has").mockImplementation(id => id === "example");
 		const host = fakeHost();
 		const url = `https://accounts.example.com/authorize?state=${"a".repeat(280)}`;
 		let submitted: string | undefined;
@@ -263,6 +265,7 @@ describe("login dialog", () => {
 			view.dispose?.();
 			login.mockRestore();
 			providers.mockRestore();
+			pasteCode.mockRestore();
 		}
 	});
 });

@@ -2,4 +2,4 @@
 // (and does not set `show-in-login-list #false`) must appear here; providers
 // without a login flow sort alphabetically after this list. Keep a group's
 // members together, in menu order.
-login-order "github-copilot" "cursor" "factory-droid" "stencil"
+login-order "github-copilot" "cursor" "factory-droid"

@@ -91,7 +91,6 @@ export const TERN_LOGOS: readonly string[] = [
 	"kilo",
 	"opencode",
 	"opencode-zen",
-	"stencil",
 	"openrouter",
 	"vercel-ai-gateway",
 	"cloudflare-ai-gateway",
