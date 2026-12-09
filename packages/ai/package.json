@@ -53,10 +53,6 @@
 			"types": "./src/judgment/index.ts",
 			"import": "./src/judgment/index.ts"
 		},
-		"./rerank": {
-			"types": "./src/rerank/index.ts",
-			"import": "./src/rerank/index.ts"
-		},
 		"./speech": {
 			"types": "./src/speech/index.ts",
 			"import": "./src/speech/index.ts"
@@ -68,10 +64,6 @@
 		"./transcription": {
 			"types": "./src/transcription/index.ts",
 			"import": "./src/transcription/index.ts"
-		},
-		"./video": {
-			"types": "./src/video/index.ts",
-			"import": "./src/video/index.ts"
 		},
 		"./*": {
 			"types": "./src/*.ts",
@@ -98,10 +90,6 @@
 			"import": "./src/providers/*.ts"
 		},
 		"./providers/*.js": "./src/providers/*.ts",
-		"./providers/openai-codex/*": {
-			"types": "./src/providers/openai-codex/*.ts",
-			"import": "./src/providers/openai-codex/*.ts"
-		},
 		"./usage/*": {
 			"types": "./src/usage/*.ts",
 			"import": "./src/usage/*.ts"
