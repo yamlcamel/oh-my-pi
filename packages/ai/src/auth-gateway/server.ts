@@ -73,7 +73,6 @@ import {
 import { handleEmbeddings } from "./routes/embeddings";
 import { handleImageEdits, handleImageGenerations } from "./routes/images";
 import { handleSpeech } from "./routes/speech";
-import { handleSpotlight } from "./routes/spotlight";
 import { handleTranscriptions } from "./routes/transcriptions";
 import { type AuthGatewaySessionStateLease, AuthGatewaySessionStateStore } from "./session-state";
 import type {
@@ -861,7 +860,6 @@ const LOGGABLE_PATHS: Record<string, true> = {
 	"/v1/audio/speech": true,
 	"/v1/audio/transcriptions": true,
 	"/v1/embeddings": true,
-	"/v1/spotlight": true,
 	"/v1/models": true,
 	"/v1/pi/models": true,
 };
@@ -971,12 +969,6 @@ export function createAuthGatewayRouter(hostOpts: AuthGatewayRouteOptions): Auth
 			// Embeddings, OpenAI wire (OpenRouter is compatible).
 			if (req.method === "POST" && pathname === "/v1/embeddings") {
 				return await handleEmbeddings(opts, req, peer);
-			}
-
-			// Stencil Spotlight ranking: no catalog model, forwarded to Stencil Cloud
-			// under the gateway's stencil.so credential.
-			if (req.method === "POST" && pathname === "/v1/spotlight") {
-				return await handleSpotlight(opts, req, peer);
 			}
 
 			// Model catalog.

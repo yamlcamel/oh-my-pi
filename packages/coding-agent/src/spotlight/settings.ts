@@ -2,9 +2,8 @@
  * Settings declared by this domain (see `config/registry.ts`). Declaration order is the
  * settings-panel order; `config/all-settings.ts` registers every domain.
  */
-import { DEFAULT_SPOTLIGHT_URL } from "@oh-my-pi/pi-wire";
 import { register } from "../config/registry";
-import { ALL_TOOLS, DEFAULT_SPOTLIGHT_MODEL } from "./types";
+import { ALL_TOOLS } from "./types";
 
 export const cfgSpotlightExperimentEnabled = register({
 	id: "spotlight.experiment.enabled",
@@ -15,8 +14,7 @@ export const cfgSpotlightExperimentEnabled = register({
 		tab: "tools",
 		group: "Developer",
 		label: "Spotlight Experiment",
-		description:
-			"Shape tool output and rank find results with Stencil Spotlight, and log each shaped result to the session",
+		description: "Shape tool output with local rules, and log each shaped result to the session",
 	},
 });
 
@@ -30,18 +28,6 @@ export const cfgSpotlightExperimentHoldout = register({
 	type: "number",
 	default: 0.05,
 	validate: raw => validateShare("spotlight.experiment.holdout", raw),
-});
-
-/**
- * Share of the results not held out that are shaped without Spotlight: the no-score fallback rules decide the cut, so
- * score-free cuts against scored ones measure what Spotlight's ranking adds.
- */
-export const cfgSpotlightExperimentScoreFree = register({
-	id: "spotlight.experiment.scoreFree",
-	env: { name: "PI_SPOTLIGHT_SCORE_FREE", parse: parseShare },
-	type: "number",
-	default: 0.15,
-	validate: raw => validateShare("spotlight.experiment.scoreFree", raw),
 });
 
 /**
@@ -76,30 +62,3 @@ function parseShare(raw: string): number | undefined {
 	const value = Number(text);
 	return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
 }
-
-export const cfgSpotlightUrl = register({
-	id: "spotlight.url",
-	env: "STENCIL_SPOTLIGHT_URL",
-	type: "string",
-	default: DEFAULT_SPOTLIGHT_URL,
-});
-
-export const cfgSpotlightModel = register({
-	id: "spotlight.model",
-	type: "string",
-	default: DEFAULT_SPOTLIGHT_MODEL,
-});
-
-export const cfgSpotlightThinking = register({
-	id: "spotlight.thinking",
-	type: "enum",
-	values: ["low", "med", "high", "max"] as const,
-	default: "med",
-});
-
-/** Budget of one Spotlight ranking inside a tool call; past it the call falls back to unranked rules. */
-export const cfgSpotlightTimeoutMs = register({
-	id: "spotlight.timeoutMs",
-	type: "number",
-	default: 5000,
-});

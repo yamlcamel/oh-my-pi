@@ -190,10 +190,6 @@ export function nativeShellHelp(name: keyof typeof NATIVE_SHELL_DESCRIPTIONS) {
 export const skillHelp = {
 	description: "Install and search skills on the Skillshare registry (skills.omp.sh)",
 } satisfies CommandMetadata;
-export const spotHelp = {
-	description:
-		"Print the first 1 MiB of a file (or stdin) heat-tinted, ranking its nonblank lines together with Stencil Spotlight",
-} satisfies CommandMetadata;
 
 export const sshHelp = { description: "Manage SSH host configurations" } satisfies CommandMetadata;
 

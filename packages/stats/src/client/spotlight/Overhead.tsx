@@ -124,7 +124,6 @@ function FailureCallout({ overhead }: { overhead: SpotlightOverhead }) {
 	const tone = errorRateTone(rate);
 	if (tone === "ok") return null;
 	const waitedMs = overhead.failedWaitMs;
-	const unsigned = overhead.failureCauses.find(c => c.cause === "no_credential");
 	return (
 		<div className="spot-callout" data-tone={tone} role="note">
 			<TriangleAlert size={16} aria-hidden="true" />
@@ -139,13 +138,6 @@ function FailureCallout({ overhead }: { overhead: SpotlightOverhead }) {
 						<>
 							{" "}
 							Tool calls waited <span className="num">{formatDurationMs(waitedMs)}</span> on those failures.
-						</>
-					)}
-					{unsigned && (
-						<>
-							{" "}
-							<span className="num">{formatShare(unsigned.share)}</span> had no Stencil sign-in: run{" "}
-							<code>/login</code> and choose Stencil, or set <code>STENCIL_API_KEY</code>, to restore ranking.
 						</>
 					)}
 				</p>

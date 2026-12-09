@@ -8,9 +8,9 @@
  * through `read local://…`, so the agent would lose them.
  *
  * A random share of the results shaping would cut is held out (`spotlight.experiment.holdout`): the model gets the
- * plain result for the call, and the trace (`holdout: true`) records the would-be cut. Of the rest, a random share
- * (`spotlight.experiment.scoreFree`) is shaped without Spotlight by the no-score rules (`scoreFree: true`). Every
- * trace sizes the plain result (`plainChars`, `plainTokens`); savings count against it.
+ * plain result for the call, and the trace (`holdout: true`) records the would-be cut. Every result is shaped by the
+ * no-score rules (`scoreFree: true`). Every trace sizes the plain result (`plainChars`, `plainTokens`); savings count
+ * against it.
  */
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
@@ -26,7 +26,7 @@ import { formatOutputNotice, type OutputMeta } from "../tools/output-meta-format
 import { isRecord, logger } from "@oh-my-pi/pi-utils";
 import type { ToolSession } from "../tools";
 import { buildCallContext, callCommand, callSummary } from "./context";
-import { RecordingScorer, SCORE_FREE_SCORER } from "./scorer";
+import { SCORE_FREE_SCORER } from "./scorer";
 import { SpotlightExperiment } from "./session";
 import { countTokens, noteCall, type ShapedBlock, shapeBlock, syncSeen, traceUnchanged } from "./shape";
 import {
@@ -127,10 +127,9 @@ export interface ShapedBlocks {
  * what the call showed only once every block is shaped, so no block collapses as seen against another. The text the
  * model gets is `layout` with each block's cut, or its plain text where the block is not cut.
  *
- * The coins are drawn before shaping. When the holdout coin lands and shaping cuts a block, every block stays plain and
- * the journal entry and trace (`holdout: true`) describe the would-be cut, whose text is saved too
- * (`original.shapedUrl`); a call shaping keeps is never held out. When the score-free coin lands instead, shaping
- * runs without asking Spotlight and the entry and trace say `scoreFree: true`, changed or not.
+ * The holdout coin is drawn before shaping. When it lands and shaping cuts a block, every block stays plain and the
+ * journal entry and trace (`holdout: true`) describe the would-be cut, whose text is saved too (`original.shapedUrl`);
+ * a call shaping keeps is never held out. The entry and trace say `scoreFree: true`: the no-score rules shape.
  *
  * A block's cut saving fewer than `MIN_SAVED_TOKENS` against its plain text is never applied: the block stays plain,
  * `steps` holds `plain-cap`, and when no block is cut, `cappedChars`/`cappedTokens` size the would-be text. A short
@@ -154,9 +153,8 @@ export async function shapeToolBlocks(
 	const experiment = shapingExperiment(session);
 	if (!experiment?.shapesTool(call.tool)) return { texts };
 	experiment.claimCall(toolCallId);
-	// Drawn before shaping, so held-out and score-free results are random shares of the results shaping would cut.
-	const coins = experiment.drawCoins();
-	const scorer = new RecordingScorer(experiment.client, experiment.thinking);
+	// Drawn before shaping, so held-out results are a random share of the results shaping would cut.
+	const holdoutCoin = experiment.drawHoldout();
 	const state = experiment.shapeState;
 	const started = performance.now();
 	const single = blocks.length === 1;
@@ -191,12 +189,12 @@ export async function shapeToolBlocks(
 				const shaped = await shapeBlock(
 					inputs[i],
 					ctx,
-					coins.scoreFree ? SCORE_FREE_SCORER : scorer,
+					SCORE_FREE_SCORER,
 					state,
 					cuts,
 					experiment.sink,
 					signal,
-					coins.holdout,
+					holdoutCoin,
 					tokens === undefined ? undefined : { text: plains[i], tokens, widthCut: block.plainWidthCut },
 				);
 				outcomes[i] = shaped.outcome;
@@ -215,7 +213,7 @@ export async function shapeToolBlocks(
 	const capped = outcomes.map(outcome => outcome?.capped === true);
 	const cutAt = blocks.map((block, i) => shapedTexts[i] !== block.text && !capped[i]);
 	const cut = cutAt.includes(true);
-	const holdout = coins.holdout && cut;
+	const holdout = holdoutCoin && cut;
 	const inText = join(blocks.map(block => block.text));
 	const plainText = join(plains);
 	// What the model gets, or would get when held out: each cut block's cut beside the other blocks' plain text.
@@ -244,7 +242,7 @@ export async function shapeToolBlocks(
 			? { cappedChars: cappedText.length, cappedTokens: first?.outTokens ?? countTokens(cappedText) }
 			: {}),
 		...(holdout ? { holdout: true } : {}),
-		...(coins.scoreFree ? { scoreFree: true } : {}),
+		scoreFree: true,
 	};
 	experiment.log(SPOTLIGHT_ENTRY.shape, {
 		toolCallId,
@@ -255,7 +253,6 @@ export async function shapeToolBlocks(
 		inTokens,
 		outTokens,
 		ms: Math.round(performance.now() - started),
-		spotlight: { ...scorer.usage, costUsd: Number(scorer.usage.costUsd.toFixed(8)) },
 		stats,
 		plainChars: plainText.length,
 		plainTokens: plainTokensOrIn,
@@ -283,7 +280,6 @@ export async function shapeToolBlocks(
 			try {
 				const shapedUrl = holdout ? await experiment.sink.save(cutText, call.tool) : undefined;
 				spotlight.original = await originalOf(experiment, inputs, traces, outcomes, layout, shapedUrl);
-				if (scorer.params) spotlight.request = scorer.params;
 			} catch (caught) {
 				logger.debug("spotlight: original not saved", { tool: call.tool, error: String(caught) });
 			}

@@ -156,7 +156,6 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 				extraKeywords: params.grep_keywords,
 				judge,
 				verifyJudge,
-				spotlight: experiment ? { client: experiment.client, thinking: experiment.thinking } : undefined,
 				includeHidden: false,
 				signal,
 				deadline,
@@ -184,13 +183,8 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 			candidates: ranking.candidates,
 			read: ranking.read,
 			hits: result.hits.length,
-			spotlightMs: ranking.spotlight?.ms,
-			spotlightTokens: ranking.spotlight?.inputTokens,
-			spotlightCostUsd: ranking.spotlight?.costUsd,
-			spotlightError: ranking.spotlight?.error,
 			judgeRequests: stats.requests,
-			judgeRequestsSaved: ranking.judgeRequestsSaved,
-			judgeCostUsd: stats.cost - (ranking.spotlight?.costUsd ?? 0),
+			judgeCostUsd: stats.cost,
 			elapsedMs: Math.round(elapsedMs),
 		});
 		// Cascade paths are root-relative; the model and renderer want paths

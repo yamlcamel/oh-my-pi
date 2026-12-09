@@ -6,9 +6,7 @@
  * own bearer, configured only as a SHA-256 digest, and is limited to:
  *
  * - `models`: the served models it may call, as exact `provider/id` grants or
- *   `provider/*`. Absent allows every served model; `[]` allows none. A route
- *   that names no model (`/v1/spotlight`) needs the whole provider: `models`
- *   absent or granting `provider/*`.
+ *   `provider/*`. Absent allows every served model; `[]` allows none.
  * - `accounts`: per provider, the broker OAuth accounts (identity keys, as in
  *   account pools) its requests may use. A listed provider never falls back to
  *   a sibling account or an API key; an empty list allows no account. When

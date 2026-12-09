@@ -5,10 +5,9 @@
 import { ToolError } from "../tools/tool-errors";
 import { formatBytes, formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
-import { cfgNoJudge, cfgNoSpotlight, cfgOffline } from "../config/auxiliary-model-policy";
+import { cfgNoJudge, cfgOffline } from "../config/auxiliary-model-policy";
 import { InternalUrlFilesystem, isUrlPath } from "../internal-urls/url-filesystem";
 import { openStandaloneJudge } from "../judgment/standalone";
-import { standaloneFindSpotlight } from "../spotlight/session";
 import { formatPathRelativeToCwd, resolveSearchResultPath } from "../tools/path-utils";
 import { type CascadeResult, runCascade } from "../tools/jfind/cascade";
 import { rankedHeat } from "../tools/jfind/passages";
@@ -23,7 +22,6 @@ export interface FindCommandArgs {
 	json: boolean;
 	quiet: boolean;
 	noJudge?: boolean;
-	noSpotlight?: boolean;
 	offline?: boolean;
 }
 
@@ -113,11 +111,9 @@ export async function runFindCommand(cmd: FindCommandArgs): Promise<void> {
 	log("resolving judge");
 	const { judge, settings, leadJudge, close } = await openStandaloneJudge(baseCwd, "find");
 	if (cmd.noJudge) cfgNoJudge.override(settings, true);
-	if (cmd.noSpotlight) cfgNoSpotlight.override(settings, true);
 	if (cmd.offline) cfgOffline.override(settings, true);
 	const verifyModel = cfgFindVerifyModel.get(settings)?.trim();
 	const verifyJudge = verifyModel ? leadJudge(verifyModel) : undefined;
-	const spotlight = standaloneFindSpotlight(settings);
 	try {
 		const started = performance.now();
 		let raw: CascadeResult;
@@ -129,7 +125,6 @@ export async function runFindCommand(cmd: FindCommandArgs): Promise<void> {
 				extraKeywords: cmd.keywords,
 				judge,
 				verifyJudge,
-				spotlight,
 				includeHidden: cmd.hidden,
 				threshold: cfgFindHitThreshold.get(settings),
 				onProgress: log,
@@ -162,7 +157,6 @@ export async function runFindCommand(cmd: FindCommandArgs): Promise<void> {
 		// `exitCode`, not `exit`: process.exit skips the finally below, and with it close().
 		if (result.coverage === "unavailable") process.exitCode = 1;
 	} finally {
-		spotlight?.client.close();
 		close();
 	}
 }

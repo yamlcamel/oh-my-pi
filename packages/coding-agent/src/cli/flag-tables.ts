@@ -94,7 +94,6 @@ const BOOLEAN_FIELDS = {
 	"--no-lsp": "noLsp",
 	"--no-pty": "noPty",
 	"--no-judge": "noJudge",
-	"--no-spotlight": "noSpotlight",
 	"--offline": "offline",
 	"--hide-thinking": "hideThinking",
 	"--advisor": "advisor",

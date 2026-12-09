@@ -598,7 +598,7 @@ export interface SpotlightGapCount {
 }
 
 /**
- * Failed results by why their Spotlight calls failed: `no_credential` (no Stencil sign-in), `timeout`, `transport`,
+ * Failed results by why their Spotlight calls failed: `no_credential` (no credential), `timeout`, `transport`,
  * `rate_limited`, `bad_reply`, `http_<status>`, or `unrecorded` for results journaled before pi recorded causes.
  */
 export interface SpotlightFailureCause {

@@ -14,8 +14,6 @@ import { countNewlines, spillUrl } from "@oh-my-pi/pi-utils";
 import { reasonShows, type SpotlightReason } from "../../tools/details/spotlight";
 import { isMarkdownPath } from "../../utils/lang-from-path";
 import { splitPathAndSel } from "../../tools/details/read";
-import shapeIntentProbe from "../../prompts/spotlight/shape-intent-probe.md" with { type: "text" };
-import shapeProbe from "../../prompts/spotlight/shape-probe.md" with { type: "text" };
 import shapeRule from "../../prompts/spotlight/shape-rule.md" with { type: "text" };
 import { parseSel } from "../../tools/read-selector";
 import {
@@ -63,23 +61,6 @@ import {
 	type Window,
 	witnessedRuns,
 } from "./window";
-
-/**
- * The probe Spotlight scores output lines under: each line's relevance to the agent's current call.
- * Each line is appended right after it, so trailing whitespace (an editor's final newline) is trimmed.
- */
-export const SHAPE_PROBE: string = shapeProbe.trimEnd();
-
-/**
- * The intent-grounded probe sent when the call carries a non-empty intent: places `{intent}` inside the measured
- * tail so shallow attention heads attend directly from the call's goal onto matching output lines.
- */
-export const SHAPE_INTENT_PROBE: string = shapeIntentProbe.trimEnd();
-
-/** The Spotlight probe for a call: intent-grounded when `intent` is non-empty, else {@link SHAPE_PROBE}. */
-export function shapeProbeFor(intent: string): string {
-	return intent.trim() ? SHAPE_INTENT_PROBE : SHAPE_PROBE;
-}
 
 /** The system prompt's Tool I/O notice on how shaped output reads (read narrowly, batch calls). */
 export const SHAPE_RULE: string = shapeRule.trim();
