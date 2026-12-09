@@ -7,7 +7,7 @@ use std::{
 
 use napi::{JsString, bindgen_prelude::*};
 use napi_derive::napi;
-use omp_web::{Hidden, reader, remote, render};
+use omp_web::{Hidden, reader, render};
 use parking_lot::Mutex;
 
 use crate::{js::into_string, task};
@@ -119,18 +119,12 @@ pub struct ReaderOptions {
 	pub sites:            Option<bool>,
 	/// Credentials for site-specific API requests.
 	pub site_credentials: Option<Vec<ReaderSiteCredential>>,
-	/// Settings for site-specific readers (for example, `x.model`).
-	pub site_settings:    Option<Vec<ReaderSiteSetting>>,
 	/// Wall clock in ms since the Unix epoch (`Date.now()`); defaults to the
 	/// system clock.
 	pub now_ms:           Option<f64>,
 	/// User-agent for site API requests that do not specify one; defaults to
 	/// "omp".
 	pub api_user_agent:   Option<String>,
-	/// Remote readers in priority order.
-	pub remote:           Option<Vec<ReaderRemoteBackend>>,
-	/// Try remote reading before rendering HTML locally.
-	pub prefer_remote:    Option<bool>,
 }
 
 /// A credential for a site-specific reader.
@@ -140,27 +134,6 @@ pub struct ReaderSiteCredential {
 	pub site:  String,
 	/// API token for the site.
 	pub token: String,
-}
-
-/// A setting for site-specific readers.
-#[napi(object)]
-pub struct ReaderSiteSetting {
-	/// Setting key (for example, "x.model").
-	pub key:   String,
-	/// Setting value.
-	pub value: String,
-}
-
-/// Configuration for one remote reader.
-#[napi(object)]
-pub struct ReaderRemoteBackend {
-	/// Remote reader service.
-	#[napi(ts_type = "\"jina\" | \"firecrawl\" | \"parallel\"")]
-	pub kind:     String,
-	/// API key for the service.
-	pub api_key:  Option<String>,
-	/// Override the service's default base URL.
-	pub base_url: Option<String>,
 }
 
 /// An HTTP header. Repeated header names are preserved in the header array.
@@ -339,17 +312,6 @@ impl Reader {
 			options.images,
 			options.width,
 		)?;
-		let remote = options
-			.remote
-			.unwrap_or_default()
-			.into_iter()
-			.map(|backend| {
-				let kind = remote::Kind::parse(&backend.kind).ok_or_else(|| {
-					Error::from_reason("Invalid remote kind: expected jina, firecrawl, or parallel")
-				})?;
-				Ok(remote::Backend { kind, api_key: backend.api_key, base_url: backend.base_url })
-			})
-			.collect::<Result<Vec<_>>>()?;
 		Ok(Self {
 			inner: Arc::new(Mutex::new(reader::Reader::new(reader::Options {
 				raw: options.raw.unwrap_or_default(),
@@ -363,12 +325,6 @@ impl Reader {
 					.into_iter()
 					.map(|credential| (credential.site, credential.token))
 					.collect(),
-				site_settings: options
-					.site_settings
-					.unwrap_or_default()
-					.into_iter()
-					.map(|setting| (setting.key, setting.value))
-					.collect(),
 				now_ms: options.now_ms.map_or_else(
 					|| {
 						SystemTime::now()
@@ -380,8 +336,6 @@ impl Reader {
 				api_user_agent: options
 					.api_user_agent
 					.unwrap_or_else(|| reader::Options::default().api_user_agent),
-				remote,
-				prefer_remote: options.prefer_remote.unwrap_or_default(),
 			}))),
 		})
 	}

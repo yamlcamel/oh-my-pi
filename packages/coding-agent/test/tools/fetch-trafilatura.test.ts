@@ -189,7 +189,6 @@ describe("?q= on an http(s) URL", () => {
 });
 
 describe("URL site handlers", () => {
-	const YOUTUBE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 	const savedGithubToken = Bun.env.GITHUB_TOKEN;
 	afterEach(() => {
 		if (savedGithubToken === undefined) delete Bun.env.GITHUB_TOKEN;
@@ -207,7 +206,7 @@ describe("URL site handlers", () => {
 		}));
 	}
 
-	it("passes the GitHub token to site handlers and configures no remote reader; raw reads disable sites", async () => {
+	it("passes the GitHub token to site handlers; raw reads disable sites", async () => {
 		const readUrlSpy = stubReader();
 		Bun.env.GITHUB_TOKEN = "test-github-token";
 		const url = "https://github.com/oven-sh/bun";
@@ -216,11 +215,8 @@ describe("URL site handlers", () => {
 
 		const options = readUrlSpy.mock.calls[0]?.[1];
 		expect(options).toMatchObject({ sites: true, siteCredentials: [{ site: "github", token: "test-github-token" }] });
-		expect(options?.remote).toBeUndefined();
-		expect(options?.preferRemote).toBeUndefined();
-		expect(options?.siteSettings).toBeUndefined();
 
-		await fetchReadUrl(session(), { path: YOUTUBE, raw: true });
-		expect(readUrlSpy).toHaveBeenLastCalledWith(YOUTUBE, expect.objectContaining({ sites: false }));
+		await fetchReadUrl(session(), { path: url, raw: true });
+		expect(readUrlSpy).toHaveBeenLastCalledWith(url, expect.objectContaining({ sites: false }));
 	});
 });

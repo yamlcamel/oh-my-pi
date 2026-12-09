@@ -40,10 +40,10 @@
 //!    with [`Fetched::json`], [`Fetched::text`] or [`Fetched::status`]; assert
 //!    on the returned [`Done`] (`None` means the handler declined). Cover one
 //!    match, one non-match and one declined API failure. `testing::run_with`
-//!    takes a closure configuring a `testing::Setup` (`now_ms`, `settings`,
-//!    `credentials`, `remote`, `cache`) first; `testing::context` plus
-//!    `testing::run_in` reuse one context across reads. Every setup starts with
-//!    its own empty cache; share one with [`Cache::isolated`] clones.
+//!    takes a closure configuring a `testing::Setup` (`now_ms`, `credentials`,
+//!    `cache`) first; `testing::context` plus `testing::run_in` reuse one
+//!    context across reads. Every setup starts with its own empty cache; share
+//!    one with [`Cache::isolated`] clones.
 //!
 //! # Helpers
 //!
@@ -60,19 +60,11 @@
 //! - Bodies: [`gunzip`] and [`unzstd`] decode a compressed download (a rustdoc
 //!   JSON archive) within a byte bound.
 //!
-//! # Clock, settings and cache
+//! # Clock and cache
 //!
 //! - [`Context::now_ms`] is the caller's wall clock when the reader was created
 //!   (`nowMs` from TS). Use it for TTLs and relative ages the TS handler
 //!   computed from `Date.now()`; tests pin it with `Setup::now_ms`.
-//! - [`Context::setting`] reads a caller setting (`siteSettings` from TS: `{
-//!   key, value }` pairs such as `x.model`, `x.baseUrl` or `providers.fetch`);
-//!   [`Context::settings_with_prefix`] lists a family of them (`x.header.`).
-//!   Whatever the TS handler read from settings, the model registry or agent
-//!   storage, `tools/fetch.ts` resolves and passes as settings and credentials;
-//!   handlers never resolve secrets themselves.
-//! - [`Context::remote`] is the configured remote reader of a kind (a usable
-//!   Parallel backend), for handlers that prefer one for their URLs.
 //! - [`Context::cache_get`] / [`Context::cache_put`] reach a process-wide
 //!   in-memory cache shared by every reader: string values with a TTL in
 //!   seconds (`u64::MAX` never expires), at most 8 MB per entry and 64 MB in
@@ -157,13 +149,11 @@ mod spotify;
 mod stackoverflow;
 mod terraform;
 mod tldr;
-mod twitter;
 mod vimeo;
 mod vscode_marketplace;
 mod w3c;
 mod wikidata;
 mod wikipedia;
-mod youtube;
 
 use std::{
 	borrow::Cow,
@@ -177,15 +167,13 @@ use serde_json::Value;
 use url::Url;
 
 use crate::{
-	Hidden, decode, remote,
+	Hidden, decode,
 	render::{self, Format, Mode},
 	strategy::{self, header},
 };
 
 /// Site handlers in match order.
 pub static SITES: &[Site] = &[
-	youtube::SITE,
-	twitter::SITE,
 	mastodon::SITE,
 	discourse::SITE,
 	docs_rs::SITE,
@@ -277,10 +265,6 @@ pub struct Context {
 	pub credentials: Vec<(String, String)>,
 	/// Caller's wall clock at reader creation, in ms since the Unix epoch.
 	pub now_ms:      u64,
-	/// `(key, value)` settings from the caller.
-	pub settings:    Vec<(String, String)>,
-	/// Configured remote readers.
-	pub remote:      Vec<remote::Backend>,
 	/// Cache reached by [`Self::cache_get`] and [`Self::cache_put`].
 	pub cache:       Cache,
 }
@@ -299,41 +283,6 @@ impl Context {
 	/// Caller's wall clock at reader creation, in ms since the Unix epoch.
 	pub const fn now_ms(&self) -> u64 {
 		self.now_ms
-	}
-
-	/// The caller's non-empty setting `key`, if any.
-	pub fn setting(&self, key: &str) -> Option<&str> {
-		self
-			.settings
-			.iter()
-			.find(|(name, _)| name == key)
-			.map(|(_, value)| value.as_str())
-			.filter(|value| !value.is_empty())
-	}
-
-	/// Settings whose key starts with `prefix`, as `(key without prefix,
-	/// value)`.
-	pub fn settings_with_prefix<'a>(
-		&'a self,
-		prefix: &'a str,
-	) -> impl Iterator<Item = (&'a str, &'a str)> {
-		self
-			.settings
-			.iter()
-			.filter_map(move |(key, value)| Some((key.strip_prefix(prefix)?, value.as_str())))
-	}
-
-	/// The configured remote reader of `kind`, when usable: Jina always,
-	/// Firecrawl and Parallel only with an API key.
-	pub fn remote(&self, kind: remote::Kind) -> Option<&remote::Backend> {
-		self.remote.iter().find(|backend| {
-			backend.kind == kind
-				&& (kind == remote::Kind::Jina
-					|| backend
-						.api_key
-						.as_deref()
-						.is_some_and(|key| !key.trim().is_empty()))
-		})
 	}
 
 	/// The unexpired cached value at `key`.
@@ -885,12 +834,8 @@ pub mod testing {
 	pub struct Setup {
 		/// Wall clock in ms; defaults to 2026-01-01T00:00:00Z.
 		pub now_ms:      u64,
-		/// `(key, value)` settings.
-		pub settings:    Vec<(String, String)>,
 		/// `(site, token)` credentials; defaults to a `github` token.
 		pub credentials: Vec<(String, String)>,
-		/// Remote readers.
-		pub remote:      Vec<remote::Backend>,
 		/// Handler cache; defaults to a fresh isolated one.
 		pub cache:       Cache,
 	}
@@ -899,9 +844,7 @@ pub mod testing {
 		fn default() -> Self {
 			Self {
 				now_ms:      1_767_225_600_000,
-				settings:    Vec::new(),
 				credentials: vec![("github".to_owned(), "token".to_owned())],
-				remote:      Vec::new(),
 				cache:       Cache::isolated(),
 			}
 		}
@@ -914,8 +857,6 @@ pub mod testing {
 		Context {
 			credentials: config.credentials,
 			now_ms:      config.now_ms,
-			settings:    config.settings,
-			remote:      config.remote,
 			cache:       config.cache,
 		}
 	}

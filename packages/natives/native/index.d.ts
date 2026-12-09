@@ -4254,8 +4254,6 @@ export interface ReaderOptions {
   sites?: boolean
   /** Credentials for site-specific API requests. */
   siteCredentials?: Array<ReaderSiteCredential>
-  /** Settings for site-specific readers (for example, `x.model`). */
-  siteSettings?: Array<ReaderSiteSetting>
   /**
    * Wall clock in ms since the Unix epoch (`Date.now()`); defaults to the
    * system clock.
@@ -4266,10 +4264,6 @@ export interface ReaderOptions {
    * "omp".
    */
   apiUserAgent?: string
-  /** Remote readers in priority order. */
-  remote?: Array<ReaderRemoteBackend>
-  /** Try remote reading before rendering HTML locally. */
-  preferRemote?: boolean
 }
 
 /** Final result of reading a URL. */
@@ -4304,16 +4298,6 @@ export interface ReaderOutput {
   status?: number
 }
 
-/** Configuration for one remote reader. */
-export interface ReaderRemoteBackend {
-  /** Remote reader service. */
-  kind: "jina" | "firecrawl" | "parallel"
-  /** API key for the service. */
-  apiKey?: string
-  /** Override the service's default base URL. */
-  baseUrl?: string
-}
-
 /** Result of the requested fetch or browser load. */
 export interface ReaderResponse {
   /** HTTP status, or zero on a transport error. */
@@ -4336,14 +4320,6 @@ export interface ReaderSiteCredential {
   site: string
   /** API token for the site. */
   token: string
-}
-
-/** A setting for site-specific readers. */
-export interface ReaderSiteSetting {
-  /** Setting key (for example, "x.model"). */
-  key: string
-  /** Setting value. */
-  value: string
 }
 
 /** The next action for the host, or the reader's final output. */

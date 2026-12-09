@@ -8,7 +8,6 @@ pub mod entities;
 pub mod facts;
 pub mod feed;
 pub mod reader;
-pub mod remote;
 pub mod render;
 pub mod select;
 pub mod sites;

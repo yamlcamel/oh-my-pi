@@ -6,14 +6,10 @@
 //! declines, the page is read. Escalation order for the page itself: the
 //! user-agent ladder ([`agent_ladder`], rotating on refusal statuses and bot
 //! walls), then the headless browser (`Step::Browse`) when `Options::browser`
-//! is on, then the remote readers ([`crate::remote`]) for a 2xx challenge
-//! (never for a refusal). A readable HTML page then tries, in order: a
-//! page-specific Markdown alternate, `Accept: text/markdown` negotiation, the
-//! preferred remote reader when `Options::prefer_remote` is on, and the local
-//! rendering.
+//! is on. A readable HTML page then tries, in order: a page-specific Markdown
+//! alternate, `Accept: text/markdown` negotiation, and the local rendering.
 //! A rendering with nothing in it tries the page's feed alternates, llms.txt
-//! candidates and its first linked document, then the browser for a JS shell,
-//! then the remote readers.
+//! candidates and its first linked document, then the browser for a JS shell.
 
 use std::{collections::VecDeque, mem};
 
@@ -22,7 +18,7 @@ use url::Url;
 use crate::{
 	decode, dom, facts,
 	facts::AlternateKind,
-	feed, remote,
+	feed,
 	render::{self, Format, Rendered},
 	sites,
 	sniff::{self, Kind},
@@ -94,19 +90,11 @@ pub struct Options {
 	/// `(site, token)` credentials for site handlers (for example `("github",
 	/// token)`).
 	pub site_credentials: Vec<(String, String)>,
-	/// `(key, value)` settings for site handlers (for example `("x.model",
-	/// model)`).
-	pub site_settings:    Vec<(String, String)>,
 	/// Caller's wall clock in ms since the Unix epoch, for site handlers'
 	/// cache expiry and dates.
 	pub now_ms:           u64,
 	/// `User-Agent` of site-handler API requests that set none.
 	pub api_user_agent:   String,
-	/// Remote readers in priority order, tried after the user-agent ladder and
-	/// the browser fail on a 2xx wall or a page that renders to nothing.
-	pub remote:           Vec<remote::Backend>,
-	/// Try the first remote reader before the local rendering of HTML pages.
-	pub prefer_remote:    bool,
 }
 
 impl Default for Options {
@@ -118,11 +106,8 @@ impl Default for Options {
 			user_agents:      Vec::new(),
 			sites:            true,
 			site_credentials: Vec::new(),
-			site_settings:    Vec::new(),
 			now_ms:           0,
 			api_user_agent:   "omp".to_owned(),
-			remote:           Vec::new(),
-			prefer_remote:    false,
 		}
 	}
 }
@@ -148,8 +133,6 @@ pub enum Purpose {
 	LinkedDoc,
 	/// A site handler's API request.
 	Site,
-	/// A remote reader's request.
-	Remote,
 }
 
 impl Purpose {
@@ -165,7 +148,6 @@ impl Purpose {
 			Self::Feed => "feed",
 			Self::LinkedDoc => "linked-doc",
 			Self::Site => "site",
-			Self::Remote => "remote",
 		}
 	}
 }
@@ -339,8 +321,6 @@ enum Probe {
 	Feed(Url),
 	Llms(Url),
 	LinkedDoc(Url),
-	/// The preferred (first) remote reader, before the local rendering.
-	Remote(Url),
 }
 
 impl Probe {
@@ -350,8 +330,7 @@ impl Probe {
 			| Self::Negotiate(url)
 			| Self::Feed(url)
 			| Self::Llms(url)
-			| Self::LinkedDoc(url)
-			| Self::Remote(url) => url,
+			| Self::LinkedDoc(url) => url,
 		}
 	}
 
@@ -362,7 +341,6 @@ impl Probe {
 			Self::Feed(_) => Purpose::Feed,
 			Self::Llms(_) => Purpose::Llms,
 			Self::LinkedDoc(_) => Purpose::LinkedDoc,
-			Self::Remote(_) => Purpose::Remote,
 		}
 	}
 }
@@ -373,24 +351,14 @@ enum Pending {
 	#[default]
 	Idle,
 	Page,
-	/// The browser is loading the page; `remote` is why remote readers may
-	/// follow when it fails.
-	Browse {
-		fallback: Box<Output>,
-		remote:   Option<String>,
-	},
+	/// The browser is loading the page; `fallback` stands when it fails.
+	Browse(Box<Output>),
 	Probe {
 		html:  Box<Html>,
 		queue: VecDeque<Probe>,
 		probe: Probe,
 	},
 	Site(sites::Next),
-	Remote {
-		backend:  usize,
-		url:      Url,
-		fallback: Box<Output>,
-		reason:   String,
-	},
 }
 
 /// Sans-I/O reader for one URL at a time; one request is in flight at once.
@@ -408,8 +376,6 @@ pub struct Reader {
 	hops:       usize,
 	browsed:    bool,
 	probed:     bool,
-	/// Next remote backend to try.
-	remote:     usize,
 	notes:      Vec<String>,
 	pending:    Pending,
 	context:    sites::Context,
@@ -426,8 +392,6 @@ impl Reader {
 		let context = sites::Context {
 			credentials: options.site_credentials.clone(),
 			now_ms:      options.now_ms,
-			settings:    options.site_settings.clone(),
-			remote:      options.remote.clone(),
 			cache:       sites::Cache::default(),
 		};
 		Self {
@@ -441,7 +405,6 @@ impl Reader {
 			hops: 0,
 			browsed: false,
 			probed: false,
-			remote: 0,
 			notes: Vec::new(),
 			pending: Pending::Idle,
 			context,
@@ -458,7 +421,6 @@ impl Reader {
 		self.hops = 0;
 		self.browsed = false;
 		self.probed = false;
-		self.remote = 0;
 		self.notes.clear();
 		self.pending = Pending::Idle;
 		let parsed = match Url::parse(url) {
@@ -549,12 +511,9 @@ impl Reader {
 				notes:   vec!["The reader has no request in flight".to_owned()],
 			}),
 			Pending::Page => self.on_page(response),
-			Pending::Browse { fallback, remote } => self.on_browse(response, *fallback, remote),
+			Pending::Browse(fallback) => self.on_browse(response, *fallback),
 			Pending::Probe { html, queue, probe } => self.on_probe(response, *html, queue, probe),
 			Pending::Site(next) => self.on_site(response, next),
-			Pending::Remote { backend, url, fallback, reason } => {
-				self.on_remote(&response, backend, url, *fallback, reason)
-			},
 		}
 	}
 
@@ -885,9 +844,6 @@ impl Reader {
 				queue.push_back(Probe::Alternate(alternate.href.clone()));
 			}
 			queue.push_back(Probe::Negotiate(html.url.clone()));
-			if self.options.prefer_remote && !self.options.remote.is_empty() {
-				queue.push_back(Probe::Remote(html.url.clone()));
-			}
 			if html.rendered.renders_to_nothing() {
 				// A page-scoped feed stands in only for a page that renders to
 				// nothing.
@@ -917,15 +873,6 @@ impl Reader {
 			return self.finish_html(html);
 		};
 		let step = match &probe {
-			Probe::Remote(url) => {
-				// The preferred reader is the first; the later remote ladder skips
-				// it.
-				self.remote = self.remote.max(1);
-				match remote::request(&self.options.remote[0], url) {
-					Some(request) => Step::fetch(request),
-					None => return self.next_probe(html, queue),
-				}
-			},
 			Probe::Negotiate(_) => self.request(
 				probe.url().as_str().to_owned(),
 				strategy::ACCEPT_MARKDOWN,
@@ -944,15 +891,6 @@ impl Reader {
 		queue: VecDeque<Probe>,
 		probe: Probe,
 	) -> Step {
-		if let Probe::Remote(url) = probe {
-			let kind = self.options.remote[0].kind;
-			let Some(content) = remote::parse(kind, &response) else {
-				return self.next_probe(html, queue);
-			};
-			let mut notes = self.notes.clone();
-			notes.push(format!("Read through {} (preferred reader)", kind.as_str()));
-			return done(remote_page(content, url, kind, notes));
-		}
 		if !(200..300).contains(&response.status) {
 			return self.next_probe(html, queue);
 		}
@@ -1043,22 +981,17 @@ impl Reader {
 	/// Probes are exhausted: return the rendering, or send a JS shell to the
 	/// browser.
 	fn finish_html(&mut self, html: Html) -> Step {
-		let nothing = html.rendered.renders_to_nothing();
 		let shell =
 			matches!(html.rendered.verdict, Verdict::JsShell) && html.rendered.strategy != "embedded";
 		let browse = shell && self.options.browser && !self.browsed;
 		let url = html.url.clone();
 		let output = self.html_output(html);
-		let remote = nothing.then(|| "The page rendered no usable content".to_owned());
 		if browse {
 			self.browsed = true;
-			self.pending = Pending::Browse { fallback: Box::new(output), remote };
+			self.pending = Pending::Browse(Box::new(output));
 			return Step::Browse { url: url.into() };
 		}
-		match remote {
-			Some(reason) => self.remote(url, output, reason, false),
-			None => Step::Done(output),
-		}
+		Step::Done(output)
 	}
 
 	fn html_output(&self, html: Html) -> Output {
@@ -1121,14 +1054,10 @@ impl Reader {
 		})
 	}
 
-	fn on_browse(&mut self, response: Response, fallback: Output, remote: Option<String>) -> Step {
+	fn on_browse(&mut self, response: Response, fallback: Output) -> Step {
 		if response.status == 0 {
 			let error = response.error.unwrap_or_else(|| "no response".to_owned());
-			return self.after_browse(
-				fallback,
-				format!("The headless browser failed: {error}"),
-				remote,
-			);
+			return after_browse(fallback, format!("The headless browser failed: {error}"));
 		}
 		let url = if response.url.is_empty() {
 			self.target.clone()
@@ -1136,38 +1065,30 @@ impl Reader {
 			response.url.clone()
 		};
 		let Ok(page_url) = Url::parse(&url) else {
-			return self.after_browse(
-				fallback,
-				"The headless browser returned an invalid URL".to_owned(),
-				remote,
-			);
+			return after_browse(fallback, "The headless browser returned an invalid URL".to_owned());
 		};
 		let content_type =
 			header(&response.headers, "content-type").unwrap_or("text/html; charset=utf-8");
 		let text = decode::decode(&response.body, Some(content_type), true);
 		if let Some(name) = wall::http(response.status, &response.headers, &text) {
-			return self.after_browse(
-				fallback,
-				format!("The headless browser was also stopped by {name}"),
-				remote,
-			);
+			return after_browse(fallback, format!("The headless browser was also stopped by {name}"));
 		}
 		if !(200..300).contains(&response.status) {
 			let note = format!("The headless browser got HTTP {}", response.status);
-			return self.after_browse(fallback, note, remote);
+			return after_browse(fallback, note);
 		}
 		let rendered =
 			render::render_for_read(&text, Some(&page_url), &self.options.render, !self.probed);
 		if let Verdict::Wall(name) = &rendered.verdict {
 			let note = format!("The headless browser was also stopped by {name}");
-			return self.after_browse(fallback, note, remote);
+			return after_browse(fallback, note);
 		}
 		// An empty or shell DOM never stands in for the page, even before the
 		// page's own probes ran (a wall's challenge is still navigating).
 		if rendered.renders_to_nothing() && (self.probed || !matches!(rendered.verdict, Verdict::Ok))
 		{
 			let note = "The headless browser rendered no more content".to_owned();
-			return self.after_browse(fallback, note, remote);
+			return after_browse(fallback, note);
 		}
 		self.notes.push("Rendered in a headless browser".to_owned());
 		self.html(Html {
@@ -1177,51 +1098,6 @@ impl Reader {
 			truncated: response.truncated,
 			rendered,
 		})
-	}
-
-	/// The browser did not get the page: remote readers next when allowed, else
-	/// the fallback.
-	fn after_browse(&mut self, fallback: Output, note: String, remote: Option<String>) -> Step {
-		let fallback = with_note(fallback, note);
-		match (remote, Url::parse(output_url(&fallback))) {
-			(Some(reason), Ok(url)) => self.remote(url, fallback, reason, false),
-			_ => Step::Done(fallback),
-		}
-	}
-
-	/// Ask the next remote reader that can serve `url`; the fallback once none
-	/// is left.
-	fn remote(&mut self, url: Url, fallback: Output, reason: String, tried: bool) -> Step {
-		while let Some(backend) = self.options.remote.get(self.remote) {
-			let index = self.remote;
-			self.remote += 1;
-			if let Some(request) = remote::request(backend, &url) {
-				self.pending =
-					Pending::Remote { backend: index, url, fallback: Box::new(fallback), reason };
-				return Step::fetch(request);
-			}
-		}
-		if tried {
-			return Step::Done(with_note(fallback, "No remote reader returned the page".to_owned()));
-		}
-		Step::Done(fallback)
-	}
-
-	fn on_remote(
-		&mut self,
-		response: &Response,
-		backend: usize,
-		url: Url,
-		fallback: Output,
-		reason: String,
-	) -> Step {
-		let kind = self.options.remote[backend].kind;
-		let Some(content) = remote::parse(kind, response) else {
-			return self.remote(url, fallback, reason, true);
-		};
-		let mut notes = self.notes.clone();
-		notes.push(format!("{reason}; read through {}", kind.as_str()));
-		done(remote_page(content, url, kind, notes))
 	}
 
 	/// The ladder ended on a wall.
@@ -1279,14 +1155,6 @@ impl Reader {
 			|| status == 0
 			|| BLOCKED_STATUSES.contains(&status)
 			|| BROWSE_STATUSES.contains(&status);
-		// Remote readers only get a page whose wall served a challenge: a refusal
-		// stays private.
-		let remote = match &wall {
-			Some(name) if (200..300).contains(&status) && !self.options.raw => {
-				Some(format!("Direct fetch was stopped by bot protection ({name}, HTTP {status})"))
-			},
-			_ => None,
-		};
 		let output = Output::Failed {
 			status,
 			url: url.clone(),
@@ -1296,13 +1164,10 @@ impl Reader {
 		};
 		if escalates && self.options.browser && !self.options.raw && !self.browsed {
 			self.browsed = true;
-			self.pending = Pending::Browse { fallback: Box::new(output), remote };
+			self.pending = Pending::Browse(Box::new(output));
 			return Step::Browse { url };
 		}
-		match (remote, Url::parse(&url)) {
-			(Some(reason), Ok(target)) => self.remote(target, output, reason, false),
-			_ => Step::Done(output),
-		}
+		Step::Done(output)
 	}
 }
 
@@ -1367,29 +1232,9 @@ fn yaml_scalar(out: &mut String, value: &str) {
 	out.push('"');
 }
 
-/// A remote reader's Markdown as the page.
-fn remote_page(content: String, url: Url, kind: remote::Kind, notes: Vec<String>) -> Page {
-	Page {
-		content: strategy::finalize(&content),
-		format: "markdown",
-		content_type: "text/markdown".to_owned(),
-		title: None,
-		url: url.into(),
-		strategy: kind.as_str().to_owned(),
-		verdict: Verdict::Ok.as_str().to_owned(),
-		status: 0,
-		wall: None,
-		notes,
-		truncated: false,
-	}
-}
-
-/// URL an output stands for.
-fn output_url(output: &Output) -> &str {
-	match output {
-		Output::Page(page) => &page.url,
-		Output::Blob { url, .. } | Output::Failed { url, .. } => url,
-	}
+/// The browser did not get the page: the fallback with why.
+fn after_browse(fallback: Output, note: String) -> Step {
+	Step::Done(with_note(fallback, note))
 }
 
 /// Hand a payload to the caller's converters.
@@ -2117,103 +1962,6 @@ mod tests {
 		assert_eq!(challenge.page().verdict, "wall");
 		assert!(challenge.page().content.contains("js_challenge"));
 		assert!(challenge.browsed.is_empty());
-	}
-
-	fn jina() -> Options {
-		Options {
-			remote: vec![
-				remote::Backend { kind: remote::Kind::Firecrawl, api_key: None, base_url: None },
-				remote::Backend { kind: remote::Kind::Jina, api_key: None, base_url: None },
-			],
-			..Options::default()
-		}
-	}
-
-	const JINA_POST: &str = "Title: Post\n\nMarkdown Content:\n# Software 2.0\n\nNeural networks \
-	                         are not just another classifier; they change how software is written. \
-	                         Neural networks are not just another classifier.";
-
-	#[test]
-	fn a_challenge_goes_to_remote_readers_after_the_ladder() {
-		let run = pump(
-			jina(),
-			"https://x.test/canonical",
-			|request| match request.purpose {
-				Purpose::Remote => response(200, "text/plain", JINA_POST),
-				_ => html(CHALLENGE),
-			},
-			no_browser,
-		);
-		let page = run.page();
-		assert_eq!((page.strategy.as_str(), page.url.as_str()), ("jina", "https://x.test/canonical"));
-		assert!(page.content.starts_with("# Software 2.0"));
-		assert!(
-			page
-				.notes
-				.iter()
-				.any(|n| n.contains("JavaScript challenge, HTTP 200); read through jina"))
-		);
-		// Firecrawl has no key, so the only remote request is Jina's.
-		let remote: Vec<&str> = run
-			.requests
-			.iter()
-			.filter(|r| r.0 == Purpose::Remote)
-			.map(|r| r.1.as_str())
-			.collect();
-		assert_eq!(remote, ["https://r.jina.ai/https://x.test/canonical"]);
-	}
-
-	#[test]
-	fn a_blocked_remote_copy_is_rejected_and_a_refusal_never_goes_remote() {
-		let blocked = "Markdown Content:\nYou've been blocked by network security.\n\nTo continue, \
-		               log in to your account or use your developer token";
-		let run = pump(
-			jina(),
-			"https://x.test/post",
-			|request| match request.purpose {
-				Purpose::Remote => response(200, "text/plain", blocked),
-				_ => html(CHALLENGE),
-			},
-			no_browser,
-		);
-		let Output::Failed { verdict, notes, .. } = &run.output else {
-			panic!("expected failure, got {:?}", run.output);
-		};
-		assert_eq!(verdict, "wall");
-		assert!(
-			notes
-				.iter()
-				.any(|n| n == "No remote reader returned the page")
-		);
-
-		let refused = pump(jina(), "https://x.test/q/1", |_| cloudflare(), no_browser);
-		assert!(matches!(refused.output, Output::Failed { status: 403, .. }));
-		assert!(!refused.purposes().contains(&Purpose::Remote));
-	}
-
-	#[test]
-	fn a_preferred_remote_reader_runs_before_the_local_rendering() {
-		let options = Options { prefer_remote: true, ..jina() };
-		let options = Options {
-			remote: vec![remote::Backend {
-				kind:     remote::Kind::Jina,
-				api_key:  Some("k".to_owned()),
-				base_url: None,
-			}],
-			..options
-		};
-		let run = pump(
-			options,
-			"https://x.test/filing",
-			|request| match request.purpose {
-				Purpose::Page => html(ARTICLE),
-				Purpose::Remote => response(200, "text/plain", JINA_POST),
-				_ => not_found(),
-			},
-			no_browser,
-		);
-		assert_eq!(run.page().strategy, "jina");
-		assert_eq!(run.purposes(), [Purpose::Page, Purpose::Negotiate, Purpose::Remote]);
 	}
 
 	#[test]

@@ -137,7 +137,7 @@ pub fn is_login_url(url: &url::Url) -> bool {
 }
 
 /// True when a short rendering is a wall's block page or a JavaScript gate
-/// rather than content: what a remote reader is served by a wall.
+/// rather than content.
 pub fn is_block_page(text: &str) -> bool {
 	let text = text.trim();
 	if !chars_at_most(text, BLOCK_PAGE_MAX_CHARS) {
