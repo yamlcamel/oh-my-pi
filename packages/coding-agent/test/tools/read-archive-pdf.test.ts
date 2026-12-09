@@ -129,7 +129,7 @@ describe("PDF archive members", () => {
 		});
 		const text = textOf(await read(`${await archive("scanned.tar")}:${MEMBER}`));
 		expect(text).toContain("Text extraction is incomplete for PDF pages 2, 3");
-		expect(text).toContain(":page2.png");
+		expect(text).not.toContain(":page2.png");
 	});
 
 	it.each(["success", "failure", "abort"] as const)(

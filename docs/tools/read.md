@@ -239,7 +239,7 @@ Literal filesystem paths take precedence over selector interpretation, so an exi
 - `CONVERTIBLE_EXTENSIONS` in `packages/coding-agent/src/utils/markit.ts` covers `.pdf`, `.doc`, `.docx`, `.ppt`, `.pptx`, `.xls`, `.xlsx`, `.rtf`, `.epub`.
 - `convertFileWithMarkit()` converts the file to text/markdown; line-range and `:raw` selectors then apply to the converted output (`file.pdf:50-100`, `:5-16,40-80`).
 - PDF page images are not available: a page-image member path such as `doc.pdf:page11.png` or `doc.pdf:p11-img0.png` fails with an error that points to reading the PDF as text. There is no member listing or extracted-image cache. Numeric line selectors page converted document text.
-- PDF pages without extractable text (scans) get a note after the converted text naming the page numbers and the `:page<N>.png` member.
+- PDF pages without extractable text (scans) get a note after the converted text naming the page numbers.
 - Conversion failures return a text block like `[Cannot read .pdf file: ...]`.
 
 ### Jupyter notebooks
