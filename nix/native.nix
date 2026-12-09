@@ -1,5 +1,4 @@
 {
-  apple-sdk_27 ? null,
   cmake,
   craneLib,
   darwin,
@@ -9,10 +8,8 @@
   rustPlatform,
   source,
   stdenv,
-  swiftPackages,
   writeText,
   withFatLto ? true,
-  withAppleFm ? stdenv.hostPlatform.system == "aarch64-darwin",
 }:
 let
   rootCargoToml = builtins.readFile (source + "/Cargo.toml");
@@ -73,7 +70,6 @@ let
       pkg-config
       rustPlatform.bindgenHook
     ];
-    buildInputs = lib.optional withAppleFm apple-sdk_27;
     strictDeps = true;
     doCheck = false;
     # Stamping, patching, and signing belong to the downstream package.
@@ -209,26 +205,10 @@ let
     }
   );
 in
-assert lib.assertMsg (
-  withAppleFm -> apple-sdk_27 != null
-) "Apple Foundation Models requires apple-sdk_27; provide it or set withAppleFm = false.";
 craneLib.buildPackage (
   commonArgs
   // {
     cargoArtifacts = dependencyArtifacts;
-    # Only real sources compile the bridge; Swift must not invalidate the
-    # dummy dependency artifacts. Darwin builds always state their choice:
-    # build.rs fails instead of substituting a host Xcode/CLT compiler for
-    # this one, and OMP_APPLEFM_DISABLE keeps an opted-out build from probing
-    # host toolchains at all.
-    env =
-      commonArgs.env
-      // (
-        if withAppleFm then
-          { OMP_APPLEFM_SWIFTC = lib.getExe' swiftPackages.swift "swiftc"; }
-        else
-          lib.optionalAttrs stdenv.hostPlatform.isDarwin { OMP_APPLEFM_DISABLE = "1"; }
-      );
     passthru = {
       inherit platform dependencyArtifacts;
     };
@@ -237,7 +217,7 @@ craneLib.buildPackage (
     '';
   }
   # The final package gzip-embeds the addon, which hides its references from
-  # Nix's scanner; here it is still uncompressed, embedded bridge and helpers
+  # Nix's scanner; here it is still uncompressed, embedded helpers
   # included. libiconv is the only legitimate one: package.nix repoints it at
   # the system copy.
   // lib.optionalAttrs stdenv.hostPlatform.isDarwin { allowedReferences = [ darwin.libiconv ]; }

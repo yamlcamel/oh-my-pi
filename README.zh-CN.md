@@ -588,10 +588,6 @@ bun run gen:nix
 bun dev -- --version
 ```
 
-#### Apple Silicon 上的 Nix 构建
-
-在 Apple Silicon 上，`nix build .#omp` 会使用 nixpkgs 的 Swift 编译器和 `apple-sdk_27` 编译 Apple Foundation Models bridge。构建过程不会使用宿主机的 Xcode 或 Command Line Tools。如果无法编译该 bridge，构建会直接失败，而不是发布一个缺少 bridge 的版本。这两者都只是构建期依赖。要使用这些模型，仍需要 macOS 27+、受支持的设备，并开启 Apple Intelligence。如需在不包含该 bridge 的情况下构建，请使用 `omp.override { withAppleFm = false; }`。
-
 ### 调试命令
 
 `/debug` 会打开用于调试、上报和性能分析的工具。

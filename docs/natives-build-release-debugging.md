@@ -15,7 +15,7 @@ It follows the architecture terms from `docs/natives-architecture.md`:
 - `scripts/build-natives.ts` — build entry point: runs the host build, optionally copies the addon to `--dest`, then load-probes it
 - `packages/natives/scripts/build-bindings.ts` — host Cargo/N-API build, version stamping, and typedef regeneration
 - `scripts/stamp-native-version.ts` — writes the package version into the addon's post-link version slot
-- `crates/natives/build.rs`, `crates/natives/Cargo.toml` — link arguments, macOS helpers, Apple Foundation Models bridge
+- `crates/natives/build.rs`, `crates/natives/Cargo.toml` — link arguments, macOS helpers
 - `packages/natives/scripts/embed-native.ts`, `gen-enums.ts`, `gen-npm-packages.ts`
 - `packages/natives/package.json`
 - `packages/natives/native/index.js`, `native/loader-state.js`
@@ -40,10 +40,6 @@ Build settings:
 - `PCRE2_SYS_STATIC` defaults to `1` so the addon never links a host libpcre2.
 - On Windows, `build-bindings.ts` adds the CMake and Ninja bundled with VS Build Tools to `PATH` when they are missing (bundled Opus needs them).
 - On Linux, `build.rs` links with `-Wl,-Bsymbolic` so references to the addon's own exports (`src/bundled_libc.rs`, the wasm C API) bind within it.
-
-### Apple Foundation Models bridge (macOS)
-
-On macOS, `crates/natives/build.rs` builds `crates/natives/src/applefm/bridge.swift` into a standalone dylib through `src/applefm/build-bridge.sh` and embeds its bytes in the addon; the addon dlopens it only on macOS 27+. It needs Swift 6.4+ with the macOS 27+ SDK (the xcode-select'ed toolchain, then the Command Line Tools) and Apple silicon; otherwise the bridge is an empty file the addon reports as not built. A set `OMP_APPLEFM_SWIFTC` is the only candidate, and an unusable one fails the build instead of falling back. `OMP_APPLEFM_DISABLE=1` skips detection entirely and conflicts with `OMP_APPLEFM_SWIFTC`. Swift module caches live in `OMP_APPLEFM_MODULE_CACHE` (default under `$TMPDIR`). The Nix build sets one of the two on Darwin: nixpkgs' wrapped Swift, or `DISABLE` for `withAppleFm = false`.
 
 ### Rebuilding with Cargo in another checkout
 
