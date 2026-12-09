@@ -10,12 +10,12 @@
    - `packages/coding-agent/src/session/agent-session.ts` — captures the active checkpoint after tool success.
    - `packages/coding-agent/src/session/session-manager.ts` — persists the normal session entry stream; not the active checkpoint marker.
    - `packages/coding-agent/src/tools/index.ts` — registers the tool and gates it behind `checkpoint.enabled`.
-   - `packages/coding-agent/src/tools/settings.ts` — defines the disabled-by-default feature flag (`cfgCheckpointEnabled`).
+   - `packages/coding-agent/src/tools/settings.ts` — defines the enabled-by-default feature flag (`cfgCheckpointEnabled`).
 
 ## Registration / Visibility
 
 - Tool metadata: `approval = "read"`, `strict = true`, `loadMode = "discoverable"`. Execution is single-shot; the tool does not stream progress updates.
-- Registration requires `checkpoint.enabled = true` (default `false`).
+- Registration requires `checkpoint.enabled = true` (the default).
 - Top-level sessions receive the tool when enabled. Subagents do not discover it by default, but may receive it through an explicit `tools:`/requested-tools list.
 - `checkpoint` and `rewind` are a safety pair: when either name is explicitly requested while the feature is enabled, registration automatically includes the other.
 - In an ordinary `tools.commands` session with `bash` active, discoverable built-ins are presented as tool commands (`checkpoint --help`, `checkpoint <args>` in `bash`); an explicitly requested tool remains top-level.
@@ -70,7 +70,7 @@ You are in an active checkpoint. You MUST call rewind with your investigation fi
 
 ## Limits & Caps
 
-- Availability is gated by `checkpoint.enabled`, default `false`.
+- Availability is gated by `checkpoint.enabled`, default `true`.
 - Only one active checkpoint is allowed per session or subagent.
 - Subagents require an explicit requested-tools entry; requesting either checkpoint tool auto-includes its sister.
 - Checkpoint state is not persisted as a dedicated entry. It is reconstructed from the successful checkpoint tool-result entry on the active branch, including after process resume.

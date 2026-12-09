@@ -1,6 +1,6 @@
 # @oh-my-pi/pi-mnemopi
 
-Local SQLite memory engine for omp agents.
+Standalone local SQLite memory engine.
 
 This package is the Bun/TypeScript port of the Mnemosyne memory engine. It provides:
 
@@ -70,17 +70,9 @@ const dynamicLlm = new Mnemopi({
 });
 ```
 
-### Banks and host scoping
+### Banks
 
-`Mnemopi` itself exposes banks directly through constructor options such as `bank`; it does not hard-code coding-agent project scoping.
-
-The omp coding-agent wrapper adds `mnemopi.scoping` on top of those constructor options:
-
-- `global`: one shared bank
-- `per-project`: isolated project memory
-- `per-project-tagged`: project-local writes plus global recall visibility
-
-In `per-project-tagged`, the wrapper is responsible for combining project-local retention with global recall visibility. The package still just exposes banks plus constructor-level LLM and embedding options.
+`Mnemopi` exposes banks directly through constructor options such as `bank`; it does not hard-code project scoping. A host that wants per-project or shared memory chooses the bank names itself.
 
 Common environment fallbacks:
 

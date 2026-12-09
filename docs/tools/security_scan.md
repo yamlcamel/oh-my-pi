@@ -4,7 +4,7 @@
 
 ## Availability and prerequisites
 
-- `security.enabled` defaults to `false`. When disabled, `security_scan` is omitted from the available tool set and `security://` reads fail with an enablement message. Enable it in **Settings → Tools → Security** or set `security.enabled = true`.
+- The tool is not offered in this build: it is never registered for the model, whatever `security.enabled` says. `security.enabled` (default `false`) still gates the `/security` command and `security://` reads, which fail with an enablement message while it is off.
 - The tool is discoverable, strict-schema, and classified as `exec`.
 - Native `preflight` requires a Git repository, an active model, and the session model/authentication registries. It selects a stored OAuth credential when available. Without one, only provider-owned authentication APIs explicitly declared in provider metadata are accepted: currently Amazon Bedrock (`bedrock-converse-stream`) and Bedrock Mantle (`openai-responses`). Ordinary API-key-only providers are not accepted.
 - If several OAuth accounts exist and none is active, pass `credential_id`; a lone account is selected automatically. The immutable plan pins the credential row and recorded account/workspace identity. Execution and token refresh stay on that row rather than rotating to another account.

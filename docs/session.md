@@ -239,14 +239,14 @@ identified by `purpose`.
   the cache answered instead (not billed, not in `answers`). A judgment answered
   wholly from the cache writes no entry; a failed request has empty `answers`.
 - `completion`: a text side channel (title generation, recaps, commit
-  messages, memory extraction, …). `prompt` is the dynamic user-turn text the
+  messages, …). `prompt` is the dynamic user-turn text the
   model was sent; it is absent when the request read the conversation at the
   entry's `parentId` (`title-fork`, `recap`, `btw`). `reply` is the raw reply
   before parsing, or the tool arguments as JSON when the call answered through
   a forced tool call. Either side is left out, never truncated, when it exceeds
   4,000 characters (a diff, a transcript). Calls whose result the session
   already stores (`compaction:<method>`, `branch-summary`, `web-search`,
-  `image-gen`, `image-describe`) journal usage and timing only. Compaction
+  `image-describe`) journal usage and timing only. Compaction
   purposes name the method that made the request: `compaction:remote`
   (provider-native compaction, including OpenAI `/responses/compact` and V2
   streaming), `compaction:soft` (local summary requests), `compaction:handoff`
@@ -430,7 +430,6 @@ Current core-owned values include:
 | `tool_approval_resolved` | `{ toolCallId: string, toolName: string, approved: boolean, reason?: string, resolvedAt: string }` | Ends that wait: approved, denied (`reason: "denied by user"`), aborted, or refused because no interactive UI is available. |
 | `user_todo_edit`         | `{ phases: TodoPhase[] }`                                                                                                                                                                                                                                | SDK/UI todo editing persists the complete phase snapshot. Todo restoration scans backward for the latest snapshot (or a successful `todo` tool result) and restores its phases.                                                                                                                                                                                                                                                                                        |
 | `scheduled_prompts`      | Latest-wins snapshot `{ nextId, prompts: { id, text, dueAt, createdAt }[] }` of the prompts `/schedule` will send (epoch ms); the newest entry anywhere in the file wins.                                                                                |
-| `vibe-session-lifecycle` | Version-1 event with `{ version: 1, id, ownerId, parentSessionId, action, ... }`; `spawn` adds `cli`, `agent`, `childSessionFile`, and `createdAt`; turn events add `turn`; tombstone events add `reason`.                                               | Vibe runtime persists and replays child spawn, turn-started/settled, tombstone, and tombstone-revoked transitions to recover owned child sessions and in-flight state. Invalid or out-of-scope events are ignored.                                                                                                                                                                                                                                                     |
 | `autoresearch-control`   | `{ mode: "on" \| "off" \| "clear", goal?: string }`                                                                                                                                                                                                      | The built-in autoresearch command writes mode/goal changes, and experiment-limit shutdown writes `mode: "off"`. `reconstructControlState()` replays valid records on resume to restore whether autoresearch is active and its goal; `clear` removes the goal. See [Autoresearch](./autoresearch.md).                                                                                                                                                                   |
 | `system-prompt-digest`   | Hexadecimal string: a hash of the base system prompt blocks (before a per-turn hook override)                                                                                                                                                            | `AgentSession` appends it just before a primary assistant reply with provider output whose prompt differs from the branch's latest record, and carries it onto a rewind branch with the reparented sibling reply. Before a resumed session's first model call, a prefix-bound tool-list rebuild commits only if it reproduces that prompt; without a record it freezes. Memory recall injected into the base prompt is part of the hash, so such sessions stay frozen. |
 

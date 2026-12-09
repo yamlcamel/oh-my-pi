@@ -40,7 +40,7 @@ Parsing comes from frontmatter via `parseAgentFields()` (`src/discovery/helpers.
 - `mcp` selects the MCP servers (names as configured in `mcp.json`) the subagent sees: omitted, `*` or `true` = every server its spawner sees; `none`, `false` or `[]` = none; otherwise a CSV or array of server names. Any other value, including YAML-null (an empty `mcp:`), grants no server. It is separate from `tools`, which never governs MCP tools. Out-of-scope servers are absent entirely: no tools, server instructions, `mcp://`/`skill://` resources, or Cursor resource frames. The scope only narrows down the spawn tree (a child sees the intersection of its own `mcp` and every ancestor's), persists in `session_init` for cold revival, and a scoped session never runs its own MCP discovery. Names matching no known server log a warning at spawn. Bundled agents declare no `mcp`, so they inherit every server unless restricted. The settings-only record `task.agentMcp` (agent name → the same values) replaces an agent's frontmatter `mcp:` without unpacking it, e.g. `task.agentMcp: { scout: none, reviewer: [github] }`; agents without an entry keep their frontmatter, and the spawner's scope still narrows the result.
 - backward-compat behavior: if `spawns` missing but `tools` includes `task`, `spawns` becomes `*`
 - `output` is passed through as opaque schema data
-- `memory: false` cuts the subagent off from the memory bank, so a reviewer does not recall the implementer's notes or save its verdict back into them — `runSubprocess` applies `memory.backend: off` and `autolearn.enabled: false` on the child's isolated settings: no `<memories>` recall or memory instructions, no memory tools, `learn`, or `manage_skill`, and no auto-learn capture. Revived subagents keep it. When absent, the child inherits the parent's memory settings.
+- `memory: false` disables auto-learn for the subagent — `runSubprocess` applies `autolearn.enabled: false` on the child's isolated settings: no `manage_skill` and no auto-learn capture. Revived subagents keep it. When absent, the child inherits the parent's auto-learn setting.
 - `read-summarize: false` (normalized to `readSummarize`) disables structural summaries for the subagent's `read` tool — `runSubprocess` applies a `read.summarize.enabled: false` override on the child's isolated settings (`src/task/executor.ts`). `scout` ships with it disabled. When absent, the child inherits the parent's read-summary setting.
 - `model` accepts one selector, CSV, or an array. Entries are tried in order after role aliases are expanded.
 - `thinking-level` / `thinking` selects the agent's configured effort. When `task.enableEffort` (default `false`) exposes it, a task item's coarse `effort` (`lo`, `med`, `hi`) takes precedence at launch, except for a [user-tagged model agent](#effort-level-suffix) whose tag names a level and a [per-call `model`](#per-call-model) with an explicit `:level`. OMP maps that hint to the selected model's lowest, middle, or highest supported effort, then clamps it to `task.maxEffort` (default `max`). The ceiling is carried across retry-fallback model switches. If the selected model has no supported effort at or below the ceiling, the spawn fails; models without a controllable effort surface instead fall back to their normal selector.
@@ -124,24 +124,6 @@ Session definitions are appended after discovered agents, so an existing agent w
 ## Watch running agents
 
 After dispatch, press `Alt+A` to open [Agent Hub](./agent-hub.md). Its live roster shows each task agent's status, current activity, model, age, and usage. Select an agent to read its transcript and steer it directly; parked agents can be revived from the same view. Enable `tui.mouse` to click live task cards and jump-list rows instead, or watch the pinned `Subagents` block above the editor.
-
-### `vibe_spawn` tier routing
-
-`vibe_spawn` maps `fast` to bundled `sonic` and `good` to bundled `task`. Both resolve through `task.agentModelOverrides` before their bundled agent model defaults (`src/vibe/runtime.ts`, `src/task/agents.ts`).
-
-Route these tiers through roles by keeping aliases in `task.agentModelOverrides` and concrete selectors only in `modelRoles`:
-
-```yaml
-task:
-   agentModelOverrides:
-      sonic: "@fast_worker"
-      task: "@good_worker"
-modelRoles:
-   fast_worker: openai/gpt-5-mini
-   good_worker: openai/gpt-5.4:high
-```
-
-The `vibe_spawn` `cli` remains `fast` or `good`; update `modelRoles` to change the worker model.
 
 ## Bundled agents
 
@@ -301,7 +283,7 @@ The `Alt+P` task model pick is session-only; saving a model in `/agents` replace
 Compaction triggers are separate from model and service-tier selection: an exact, case-sensitive
 `task.agentCompactionThresholdOverrides[agentName]` entry (`90000` or `"80%"`) replaces the
 `compaction.threshold*` settings for that agent only; agents without an entry, including agents it
-spawns, use the main session's thresholds. See [Settings](./settings.md#context-compaction-and-memory).
+spawns, use the main session's thresholds. See [Settings](./settings.md#context-and-compaction).
 
 Request budgets follow the same exact-name pattern: a `task.agentSoftRequestBudget[agentName]` entry
 (a non-negative integer) is that agent's soft request budget, replacing both `task.softRequestBudget`
@@ -318,8 +300,7 @@ extension-registered models — and populates only that model's provider family 
 supports the value, so same-family retry fallbacks retain the tier and cross-family fallbacks never
 inherit it. The resolved map is persisted with the child's session, even when it is empty, so a
 parked agent revived after a restart keeps its per-agent tier instead of re-deriving
-`tier.subagent`. The entry is looked up by task/eval dispatch only; Vibe workers launched through
-the same executor keep `tier.subagent`. Service tiers are configuration-only; agent frontmatter and
+`tier.subagent`. The entry is looked up by task/eval dispatch only. Service tiers are configuration-only; agent frontmatter and
 the task/eval wire formats do not expose a tier field or automatic Fast policy.
 
 Account selection is independent of model and service-tier selection: an exact, case-sensitive
@@ -337,8 +318,7 @@ list allows no account. Saved resets about to expire are still salvaged on every
 salvage serves the account that holds the reset. Pools do not pick models, so model and retry-fallback policy still decide
 which provider the child calls. The pool covers every key lookup the agent makes, whatever provider
 session id it carries: fresh or reset sessions, advisors, title generation, MCP namespace hint compression, and
-subagents it spawns without their own entry (an entry of their own replaces it). Vibe workers take
-the pool from their first turn, and a parked agent revived in the same process or after a restart
+subagents it spawns without their own entry (an entry of their own replaces it). A parked agent revived in the same process or after a restart
 takes the live entry for its agent name. A custom SDK `getApiKey` resolver bypasses pools.
 
 Runtime output schema precedence is:

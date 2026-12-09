@@ -20,7 +20,7 @@
 
 ## Availability and approval
 
-- `gitlab.enabled` defaults to `false`; enable the GitLab CLI tool in **Settings → Tools** before use.
+- The tool is not offered in this build: it is never registered for the model, whatever `gitlab.enabled` says.
 - The tool is discoverable and strict-schema, and is created only when `glab` is available on `PATH`.
 - Read approval: `repo_view`, `file_read`, `issue_view`, `mr_discussions`, `search_mrs`, `search_issues`, `search_code`, `search_commits`, `search_projects`, `pipeline_list`, `pipeline_view`, `pipeline_watch`, `job_log`.
 - Exec approval: `mr_create`, `mr_update`, `mr_checkout`, `mr_push`, `mr_note`, `mr_discussion_resolve`, `job_retry`, `ci_lint`.

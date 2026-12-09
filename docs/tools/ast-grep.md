@@ -38,7 +38,7 @@ Pattern grammar and language support exposed to the model:
 - `.cu` and `.cuh` infer as C++; C++ expression-statement patterns need their trailing `;`.
 - Supported canonical languages come from `SupportLang::all_langs()` in `crates/ast/src/language/mod.rs`: `astro`, `bash`, `c`, `cmake`, `cpp`, `csharp`, `dart`, `clojure`, `css`, `diff`, `dockerfile`, `emacs-lisp`, `elixir`, `erlang`, `fortran`, `go`, `graphql`, `haskell`, `hcl`, `html`, `ini`, `java`, `javascript`, `json`, `just`, `julia`, `kotlin`, `lua`, `make`, `markdown`, `nix`, `objc`, `ocaml`, `odin`, `php`, `powershell`, `protobuf`, `python`, `r`, `regex`, `ruby`, `rust`, `scala`, `solidity`, `sql`, `starlark`, `svelte`, `swift`, `toml`, `tlaplus`, `tsx`, `typescript`, `verilog`, `vue`, `xml`, `yaml`, `zig`.
 
-`ast_grep` is disabled by default (`astGrep.enabled = false`) and is a discoverable tool when enabled.
+`ast_grep` is enabled by default (`astGrep.enabled = true`) and is a discoverable tool.
 
 ## Outputs
 

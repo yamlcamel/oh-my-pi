@@ -12,31 +12,23 @@
    - `packages/coding-agent/src/ui/tools/web-search.tsx` / `packages/coding-agent/src/web/search/provider-types.ts` — transcript rendering and shared response/provider types.
    - `packages/coding-agent/src/web/search/providers/base.ts` — provider interface and shared params contract.
    - `packages/coding-agent/src/web/search/providers/utils.ts` — credential lookup; source normalization.
-   - `packages/coding-agent/src/web/search/providers/browser-headers.ts` — shared Chromium navigation headers for scrape providers.
    - `packages/coding-agent/src/web/search/query.ts` — Google-style query parsing, provider syntax formatting, and lenient result filtering.
-   - `packages/coding-agent/src/web/search/providers/browser-page.ts` — shared fetch/headless-browser page loader for scrape providers.
    - `packages/coding-agent/src/web/search/providers/anthropic.ts` — Claude web-search provider.
    - `packages/coding-agent/src/web/search/providers/brave.ts` — Brave Search API adapter.
    - `packages/coding-agent/src/web/search/providers/deepseek.ts` — DeepSeek Search API adapter.
    - `packages/coding-agent/src/web/search/providers/codex.ts` — OpenAI Codex SSE adapter.
    - `packages/coding-agent/src/web/search/providers/openai.ts` — billed OpenAI API Responses adapter, separate from Codex OAuth.
    - `packages/coding-agent/src/web/search/providers/openrouter.ts` — chat-completions grounding through OpenRouter's web plugin.
-   - `packages/coding-agent/src/web/search/providers/duckduckgo.ts` — DuckDuckGo HTML frontend scraper.
-   - `packages/coding-agent/src/web/search/providers/ecosia.ts` — Ecosia browser-backed scraper.
    - `packages/coding-agent/src/web/search/providers/exa.ts` — Exa API or MCP adapter.
    - `packages/coding-agent/src/web/search/providers/firecrawl.ts` — Firecrawl search adapter.
    - `packages/coding-agent/src/web/search/providers/gemini.ts` — Gemini grounding SSE adapter.
-   - `packages/coding-agent/src/web/search/providers/google.ts` — Google browser-backed SERP scraper.
    - `packages/coding-agent/src/web/search/providers/hackernews.ts` — Hacker News Search API (Algolia) adapter for HN-scoped queries.
    - `packages/coding-agent/src/web/search/providers/jina.ts` — Jina Reader search adapter.
    - `packages/coding-agent/src/web/search/providers/kagi.ts` — Kagi provider wrapper.
    - `packages/coding-agent/src/web/search/providers/kimi.ts` — Kimi search adapter.
-   - `packages/coding-agent/src/web/search/providers/mojeek.ts` — Mojeek browser-backed scraper (independent index).
    - `packages/coding-agent/src/web/search/providers/parallel.ts` — Parallel provider wrapper.
    - `packages/coding-agent/src/web/search/providers/perplexity.ts` — Perplexity API / OAuth adapter.
-   - `packages/coding-agent/src/web/search/providers/public.ts` — Public Web aggregate over all credential-free engines.
    - `packages/coding-agent/src/web/search/providers/searxng.ts` — self-hosted SearXNG adapter.
-   - `packages/coding-agent/src/web/search/providers/startpage.ts` — Startpage (Google-proxied) form-flow scraper.
    - `packages/coding-agent/src/web/search/providers/synthetic.ts` — Synthetic search adapter.
    - `packages/coding-agent/src/web/search/providers/ollama.ts` — Ollama web search adapter.
    - `packages/coding-agent/src/web/search/providers/tavily.ts` — Tavily search adapter.
@@ -54,7 +46,7 @@
 | Field                | Type                                   | Required | Description                                                                                                                                                                                                                                                                                                            |
 | -------------------- | -------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `query`              | `string`                               | Yes      | Raw query. The parser recognizes `site:`/`-site:`, `after:`/`before:`, `inurl:`, `intitle:`, `intext:`, `filetype:`, `lang:`/`language:`, quoted phrases, exclusions, `OR`, and directive aliases. Providers map these to native filters or supported syntax; body/language directives are not central source filters. |
-| `recency`            | `"day" \| "week" \| "month" \| "year"` | No       | Relative time filter. Implemented by Brave, DeepSeek, Perplexity, Parallel, Tavily, SearXNG, Kagi, TinyFish, Keenable, Sofya, Firecrawl, DuckDuckGo, Startpage, Google, Mojeek, Hacker News (`created_at_i` lower bound), and xAI (`x_search` `from_date` when no `after:`/`before:` bound is given). Public Web forwards it to its engines; other adapters ignore it.                                                                |
+| `recency`            | `"day" \| "week" \| "month" \| "year"` | No       | Relative time filter. Implemented by Brave, DeepSeek, Perplexity, Parallel, Tavily, SearXNG, Kagi, TinyFish, Keenable, Sofya, Firecrawl, Hacker News (`created_at_i` lower bound), and xAI (`x_search` `from_date` when no `after:`/`before:` bound is given); other adapters ignore it.                                                                |
 | `limit`              | `number`                               | No       | Max results to return. Usually becomes the provider request's result-count parameter when `num_search_results` is absent. TinyFish uses it for paginated fetches before slicing. xAI uses the collapsed value only as a local cap on parsed sources/citations, defaulting to `10` and max `30`.                        |
 | `max_tokens`         | `number`                               | No       | Token cap passed through by Anthropic, Gemini, OpenAI Responses, xAI, and Perplexity API-key mode. Ignored by the other providers.                                                                                                                                                                                     |
 | `temperature`        | `number`                               | No       | Passed through only by Anthropic models that support sampling parameters, Gemini, xAI, and Perplexity API-key mode. Ignored or omitted by the other provider/model paths.                                                                                                                                              |
@@ -123,27 +115,25 @@ Each provider search transport receives a hard timeout from `providers.webSearch
 ## Modes / Variants
 
 - **Provider selection**
-   - Provider choice is the `web` model role. A candidate is a catalog model: `web/<engine>` for a search engine (for example `web/brave`, `web/duckduckgo`), or a chat model whose catalog entry declares a `webSearch` grounding (for example `anthropic/claude-haiku-4-5`, bundled `openai/gpt-6-luna`, or `openai/gpt-5.6-luna`), in which case that model runs the grounded search.
+   - Provider choice is the `web` model role. A candidate is a catalog model: `web/<engine>` for a search engine (for example `web/brave`, `web/exa`), or a chat model whose catalog entry declares a `webSearch` grounding (for example `anthropic/claude-haiku-4-5`, bundled `openai/gpt-6-luna`, or `openai/gpt-5.6-luna`), in which case that model runs the grounded search.
    - **Primary**: `modelRoles.web`. If it is set, its first selector pattern that matches an available model becomes the first candidate and is explicit. If it is unset, the role resolves through the built-in `web` priority list.
    - **Fallbacks**: `retry.fallbackChains.web`. If it is set (even as an empty list), exactly those selectors follow the primary and are explicit. If it is unset, every entry of the built-in `web` priority list that matches an available model follows as a non-explicit candidate. Duplicate models are dropped, and a model listed by any explicit selector stays explicit.
-   - **Explicit vs automatic**: explicit candidates use `isExplicitlyAvailable()`, so Perplexity and Public Web can run their unauthenticated paths when you select them. Parallel, Exa, and Firecrawl run their keyless paths in either mode. Automatic candidates use `isAvailable()` and are skipped when their credentials are missing.
-   - **Keyless services** (`providers.webKeyless`, default `true`): with it off, `executeSearch()` skips every candidate whose `isKeyless()` reports that the search would reach a third party without a credential or endpoint you configured: Parallel, Exa, and Keenable without a key, Firecrawl without a key or self-hosted endpoint, Perplexity without direct auth, and the scraped engines (Startpage, DuckDuckGo, Ecosia, Google, Mojeek, Hacker News, Public Web). This applies to configured `modelRoles.web` / `retry.fallbackChains.web` entries too, including migrated chains; only a per-request selector (`omp q --model web/duckduckgo`) still runs a keyless engine. Hosted search, SearXNG, and credentialed engines are unaffected. When every candidate was skipped this way the tool returns `Error: No configured web search service is available, and providers.webKeyless is off. …`.
-   - **Per-request selector**: `SearchQueryParams.model` (`omp q --model web/duckduckgo "…"`) replaces the whole chain with that single explicit candidate.
+   - **Explicit vs automatic**: explicit candidates use `isExplicitlyAvailable()`, so Perplexity can run its unauthenticated path when you select them. Parallel, Exa, and Firecrawl run their keyless paths in either mode. Automatic candidates use `isAvailable()` and are skipped when their credentials are missing.
+   - **Keyless services** (`providers.webKeyless`, default `true`): with it off, `executeSearch()` skips every candidate whose `isKeyless()` reports that the search would reach a third party without a credential or endpoint you configured: Parallel, Exa, and Keenable without a key, Firecrawl without a key or self-hosted endpoint, Perplexity without direct auth, and Hacker News. This applies to configured `modelRoles.web` / `retry.fallbackChains.web` entries too, including migrated chains; only a per-request selector (`omp q --model web/exa`) still runs a keyless engine. Hosted search, SearXNG, and credentialed engines are unaffected. When every candidate was skipped this way the tool returns `Error: No configured web search service is available, and providers.webKeyless is off. …`.
+   - **Per-request selector**: `SearchQueryParams.model` (`omp q --model web/exa "…"`) replaces the whole chain with that single explicit candidate.
    - **xAI credential order**: xAI-grounded candidates are reordered among their own slots by provider priority, so an `xai-oauth` login runs before an `xai` API key wherever both appear (unless `modelProviderOrder` says otherwise); other candidates keep their positions.
    - **X-only queries**: without a per-request selector, a query whose `site:` values are all X hosts or that names `from:<handle>` authors moves the chain's xAI-grounded candidates to the front; a chain without one gets `xaiModelChain()`'s default xAI model prepended as an automatic candidate. Only xAI's `x_search` reaches X posts. The rest of the chain still follows. The tool description names these X operators only when an xAI-grounded model has credentials (`xSearchAvailable()`). That check runs once per process, at the first description read with a model registry, so the description and prompt cache stay stable; an xAI login or logout takes effect in the description after a restart (routing itself follows credentials live).
    - **Hacker News-only queries**: without a per-request selector, a query whose `site:` values are all `news.ycombinator.com` (with or without a path) moves `web/hackernews` to the front of the chain, prepending it as an automatic candidate when the chain does not list it. The rest of the chain still follows, so a failed or empty HN search falls back to the configured engines. `web/hackernews` is not in the default chain; other queries reach it only through an explicit role, fallback, or per-request selector.
-   - **Default chain** (the `web` role defaults in `packages/catalog/src/compat/rules/runtime/behavior.kdl`, read via `roleDefaultModels()`): `web/parallel`, `web/hosted`, `web/exa`, `web/firecrawl`, `web/searxng`, `web/startpage`, `web/duckduckgo`, `web/ecosia`, `web/google`, `web/mojeek`, `web/public`. Parallel/Exa/Firecrawl offer keyless paths but use configured credentials when available; hosted search uses the session provider's credential. The chain is not a guarantee of zero billing. Other paid engines/chat providers require explicit role/fallback configuration. Public Web is explicit-only and never runs automatically.
+   - **Default chain** (the `web` role defaults in `packages/catalog/src/compat/rules/runtime/behavior.kdl`, read via `roleDefaultModels()`): `web/parallel`, `web/hosted`, `web/exa`, `web/firecrawl`, `web/searxng`. Parallel/Exa/Firecrawl offer keyless paths but use configured credentials when available; hosted search uses the session provider's credential. The chain is not a guarantee of zero billing. Other paid engines/chat providers require explicit role/fallback configuration.
    - **Legacy settings**: on load, `packages/coding-agent/src/config/settings.ts` migrates `providers.webSearch`, `providers.webSearchOrder`, `providers.webSearchExclude`, and `providers.webSearchGeminiModel` into `modelRoles.web` plus `retry.fallbackChains.web`, then deletes the old keys. The migration never overwrites a role or chain that is already set. The migrated chain is the listed providers followed by the default chain, with excluded providers removed; `providers.webSearchGeminiModel` only shapes a listed `gemini` entry.
      Legacy `codex` preferences and order entries resolve to `openai-codex/gpt-6-luna`.
 - **Provider timeout**: `providers.webSearchTimeoutSeconds` supplies the hard ceiling for each provider's search transport before the automatic chain advances. It defaults to `60`; invalid non-positive values fall back to that default and values above `300` are capped, while provider-specific upstream or aggregate limits may still be shorter.
 - **Provider adapters**
    - **Perplexity** — `packages/coding-agent/src/web/search/providers/perplexity.ts`
       - Availability: tries cookies, stored OAuth, then direct API credentials. Anonymous search is admitted only when no credential method resolves and the candidate is explicit; failed authenticated methods do not append an anonymous attempt. Automatic admission requires direct Perplexity auth. OpenRouter keys are never borrowed; select an `openrouter/perplexity/…` model for OpenRouter grounding.
-      - Browser SSO: run `/login perplexity` (or select Perplexity in the setup wizard), then leave the email prompt blank and press Enter, or enter `sso`. Complete sign-in in the dedicated browser window, choosing **Single sign-on (SSO)** for your organization. omp captures and validates the session automatically; no extension, DevTools, cookie copying, or logout from your normal browser is needed.
-      - Browser login requires a graphical session on the machine running omp. It uses an isolated Chromium profile and incognito context, preserves sandbox and TLS checks, runs outside Chromium's automation mode (Google sign-in rejects automation-controlled browsers), and closes the browser when login finishes, is cancelled, or reaches the five-minute timeout. Microsoft Edge cannot launch outside automation mode, so when Edge is the resolved browser (including via `PUPPETEER_EXECUTABLE_PATH`) sign-in uses omp's Chrome for Testing download instead. Press Escape in omp to cancel. Profile cleanup uses the existing retry-and-warn behavior if the operating system keeps files locked.
-      - The saved session uses the existing Perplexity subscription, including an Enterprise seat; browser SSO does not switch to separately billed API credentials. Sign in again if Perplexity expires or revokes the session. Enter your email address at the same prompt to use the email-code and authenticator-code flow instead.
+      - Login: run `/login perplexity` (or select Perplexity in the setup wizard) and enter your email address to use the email-code and authenticator-code flow. The saved session uses the existing Perplexity subscription, including an Enterprise seat. Sign in again if Perplexity expires or revokes the session.
       - Legacy `ai.perplexity.mac` sessions may still be borrowed before the login prompt. Start omp with `PI_AUTH_NO_BORROW=1` to skip borrowing. Newer Mac app sessions in the restricted Keychain are not borrowed.
-      - SDK hosts can provide `OAuthController.onBrowserSession` to return the first non-empty cookie value matching `request.cookieNames`, checked in preference order. The callback returns the value privately; pi-ai validates it without importing browser automation. Hosts without that callback retain the email-code flow. RPC login does not launch a browser.
+      - SDK hosts can provide `OAuthController.onBrowserSession` to return the first non-empty cookie value matching `request.cookieNames`, checked in preference order. The callback returns the value privately; pi-ai validates it without importing browser automation. Hosts without that callback, including the omp CLI, use the email-code flow.
       - OAuth/cookie/anonymous mode: POSTs to `https://www.perplexity.ai/rest/sse/perplexity_ask`, consumes SSE, merges partial events, extracts answer and source URLs, sets `authMode: "oauth"` (`"anonymous"` for the unauthenticated fallback).
       - API-key mode: streams `https://api.perplexity.ai/chat/completions` with model default `sonar-pro` (`PI_PERPLEXITY_API_MODEL` can override it), `search_mode: "web"`, search breadth, and token/sampling controls. Native domain/date/language filters are derived from the query; absolute dates take precedence over recency.
       - `num_search_results` controls upstream API breadth only in API-key mode. `limit` is preserved separately as `num_results` and slices returned `sources` after parsing in both auth modes.
@@ -277,29 +267,12 @@ Each provider search transport receives a hard timeout from `providers.webSearch
       - `recency` maps to `time_range`; `week` is downgraded to `month` because SearXNG does not support week.
       - `limit` and `num_search_results` are collapsed together before dispatch, clamped to `1..20`, default `10`.
       - Output: `sources`, optional `answer` from the instance's answer records, and `relatedQuestions` from `suggestions`. Empty source lists with upstream-engine failures raise a provider error.
-   - **DuckDuckGo** — `packages/coding-agent/src/web/search/providers/duckduckgo.ts`
-      - Availability: always available; no API key.
-      - Querying: POST the no-JS HTML frontend `https://html.duckduckgo.com/html/` with `q`, locale `kl` (default `us-en`; recognized `lang:` locales override it), and optional recency `df=d|w|m|y`; unwraps DuckDuckGo redirect URLs. This path does not escalate to Chromium.
-      - `recency` maps to `df`; values outside `day|week|month|year` are ignored.
-      - `limit` / `num_search_results`: collapsed and clamped to `1..20`, default `10`; output exposes `sources` only (DuckDuckGo's HTML page does not return a standalone abstract).
-      - DuckDuckGo serves a bot-detection challenge (HTTP 200/202 with an `anomaly-modal` body) when it throttles datacenter or shared-egress IPs. The adapter detects this and raises a `SearchProviderError` so the orchestrator can fall through to the next configured provider with a clear cause.
-   - **Startpage** — `packages/coding-agent/src/web/search/providers/startpage.ts`
-      - Availability: always available; no API key. It proxies Google's index, GETs the homepage to obtain the `sc` anti-bot form token, then POSTs `/sp/search` (with a tokenless GET fallback). `recency` maps to `with_date=d|w|m|y`.
-      - Bot/challenge or consent pages raise a provider-tagged `SearchProviderError` (429) so the chain advances.
-   - **Google / Ecosia / Mojeek** — `providers/google.ts`, `providers/ecosia.ts`, `providers/mojeek.ts`
-      - Availability: always available; no API key. `browserFetch` (`providers/browser-page.ts`) tries a browser-profiled plain fetch first and escalates fetch failures, non-2xx statuses, and challenge bodies to the shared stealth headless browser (`acquireBrowser`); an injected `params.fetch` (tests) never escalates.
-      - Google: seeds cookies via the homepage, then loads the rendered SERP; `recency` maps to `tbs=qdr:*`. Ecosia sits behind Cloudflare (hence the browser); its organic results are Google-backed; `recency` is a server-side no-op and silently ignored. Mojeek fronts an ALTCHA proof-of-work wall that the browser path auto-solves; `recency` maps to `since=day|week|month|year`.
-      - Challenge pages (Google `unusual traffic`, Ecosia Firewall, Mojeek ALTCHA/robot 403) raise provider-tagged `SearchProviderError`s (429).
    - **Hacker News** — `packages/coding-agent/src/web/search/providers/hackernews.ts`
       - Availability: always available; no API key. Outside the default chain; HN-only queries route to it (see **Hacker News-only queries**).
       - Querying: GETs the HN Search API (`https://hn.algolia.com/api/v1/search`, relevance-ranked) once with `tags=story` and once with `tags=comment`. Quoted phrases and `-exclusions` stay in `query` (`advancedSyntax=true`); `OR` alternatives are sent as keywords and listed in `optionalWords`; `intitle:`/`intext:`/`inurl:` values become plain keywords. A query without keywords sends an empty `query` for stories only, listing the highest-scored stories of the date range.
       - `after:`/`before:` become `numericFilters` on `created_at_i` (inclusive start, exclusive end); without either, `recency` sets the lower bound to the UTC start of the day 1/7/30/365 days ago.
       - `limit` / `num_search_results`: collapsed and clamped to `1..30`, default `10`, sent as `hitsPerPage` for each kind. Stories lead and take half the slots, comments the rest; either kind backfills the other's shortfall.
       - Output: `sources` only. Every source links the HN item page (`https://news.ycombinator.com/item?id=…`), never a story's submitted link. Story snippets carry points, comment count, submitter, the submitted link, and any text body; comment sources are titled `Comment by <author> on: <story title>` with the comment text as snippet.
-   - **Public Web** — `packages/coding-agent/src/web/search/providers/public.ts`
-      - Availability: explicit selection only (`isAvailable()` is `false`; `isExplicitlyAvailable()` is `true`).
-      - Querying: fans out to the five credential-free engines (`startpage`, `google`, `duckduckgo`, `ecosia`, `mojeek`), then consolidates. URLs are deduplicated on a canonical key (host without `www.`, normalized trailing slash, query preserved, fragment removed), ranked by cross-engine consensus, then best per-engine rank; the longest snippet wins.
-      - Deadline race: returns at the earliest of all engines settled, 5s soft deadline with at least one success, or 30s hard cap; stragglers are aborted. Individual engine failures are tolerated; it fails only when every engine fails.
 
 ## Side Effects
 
@@ -307,8 +280,7 @@ Each provider search transport receives a hard timeout from `providers.webSearch
    - Calls one or more external search providers over HTTPS until one succeeds or all fail.
    - Provider-specific transports include JSON POST (including OpenAI Responses), JSON GET, SSE streaming (Perplexity OAuth/API, Gemini, Codex), and JSON-RPC over HTTP (Z.AI).
 - Subprocesses / native bindings
-   - Most HTTP/API adapters spawn nothing. Google, Ecosia, and Mojeek first try a plain fetch, but failed, non-2xx, or challenged production responses can acquire the project-shared broker-owned headless Chromium. Hosts without a CLI worker entry (such as an embedded SDK host) instead launch process-local Chromium.
-   - This fallback can start a Chromium process and create its browser-profile lifecycle. On first browser use it can also download Chromium into the omp Puppeteer cache unless a system Chromium or `PUPPETEER_EXECUTABLE_PATH` is available. The search adapter itself uses no native binding.
+   - HTTP/API adapters spawn nothing and use no native binding.
 - Session state (transcript, memory, jobs, checkpoints, registries)
    - Uses a module-global provider-instance cache in `packages/coding-agent/src/web/search/provider.ts`.
    - `packages/coding-agent/src/tools/index.ts` gates tool availability behind `cfgWebSearchEnabled.get(session.settings)` (`web_search.enabled`, defined in `packages/coding-agent/src/tools/settings.ts`).
@@ -317,7 +289,7 @@ Each provider search transport receives a hard timeout from `providers.webSearch
 
 ## Limits & Caps
 
-- Default chain length: 11 selectors (the `web` role defaults in `packages/catalog/src/compat/rules/runtime/behavior.kdl`).
+- Default chain length: 5 selectors (the `web` role defaults in `packages/catalog/src/compat/rules/runtime/behavior.kdl`).
 - `formatForLLM()` truncates source snippets and citation text to 240 chars (`packages/coding-agent/src/web/search/index.ts`).
 - `formatForLLM()` emits at most 3 search queries, each truncated to 120 chars (`packages/coding-agent/src/web/search/index.ts`).
 - Brave result count: default `10`, max `20` (`DEFAULT_NUM_RESULTS`, `MAX_NUM_RESULTS` in `packages/coding-agent/src/web/search/providers/brave.ts`).
@@ -326,9 +298,6 @@ Each provider search transport receives a hard timeout from `providers.webSearch
 - Sofya result count: default `10`, max `20` (`packages/coding-agent/src/web/search/providers/sofya.ts`).
 - TinyFish count: default `10`, max `20`; sends at most `10` results per page, fetching pages `0..10` until enough unique sources or a short page.
 - Jina count: default `5`, max `20`; OpenRouter plugin breadth: default `5`.
-- DuckDuckGo result count: default `10`, max `20` (`packages/coding-agent/src/web/search/providers/duckduckgo.ts`).
-- Startpage / Google / Ecosia / Mojeek result count: default `10`, max `20` (their `providers/*.ts` modules).
-- Public Web result count: default `15`, max `30`; fan-out soft deadline `5s`, hard cap `30s` (`packages/coding-agent/src/web/search/providers/public.ts`).
 - Tavily result count: default `5`, max `20` (`packages/coding-agent/src/web/search/providers/tavily.ts`).
 - Firecrawl result count: default `10`, max `100` (`packages/coding-agent/src/web/search/providers/firecrawl.ts`).
 - Kimi result count: default `10`, max `20`; request timeout field fixed to `30` seconds (`packages/coding-agent/src/web/search/providers/kimi.ts`).
@@ -346,7 +315,7 @@ Each provider search transport receives a hard timeout from `providers.webSearch
 - Tool-level no-candidate case returns a normal tool result with `Error: No web search model configured.` (or `No web search model matches selector "<model>".`, or the `providers.webKeyless` message when that setting skipped every candidate); it does not throw.
 - Tool-level all-failed case also returns a normal tool result with `Error: ...`; the message is either the single normalized provider error or a semicolon-separated summary of all failed providers.
 - Provider adapters usually throw `SearchProviderError(provider, message, status)` for HTTP or protocol failures.
-- Availability is provider-specific: most credentialed adapters inspect AuthStorage, while keyless engines and explicitly selected Perplexity/Public Web have separate admission rules.
+- Availability is provider-specific: most credentialed adapters inspect AuthStorage, while keyless engines and explicitly selected Perplexity have separate admission rules.
 - Per-provider notable failures:
    - Anthropic: missing credentials throw a plain `Error`; a `404` is remapped to a special final message by `formatSearchProviderFailure()`.
    - Perplexity: no admitted auth method raises `SearchProviderError("perplexity", ..., 401)`; ask-stream `error_code` events also become provider errors.
@@ -360,7 +329,6 @@ Each provider search transport receives a hard timeout from `providers.webSearch
 - The model-facing schema does not expose a provider or model; CLI/internal callers can pin one through `SearchQueryParams.model`.
 - `executeSearch()` loads provider modules lazily as the chain reaches them. Provider instances are cached per id (`packages/coding-agent/src/web/search/provider.ts`), and asking for labels via `getSearchProviderLabel()` does not trigger imports.
 - Most providers treat `limit` and `num_search_results` as the same number because adapters pass `params.numSearchResults ?? params.limit`. Perplexity preserves both concepts. TinyFish uses the collapsed value as a local cap, serializes `num_results` per page, and paginates when more results are needed. xAI uses it only to cap parsed sources/citations (`10` default, `30` max).
-- `recency` has native or engine-query mappings in Brave, DeepSeek, Perplexity, Parallel, Tavily, SearXNG, Kagi, TinyFish, Keenable, Sofya, Firecrawl, DuckDuckGo, Startpage, Google, Mojeek, Hacker News (`created_at_i` lower bound), and xAI (`x_search` `from_date` when no `after:`/`before:` bound is given). Ecosia ignores it. Public Web forwards the request to its engines.
+- `recency` has native or engine-query mappings in Brave, DeepSeek, Perplexity, Parallel, Tavily, SearXNG, Kagi, TinyFish, Keenable, Sofya, Firecrawl, Hacker News (`created_at_i` lower bound), and xAI (`x_search` `from_date` when no `after:`/`before:` bound is given).
 - `SEARCH_PROVIDER_LABELS` in `packages/coding-agent/src/web/search/provider-types.ts` is the id→label registry for every search implementation (engines and groundings); provider ids, `SearchResponse`, and the transcript renderer all derive from it. Selection itself lives only in the `web` model role.
-- The credential-free scrapers close the auto chain: Startpage and DuckDuckGo precede the browser-backed Ecosia, Google, and Mojeek paths; `public` is listed last and never auto-selected.
 - `/login exa` stores the pasted key in AuthStorage; Exa resolves stored or environment credentials before the unauthenticated `https://mcp.exa.ai/mcp` fallback.

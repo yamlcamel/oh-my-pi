@@ -135,9 +135,9 @@ The tiny-model CLI and source registry retain **title** and **memory** groupings
 **Shipped local options**: `lfm2.5-230m`, `lfm2.5-350m`, `falcon-h1-90m`.
 When `modelRoles.tiny` is unset, title generation resolves its built-in online role path; no local weights are downloaded automatically. A local primary is an explicit no-billing boundary: if its worker fails or returns no title, the session stays untitled instead of falling through to an online model. The default download for a bare `omp tiny-models` command is `lfm2.5-230m`.
 
-## Task 2: Mnemopi memory (`modelRoles.memory`)
+## Task 2: Memory extraction and consolidation (`modelRoles.memory`)
 
-Mnemopi runs two small-LLM tasks:
+The standalone Mnemopi package (`packages/mnemopi`) runs two small-LLM tasks:
 
 1. **Extraction** — pull durable, structured items from a single message.
 2. **Consolidation** — summarize a list of memories into 1–3 faithful sentences.
@@ -152,10 +152,7 @@ The experiments exposed two problems with the stock 5-category JSON prompt:
 1. The all-empty example `{"facts":[],...}` was **copied verbatim**, producing no facts.
 2. Object-valued category entries previously became `[object Object]`.
 
-The managed memory path now puts extraction instructions in a system turn and the raw
-message in the user turn, for both local and online models. It requests **one plain-text
-fact per line**, or exactly `NO_FACTS` for greetings and other nonpersistent content.
-The current parser also accepts structured category objects with string entries or
+The current Mnemopi parser accepts structured category objects with string entries or
 recognized text fields; it no longer coerces arbitrary objects to strings.
 
 ### Technique polarity flips vs titles
@@ -213,7 +210,7 @@ The `speech` role accepts TTS catalog models and the `dictation` role accepts ST
 | -------------- | ------------------------------------- | --------- | -------- | --------------------------------------- |
 | `local/phonon-31m` | `gradium/phonon-31m-en` (pinned revision) | GGUF q8 | ~68 MB (64.5 MB weights + 12 voice embeddings) | 24 kHz Phonon 31M, English only, native omp-natives TTS |
 
-Phonon voice selection remains independent of the model role. Set `tts.localVoice` for the `tts` tool and `speech.voice` for assistant-output vocalization. Available local voice ids are `harper` (default), `hadley`, `delia`, `everly` (American female), `easton`, `preston`, `miles`, `trevor` (American male), `maeve`, `bryony` (British female), `edwin`, and `hugh` (British male). Changing voices does not download another model. Speaking rate is likewise split: `tts.localSpeed` for the `tts` tool and `omp say`, `speech.speed` for vocalization (both default `1`, clamped to `0.8`–`1.3`). Legacy Kokoro voice settings migrate automatically (`af_*`→`harper`, `am_*`→`easton`, `bf_*`→`maeve`, `bm_*`→`edwin`).
+Phonon voice selection remains independent of the model role. Set `tts.localVoice` for `omp say` and `speech.voice` for assistant-output vocalization. Available local voice ids are `harper` (default), `hadley`, `delia`, `everly` (American female), `easton`, `preston`, `miles`, `trevor` (American male), `maeve`, `bryony` (British female), `edwin`, and `hugh` (British male). Changing voices does not download another model. Speaking rate is likewise split: `tts.localSpeed` for the `tts` tool and `omp say`, `speech.speed` for vocalization (both default `1`, clamped to `0.8`–`1.3`). Legacy Kokoro voice settings migrate automatically (`af_*`→`harper`, `am_*`→`easton`, `bf_*`→`maeve`, `bm_*`→`edwin`).
 
 ### Speech to text
 
@@ -275,6 +272,5 @@ In Tern, click the microphone beside Send, speak when **Recording · Stop** appe
 
 - Local tiny inference for title, memory, or judgment workloads is selected with a `local/<model-id>` role assignment. An unset `tiny` role stays on its online default; an unset `memory` role follows the effective `tiny` role and can therefore become local when `tiny` is local. Unset `speech` and `dictation` roles use their own built-in priority lists, whose first candidates are local.
 - Local inference runs **in a worker** (off the main thread); weights are downloaded only when a local candidate is used or explicitly prefetched with `omp tiny-models` or `omp setup speech`, then cached on disk.
-- Session-title generation uses `modelRoles.tiny`; Mnemopi extraction and consolidation use `modelRoles.memory` when its LLM mode is enabled. Their distinct prompts and benchmark groups do not impose separate runtime model types.
+- Session-title generation uses `modelRoles.tiny`.
 - Auto-thinking, Smart unexpected-stop detection, typed Eval judgments, and AI-assisted git staging use the `judge` role. Assign `typesafe/jev-1.14.0` for TypeSafe or a compatible local tiny model for on-device judgment; order alternatives under `retry.fallbackChains.judge`.
-- Managed memory extraction uses the shared line-format, small-talk-guarded system prompt on both local and online transports. A local primary additionally selects the local consolidation prompt. Explicit external Mnemopi endpoints remain authoritative instead of being replaced by the memory role.

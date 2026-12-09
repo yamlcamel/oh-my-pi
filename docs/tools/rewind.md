@@ -15,7 +15,7 @@
 ## Registration / Visibility
 
 - Tool metadata: `approval = "read"`, `strict = true`, `loadMode = "discoverable"`. Execution is single-shot; rewind side effects are deferred rather than streamed as progress updates.
-- Registration requires `checkpoint.enabled = true` (default `false`).
+- Registration requires `checkpoint.enabled = true` (the default).
 - Top-level sessions receive the tool when enabled. Subagents do not discover it by default, but may receive it through an explicit `tools:`/requested-tools list.
 - `checkpoint` and `rewind` are a safety pair: explicitly requesting either while the feature is enabled automatically includes the other.
 - In an ordinary `tools.commands` session with `bash` active, discoverable built-ins are presented as tool commands (`rewind --help`, `rewind <args>` in `bash`); an explicitly requested tool remains top-level.
@@ -81,7 +81,7 @@ The returned tool result is not the final rewind. `AgentSession` waits until `tu
 
 ## Limits & Caps
 
-- Availability is gated by `checkpoint.enabled`, default `false`.
+- Availability is gated by `checkpoint.enabled`, default `true`.
 - Subagents require an explicit requested-tools entry; requesting either checkpoint tool auto-includes its sister.
 - A session has at most one active checkpoint; there is no path to name or choose among multiple checkpoints.
 - Report text must be non-empty after `trim()`.

@@ -205,7 +205,7 @@ _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/collab.mp4)_
 
 ### 08 · 读一篇 arXiv 上的 PDF？有何不可。
 
-web_search 串联了二十五个按优先级排列的搜索提供商，并把找到的 URL 直接交给 read。arXiv PDF、GitHub 页面、Stack Overflow 帖子都会以结构化 Markdown 返回，锚点完整保留——与处理本地文件使用同一套工具。引用、跟进、摘录，永远不会丢失出处。
+web_search 串联了十九个按优先级排列的搜索提供商，并把找到的 URL 直接交给 read。arXiv PDF、GitHub 页面、Stack Overflow 帖子都会以结构化 Markdown 返回，锚点完整保留——与处理本地文件使用同一套工具。引用、跟进、摘录，永远不会丢失出处。
 
 ![omp TUI：web_search 针对推理时计算扩展返回 10 个按排名排列的 Perplexity 来源，智能体挑选了一篇 arXiv 论文，调用 read https://arxiv.org/pdf/2604.10739v1，并用真实数据总结论文的核心结论。](https://cdn.stencil.so/omp/clips/web-poster.webp)
 
@@ -229,27 +229,23 @@ _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/web.mp4)_
 
 其他智能体框架会额外加上 gh_issue_view、gh_pr_view、gh_search——每个都有自己的参数，智能体得去学，你得去调试。我们没这么做。read 本来就处理路径，而 PR 也是路径。模型只需学会一种接口，我们也只需维护好一套工具。
 
-### 13 · 由智能体自己整理的记忆
-
-智能体会在会话之间记住你的代码库。它在运行中用 retain 写下事实，用 learn 记录可复用的经验，用 recall 取回它们，并把每个会话压缩成一个心智模型，在下个会话的第一轮加载。用 `memory.backend` 选择引擎——local、Hindsight 或 Mnemopi。默认按项目作用域隔离，因此它对这个仓库学到的东西只留在这个仓库。
-
-### 14 · ACP：可由编辑器驱动的智能体
+### 13 · ACP：可由编辑器驱动的智能体
 
 在 Zed 中运行 omp，你得到的就是在终端里使用的同一个智能体——读取你正在看的缓冲区，通过编辑器自身的保存流程写入，在编辑器的终端里启动 shell。有破坏性的工具会先暂停并弹出权限提示，确认一次即可。无需桥接，无需插件，也不用额外维护一套需要来回同步的智能体。
 
-### 15 · 直接用你仓库里现成的配置
+### 14 · 直接用你仓库里现成的配置
 
 你们团队已经提交到仓库里的项目文件，omp 都会按原本的格式直接读取——`AGENTS.md`、`CLAUDE.md`、`.claude/` 下的技能、命令和 MCP 服务器、Codex 的 `.codex/config.toml` 和技能、OpenCode 的 `opencode.json`，以及 `.agents/`。主目录仍然是你自己的：omp 绝不读取其他工具的 `~/` 配置；如果你以前开过这个选项，omp 会弹一次提示，问你要不要把这些配置复制或软链接到 `~/.omp/agent`。
 
-### 16 · omp commit：原子拆分，校验过的提交信息
+### 15 · omp commit：原子拆分，校验过的提交信息
 
 omp 通过 git_overview、git_file_diff 和 git_hunk 读取工作区，然后把不相关的修改拆分成原子提交，并按依赖关系排序。存在循环依赖时会在写入任何内容前拒绝。源代码文件的权重高于测试、文档和配置，因此首个提交就是最重要的那个。锁文件完全不参与分析。
 
-### 17 · 读 PR。_遍历技能。_ 从子智能体中提取 JSON。
+### 16 · 读 PR。_遍历技能。_ 从子智能体中提取 JSON。
 
 十六种内部协议——`pr://`、`issue://`、`agent://`、`skill://`、`ssh://` 等——在智能体已经在用的所有文件系统类工具中透明解析。`read pr://1428` 返回的结构与 `read src/foo.ts` 相同。`grep` 可以像遍历目录一样遍历 diff。`agent://<id>/findings.0.path` 可按路径从子智能体的输出中取出某个字段。
 
-### 18 · 冲突解决，轻而易举。
+### 17 · 冲突解决，轻而易举。
 
 每个合并冲突都对应一个 URL。智能体向 `conflict://N` 写入 `@theirs`、`@ours` 或 `@base`，冲突就干净利落地解决了。批量处理用 `conflict://*`。
 
@@ -257,21 +253,13 @@ omp 通过 git_overview、git_file_diff 和 git_hunk 读取工作区，然后把
 
 _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/conflict.mp4)_
 
-### 19 · 先预览，再接受。
+### 18 · 先预览，再接受。
 
 `ast_edit` 会返回一张带替换数量的 _（proposed）_ 卡片，修改处于暂存状态。智能体运行 `resolve "<reason>"`；TUI 将其变为 **Accept** 卡片，随后才真正写入磁盘——原子操作，要么全部成功，要么全部不做。
 
 ![omp TUI：✓ AST Edit: console.log($X)（proposed）3 处替换 · 1 个文件，然后 ✓ Accept: 1 个文件中 3 处替换（AST Edit），接着是 “Applied 3 replacements in src/auth.ts.”](https://cdn.stencil.so/omp/clips/codemod-poster.webp)
 
 _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/codemod.mp4)_
-
-### 20 · 驱动 _真正的浏览器_。_甚至是你的 Slack？_
-
-Eval 的 `browser.open(...)` 会返回一个标签页句柄，提供直接导航、检查、交互和元素辅助方法；`tab.run(...)` 用于执行自定义 JavaScript。它在隔离的标签页运行时中驱动 Chromium 或 Electron。默认开启反检测（stealth）模式；借助浏览器中继，还可以接管你已经打开的 Chrome 标签页，且不会抢走窗口焦点。
-
-### 21 · 直接操作桌面
-
-Eval 的 `computer` 辅助方法——`computer.window(...)`、`win.screenshot()`、`win.ax()`、`el.press()`，以及用于多步脚本的 `computer.run(fnOrCode, options)`——控制真实的宿主机：枚举窗口和显示器、截图、发送原生输入、遍历操作系统无障碍树、使用剪贴板。它不暴露浏览器 DOM。
 
 ## 任务需要什么，_早已内置_。
 
@@ -296,7 +284,6 @@ Eval 的 `computer` 辅助方法——`computer.window(...)`、`win.screenshot()
 
 - `lsp` — 诊断、导航、符号、重命名、代码操作、原始请求。
 - `debug` — 驱动 DAP 会话——断点、单步、线程、调用栈、变量。
-- `security_scan` — 规划并运行原生安全审查；可驱动 Codex Security 云端扫描。
 
 **协作调度**
 
@@ -305,27 +292,18 @@ Eval 的 `computer` 辅助方法——`computer.window(...)`、`win.screenshot()
 - `todo` — 对会话待办列表进行有序修改，支持阶段跟踪。
 - `ask` — 交互式运行中的 HTML 表单追问（单选框、复选框、下拉选择、文本）。
 
-**桌面与网络**
+**网络**
 
-- `browser` — 基于 Puppeteer 的标签页，可用于无头 Chromium、通过 CDP 连接的应用，或经由中继的你自己的 Chrome。
-- `computer` — 针对宿主桌面的持久化 JS：窗口、截图、原生输入、AX 树、剪贴板。
 - `web_search` — 一次查询覆盖所有已配置的提供商，返回答案和引用。
 - `github` — GitHub CLI 操作——仓库、PR、issue、代码搜索、Actions 运行监视。
-- `generate_image` — 通过 Gemini、GPT 或 xAI Grok 图像模型生成或编辑位图。
-- `tts` — 通过 xAI Grok Voice 进行文本转语音——五种内置音色，支持 WAV 或 MP3。
 
-**记忆与技能**
+**上下文与技能**
 
 - `checkpoint` — 标记对话状态，以便稍后折叠并汇报。
 - `rewind` — 剪除探索性上下文，只保留简洁的报告。
-- `retain` — 把持久事实加入当前记忆库的队列。
-- `recall` — 在记忆库中搜索原始记忆。
-- `reflect` — 基于记忆库综合出一个答案。
-- `memory_edit` — 按 id 更新、遗忘或作废已存储的记忆。
-- `learn` — 记录一条可复用的经验；可选择将其提升为托管技能。
 - `manage_skill` — 创建、更新或删除一个独立的托管技能。
 
-需在设置中开启、默认关闭的工具：`github`、`security_scan`、`generate_image`、`tts`、`checkpoint`、`rewind`，以及记忆工具（`retain`/`recall`/`reflect`/`memory_edit`，取决于 `memory.backend`）。
+需在设置中开启、默认关闭的工具：`github`。
 
 [完整参考 →](https://omp.sh/docs/tools)
 
@@ -344,7 +322,6 @@ Eval 的 `computer` 辅助方法——`computer.window(...)`、`win.screenshot()
 
 斜杠命令会改变整个会话的运行方式：
 
-- `/vibe` — 进入 [Vibe 模式](docs/vibe-mode.md)：以导演身份驱动持久化的 `fast`/`good` worker 会话，自身仅使用 `read` 工具集。
 - `/fresh` — 重置提供商的流状态（过期的提示缓存、卡住的流），不改变本地对话记录。参见 [Session operations](docs/session-operations-export-share-fork-resume.md#fresh)。
 
 ## 六十多个提供商、上千个模型，_只需一次 /model_。
@@ -406,13 +383,13 @@ modelRoles:
 
 完整的提供商与路由参考见 [omp.sh/docs/providers](https://omp.sh/docs/providers)。
 
-## 二十五个后端。_智能体早已用惯的一个工具_。
+## 十九个后端。_智能体早已用惯的一个工具_。
 
-`web_search` 是内置的，而不是外挂的。`auto` 会依次尝试二十五个提供商；如果你已经付费订阅了某一个，也可以按名称固定使用。每个搜索结果背后，站点感知的提取器会把 GitHub、包注册表、arXiv、Stack Overflow 和文档站点转换为结构化 Markdown——锚点和链接目标都会保留。
+`web_search` 是内置的，而不是外挂的。`auto` 会依次尝试一条提供商链；如果你已经付费订阅了某一个，也可以按名称固定使用。每个搜索结果背后，站点感知的提取器会把 GitHub、包注册表、arXiv、Stack Overflow 和文档站点转换为结构化 Markdown——锚点和链接目标都会保留。
 
 ### 搜索提供商
 
-二十五个后端。固定使用其中之一，或让 `auto` 按顺序依次尝试。
+十九个后端。固定使用其中之一，或让 `auto` 按顺序依次尝试。
 
 | 提供商       | 认证方式                                  |
 | ------------ | ----------------------------------------- |
@@ -436,12 +413,6 @@ modelRoles:
 | `parallel`   | `PARALLEL_API_KEY`                        |
 | `synthetic`  | `SYNTHETIC_API_KEY`                       |
 | `searxng`    | 自托管                                    |
-| `duckduckgo` | 无需密钥                                  |
-| `startpage`  | 无需密钥                                  |
-| `google`     | 无需密钥（浏览器）                        |
-| `ecosia`     | 无需密钥（浏览器）                        |
-| `mojeek`     | 无需密钥（浏览器）                        |
-| `public`     | 无需密钥（整合以上所有）                  |
 
 Exa 也可以通过 `/login exa` 存储 API 密钥；显式选择无密钥模式时使用公共 MCP 回退。
 
@@ -489,7 +460,7 @@ Exa 也可以通过 `/login exa` 存储 API 密钥；显式选择无密钥模式
 
 | 模块          | 功能                                                                  | 基于                                      | ~代码行 |
 | ------------- | --------------------------------------------------------------------- | ----------------------------------------- | ------: |
-| desktop       | 为 `computer` 提供窗口/显示器枚举 · 截图 · 原生输入 · AX 树           | xcap · enigo · OS AX FFI                  |  10,600 |
+| desktop       | 窗口/显示器枚举 · 截图 · 原生输入 · AX 树                             | xcap · enigo · OS AX FFI                  |  10,600 |
 | grep          | 正则搜索 · 并行/串行 · glob 与类型过滤 · 模糊查找                     | grep-regex · grep-searcher                |   3,280 |
 | text          | ANSI 感知的宽度计算 · 截断 · 按列切片 · 保留 SGR 的换行               | unicode-width · segmentation              |   2,070 |
 | snapcompact   | 用于上下文压缩的位图帧光栅化 + PNG 编码                               | image · png                               |   1,760 |
@@ -679,9 +650,8 @@ bun dev -- --version
 | **[@oh-my-pi/omptype](packages/omptype)**                                     | 兼容 ArkType、带惰性 JIT 编译的 schema 校验库              |
 | **[@oh-my-pi/pi-utils](packages/utils)**                                      | 共享工具库（日志、流、目录/环境/进程辅助函数）             |
 | **[@oh-my-pi/pi-wire](packages/wire)**                                        | 协作实时会话共享的协议类型和中继常量                       |
-| **[@oh-my-pi/pi-mnemopi](packages/mnemopi)**                                  | 面向 omp 智能体的本地 SQLite 记忆引擎                      |
+| **[@oh-my-pi/pi-mnemopi](packages/mnemopi)**                                  | 独立的本地 SQLite 记忆引擎                                 |
 | **[@oh-my-pi/snapcompact](packages/snapcompact)**                             | 位图帧上下文压缩包及 SQuAD 评测套件                        |
-| **[@oh-my-pi/browser-relay](packages/browser-relay)**                         | 让 Eval 浏览器 API 驱动你现有标签页的 Chrome 扩展          |
 | **[@oh-my-pi/pi-metaharness](packages/metaharness)**                          | 统一的基准测试运行器、Harbor 运行存储、REST/SSE API、实时面板 |
 | **[@oh-my-pi/typescript-edit-benchmark](packages/typescript-edit-benchmark)** | 基于 TypeScript 源码变异构建的编辑基准测试套件             |
 

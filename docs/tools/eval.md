@@ -125,7 +125,7 @@ Each rule accepts `tools` (target tool name or `*` wildcard, or all tools when o
 2. `execute()` maps `py/js` to `python/js`, resolves availability, reads file-backed source once, and wraps the input in the renderer-compatible cell list. Runtime probing is bounded by the requested timeout and abort signal. The JS backend installs requested packages inside the cancellation/background lifecycle.
 3. It obtains the retained executor id from `session.getEvalSessionId?.()` or `defaultEvalSessionId(session)`, allocates the output sink/artifact, and registers the run through `trackEvalExecution?.(...)`.
 4. The timeout defaults to 30 seconds. `0` creates no watchdog. Otherwise `IdleTimeout` is combined with tool and session abort signals.
-5. Agent/completion handle waits, `judge()`, judgment-batch drains, package installation, delegated `tool.task()`/`tool.wait()`, and browser/computer preludes pause the watchdog. Resuming starts a fresh timeout window. Compute, output, status helpers, and ordinary `tool.*` calls, including MCP tools that report progress, count against it.
+5. Agent/completion handle waits, `judge()`, judgment-batch drains, package installation, and delegated `tool.task()`/`tool.wait()` pause the watchdog. Resuming starts a fresh timeout window. Compute, output, status helpers, and ordinary `tool.*` calls, including MCP tools that report progress, count against it.
 6. The selected backend receives cwd, retained session id, session file, kernel owner, reset flag, callbacks, and cancellation signal.
 7. Output chunks stream into an artifact-aware `OutputSink` and live tail. Runtime display outputs are separated into view, image, and status channels.
 8. Success, nonzero exit, and cancellation are assembled into the result shapes above. The output sink is finalized even when execution fails.
@@ -135,7 +135,7 @@ Each rule accepts `tools` (target tool name or `*` wildcard, or all tools when o
 With `eval.autoBackground.enabled` (default `false`), a cell that outlives `eval.autoBackground.thresholdMs` (default 60000 ms) is converted into a managed async job instead of blocking the turn:
 
 - The tool foreground-waits for `resolveAutoBackgroundWaitMs(thresholdMs, clampedCellTimeoutMs)`: the configured threshold, limited to the effective timeout minus 1 s (floored at zero) when a deadline is enabled. Raising `timeout` does not extend the foreground wait beyond the threshold. A zero wait backgrounds the cell immediately.
-- On backgrounding, the tool returns the live output tail plus `[backgrounded as <id>, deadline <n>s total; …]` — `no deadline` when `timeout: 0` is not overridden by a positive `tools.maxTimeout` — and the no-polling instruction (`formatBackgroundNotice`), stating the cell's clamped timeout, with `details.async = { state: "running", jobId, type: "eval" }`. The number is the active-runtime timeout window, not the wall-clock time remaining. Foreground execution counts against that window while the watchdog is active. Agent/completion handle waits, `judge()`, judgment-batch drains, package installation, delegated `tool.task()`/`tool.wait()`, and browser/computer preludes pause the watchdog; ordinary `tool.*` calls, including MCP tools that report progress, do not. Resuming the watchdog starts a fresh window. The job's completion is delivered later like a backgrounded bash command.
+- On backgrounding, the tool returns the live output tail plus `[backgrounded as <id>, deadline <n>s total; …]` — `no deadline` when `timeout: 0` is not overridden by a positive `tools.maxTimeout` — and the no-polling instruction (`formatBackgroundNotice`), stating the cell's clamped timeout, with `details.async = { state: "running", jobId, type: "eval" }`. The number is the active-runtime timeout window, not the wall-clock time remaining. Foreground execution counts against that window while the watchdog is active. Agent/completion handle waits, `judge()`, judgment-batch drains, package installation, and delegated `tool.task()`/`tool.wait()` pause the watchdog; ordinary `tool.*` calls, including MCP tools that report progress, do not. Resuming the watchdog starts a fresh window. The job's completion is delivered later like a backgrounded bash command.
 - A queued user/peer message (steer) arriving mid-wait backgrounds the cell immediately and adds `(incoming message)` after the job ID in the notice.
 - At the async-job manager's running-job capacity the tool falls through to ordinary foreground execution instead of failing.
 - A failed, cancelled, or timed-out cell is reported as a failed background job (an errored execution is re-entered into the job manager's failure path), never as a silent success.
@@ -180,7 +180,7 @@ Bridge restrictions and bookkeeping use the resolved canonical tool, not the req
 
 Printing an image or figure attaches it to the result for both the model and the user. Printed data frames, `console.table`, Markdown objects, and large structured values also carry a pretty view for the user; the model sees the printed text.
 
-Enabled extension preludes add globals (such as `browser`) with documentation at `help://eval/<name>`. Their host calls resolve approval and availability against the live session; disabling a prelude also prevents previously captured functions from retaining host access.
+Enabled extension preludes add globals with documentation at `help://eval/<name>`. Their host calls resolve approval and availability against the live session; disabling a prelude also prevents previously captured functions from retaining host access.
 
 ### `judge()` and judgment batches
 
@@ -294,4 +294,4 @@ With `eval.tools.enabled` on (default off), a cell can turn a function into a to
 - State is isolated by language; resetting Python does not reset JS.
 - Current schema tokens are only `py` and `js`; long language names are renderer/approval formatting aliases, not wire values.
 - The former multi-cell `cells` payload, `*** Cell` parser, sniffing fallback, and constrained `eval.lark` grammar are removed.
-- Every agent session, including `task`, `agent()`, workpool, and vibe subagents, owns a private eval executor id; subagents never inherit their parent's kernels or VM state.
+- Every agent session, including `task`, `agent()`, and workpool subagents, owns a private eval executor id; subagents never inherit their parent's kernels or VM state.
