@@ -347,10 +347,10 @@ describe("role priorities and chains", () => {
 	});
 
 	test("appends non-explicit web defaults after a configured primary", () => {
-		expect(chainOf("web", roles({ web: "web/exa" }), [exa, parallel, rc("web", "duckduckgo")])).toEqual([
+		expect(chainOf("web", roles({ web: "web/exa" }), [exa, parallel, rc("web", "searxng")])).toEqual([
 			["web/exa", true],
 			["web/parallel", false],
-			["web/duckduckgo", false],
+			["web/searxng", false],
 		]);
 	});
 
