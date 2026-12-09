@@ -293,7 +293,7 @@ Provider-specific overrides in `packages/catalog/src/compat/rules/providers/gith
 - **Authored seeds**: `phonon-31m`, `fluid-speech-pro`, `parakeet-tdt-0.6b-v2`, `gigaam-multilingual-v2`, `nemotron-streaming-en-0.6b`, `whisper-base`, `whisper-small`, `whisper-large-v3-turbo`, `lfm2.5-230m`, `lfm2.5-350m`, `falcon-h1-90m`, `qwen3-1.7b`, `llama3.2:3b`, `gemma-3-1b`, `qwen2.5-1.5b`, `lfm2-1.2b`; bundle policy `always`. Limits, capabilities, and prices are authored alongside these rows.
 - Runtime manager: `localModelManagerOptions` in `packages/catalog/src/provider-models/special.ts`.
 
-## Web search engines (`web`)
+## Web search (`web`)
 
 ### Special casings
 

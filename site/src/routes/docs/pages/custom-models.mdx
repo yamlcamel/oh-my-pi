@@ -2,58 +2,44 @@
 group: Models & accounts
 slug: custom-models
 title: Custom & local models
-lede: Run omp on a local model server, a company gateway, or any endpoint that speaks a supported API.
+lede: Run omp on a local model server, a gateway, or any endpoint that speaks a supported API.
 ---
 
-omp ships with a catalog of hosted providers. This page is for everything outside it: a model running on your own machine, an OpenAI-compatible server on your network, a company gateway in front of a hosted provider, or a model omp does not list.
+omp ships with GitHub Copilot, Cursor, and Factory Droid. This page is for everything else: a model running on your own machine, an OpenAI-compatible server on your network, a gateway in front of a hosted provider, or a model omp does not list.
 
-For local engines you usually need no configuration. For everything else you describe the endpoint once in a file named `models.yml`. To sign in to a built-in provider, see [Providers](/docs/providers) instead.
+You describe each endpoint once in a file named `models.yml`. To sign in to a built-in provider, see [Providers](/docs/providers) instead.
 
-## Use a local engine
+## Use a local server
 
-Start the server, then open `/model` in omp. omp looks for these engines on their default ports and lists the models they serve:
-
-| Engine | Where omp looks | Change the address with |
-|---|---|---|
-| Ollama | `http://127.0.0.1:11434` | `OLLAMA_BASE_URL` or `OLLAMA_HOST` |
-| llama.cpp | `http://127.0.0.1:8080`, then `http://127.0.0.1:9931` | `LLAMA_CPP_BASE_URL` |
-| LM Studio | `http://127.0.0.1:1234/v1` | `LM_STUDIO_BASE_URL` |
-
-No key is needed. Pick a model in `/model`, or start omp on one directly:
-
-```sh
-omp --model ollama/qwen3-coder:30b
-```
-
-From a shell, check what omp found:
-
-```sh
-omp models ollama
-```
-
-Notes on each engine:
-
-- **Ollama.** omp reads each model's context size from Ollama. Set `OLLAMA_CONTEXT_LENGTH` to tell omp a different size. This does not change the context Ollama actually loads the model with; configure that in Ollama.
-- **LM Studio and llama.cpp.** omp reads the context size the model was loaded with, and refreshes it after the first response loads the model.
-- **Other OpenAI-compatible local servers.** A server that is not LM Studio but serves `/v1/models` can use the LM Studio slot: set `LM_STUDIO_BASE_URL` to its address.
-
-If your server needs a key, run `/login` and pick the engine, for example **Ollama (Local OpenAI-compatible)**, then paste the key.
-
-### vLLM
-
-vLLM is not probed automatically. Use one of these:
-
-- Run `/login`, choose **vLLM (Local OpenAI-compatible)**, and leave the key empty for a server without authentication. omp uses `http://127.0.0.1:8000/v1`.
-- For a server at another address, add it to `models.yml`:
+Ollama, llama.cpp, LM Studio, vLLM, and other local servers that speak the OpenAI Chat Completions API work as a custom provider. Add the server to `models.yml` and let omp fetch its model list:
 
 ```yaml
 providers:
-  vllm:
-    baseUrl: http://192.168.5.3:8085/v1
+  ollama:
+    baseUrl: http://127.0.0.1:11434/v1
+    api: openai-completions
     auth: none
+    discovery:
+      type: openai-models-list
 ```
 
-omp lists the models the server reports and uses the context size vLLM advertises.
+Then pick a model in `/model`, or start omp on one directly:
+
+```sh
+omp models ollama
+omp --model ollama/qwen3-coder:30b
+```
+
+The provider name (`ollama` here) is yours to choose. Common default addresses:
+
+| Server | `baseUrl` |
+|---|---|
+| Ollama | `http://127.0.0.1:11434/v1` |
+| llama.cpp | `http://127.0.0.1:8080/v1` |
+| LM Studio | `http://127.0.0.1:1234/v1` |
+| vLLM | `http://127.0.0.1:8000/v1` |
+
+omp uses the context size the server advertises. When the server reports none, set `contextWindow` on the model; see [Describe the model](#describe-the-model).
 
 > **Note:** Small local models often struggle with omp's tools and long instructions. If a model answers in chat but fails at coding tasks, try a larger model before changing configuration.
 
@@ -103,14 +89,7 @@ Run `omp models refresh lab` to fetch the list now.
 | `discovery.type` | Use it for |
 |---|---|
 | `openai-models-list` | Any OpenAI-compatible server with a `/v1/models` endpoint. |
-| `ollama` | An Ollama server at a non-default address. |
-| `llama.cpp` | A llama.cpp server at a non-default address. |
-| `lm-studio` | An LM Studio server at a non-default address. |
-| `litellm` | A LiteLLM gateway. |
-| `openrouter` | A gateway that serves OpenRouter's API under its own URL. |
 | `proxy` | A proxy that serves both OpenAI-style and Anthropic-style models. |
-
-Do not use `ollama` for a generic OpenAI-compatible server. Ollama discovery calls Ollama's own endpoints.
 
 A slow or remote server may need more time. Set `discovery.timeoutMs` to a larger number of milliseconds.
 
@@ -168,13 +147,11 @@ If you do not say whether a model supports thinking and omp cannot tell from the
 
 ## Change a built-in provider
 
-A provider entry without `models` adjusts a provider omp already knows. Use it to route a built-in provider through a company gateway, or to correct one model's details:
+A provider entry without `models` adjusts a provider omp already knows. Use it to add headers or to correct one model's details:
 
 ```yaml
 providers:
-  openai:
-    baseUrl: https://gateway.internal.example/v1
-    apiKey: COMPANY_OPENAI_KEY
+  cursor:
     headers:
       X-Team: coding
     modelOverrides:
@@ -190,11 +167,7 @@ providers:
 |---|---|
 | `openai-completions` | OpenAI Chat Completions (`/v1/chat/completions`). The most common choice for local and third-party servers. |
 | `openai-responses` | OpenAI Responses (`/v1/responses`). |
-| `azure-openai-responses` | Azure OpenAI Responses. |
 | `anthropic-messages` | Anthropic Messages (`/v1/messages`). |
-| `google-generative-ai` | Google Gemini API. |
-| `google-vertex` | Gemini on Vertex AI. |
-| `bedrock-converse-stream` | Amazon Bedrock Converse. |
 
 Set `api` on the provider, or on each model when one provider mixes protocols. An endpoint that speaks none of these needs an extension; see [Authoring extensions](/docs/extension-authoring).
 
@@ -245,17 +218,17 @@ A model's `compat` is merged over its provider's. A key omp does not know produc
 | Symptom | Fix |
 |---|---|
 | **Warning: models.yml validation failed — custom providers disabled** | The file has an error. Built-in providers keep working. Run `omp models` to see which field failed. A provider with `models` needs `baseUrl`, an `api`, and either `apiKey` or `auth: none`. |
-| A local engine's models are missing from `/model`. | Check the server is running on the default port, or set the address variable from the table above. Then run `omp models refresh`. |
+| A local server's models are missing from `/model`. | Check the server is running at `baseUrl` and that `discovery.type` is `openai-models-list`. Then run `omp models refresh <provider>`. |
 | Your provider does not appear. | Run `omp models <provider>`. Check that the top-level key is `providers` and the file is `~/.omp/agent/models.yml`. |
 | Requests return 401 or 403. | The key did not resolve. Check that the variable named in `apiKey` is exported. If the gateway expects a Bearer header, add `authHeader: true`. |
 | Requests return 404. | `api` and `baseUrl` do not match the server. `openai-completions` needs a Chat Completions endpoint, and the base URL usually ends in `/v1`. |
 | Discovery returns no models. | Confirm the server is up and the `discovery.type` matches it, then run `omp models refresh <provider>`. Raise `discovery.timeoutMs` for a slow server. |
 | Tool calls or thinking fail with a 400. | See [Fix compatibility problems](#fix-compatibility-problems). |
-| The model runs out of context early, or the meter is wrong. | Set the real `contextWindow` and `maxTokens`. For Ollama, also raise the context size in Ollama itself. |
+| The model runs out of context early, or the meter is wrong. | Set the real `contextWindow` and `maxTokens`. For a local server, also raise the context size the server loads the model with. |
 
 ## Related
 
-- [Providers](/docs/providers): sign in to built-in providers and gateways
+- [Providers](/docs/providers): sign in to built-in providers
 - [Models & roles](/docs/roles): assign your custom model to `default`, `smol`, and other roles
-- [Environment variables](/docs/env): every variable omp reads, including the local engine addresses
+- [Environment variables](/docs/env): every variable omp reads
 - [What leaves your machine](/docs/privacy): what a local model keeps on your machine and what still goes out

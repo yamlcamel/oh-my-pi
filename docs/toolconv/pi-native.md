@@ -107,9 +107,8 @@ The server accepts this `SimpleStreamOptions` subset:
 `promptCacheKey`, `promptCache`, `statefulResponses`,
 `streamFirstEventTimeoutMs`, `streamIdleTimeoutMs`, `reasoning`,
 `disableReasoning`, `forceReasoningOff`, `hideThinkingSummary`,
-`thinkingBudgets`, `toolChoice`, `serviceTier`, `guardrailIdentifier`,
-`guardrailVersion`, `guardrailTrace`, `requestMetadata`, `kimiApiFormat`,
-`syntheticApiFormat`, `preferWebsockets`, `openrouterVariant`, `loopGuard`,
+`thinkingBudgets`, `toolChoice`, `serviceTier`, `preferWebsockets`,
+`openrouterVariant`, `loopGuard`,
 `acceptEmptyResponse`, and `anthropicCompaction`.
 
 Unknown, `null`, and `undefined` option values are silently dropped by the
@@ -118,11 +117,6 @@ server. The client additionally strips runtime/server-owned fields:
 `execHandlers`, `cursorExecHandlers`, `cursorOnToolResult`, and
 `providerSessionState`. `onResponse` still runs locally against the gateway's
 HTTP response; callbacks and runtime handles themselves never cross the wire.
-
-For Bedrock models, `streamSimple` copies model-configured guardrail fields
-and request metadata into wire options. Per-call request-metadata entries win
-per key. It also forwards a model `User-Agent` through `options.headers` unless
-the caller already supplied one.
 
 The gateway injects its own credentials, abort signal, and provider-session
 state. It retains that state across requests for the same gateway session,

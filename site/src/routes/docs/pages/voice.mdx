@@ -9,11 +9,11 @@ omp has three voice features. They are independent: turn on the ones you want.
 
 | You want to | Use | What it needs |
 | --- | --- | --- |
-| Talk with omp hands-free | Live voice, `/live` | A ChatGPT sign-in, or your own realtime voice server |
+| Talk with omp hands-free | Live voice, `/live` | A realtime voice server set in `live.endpoint` |
 | Speak a prompt instead of typing it | Dictation | `stt.enabled`, and a speech model that omp downloads once |
 | Hear omp's replies | Speech output | `speech.enabled`, and a small voice model that omp downloads once |
 
-Dictation and speech output run on your machine by default. Live voice sends your audio to the voice service.
+Dictation and speech output run on your machine. Live voice sends your audio to the voice server you configure.
 
 ## Talk to omp live
 
@@ -31,7 +31,7 @@ Say what you want, the same way you would type it. A realtime voice model listen
 | `Esc` or `Ctrl+C` | End the call |
 | `Ctrl+L` | End the call |
 
-Live voice uses your ChatGPT account. Sign in with `/login openai-codex`. See [Providers](/docs/providers).
+Live voice needs a voice server; see [Set the voice server](#set-the-voice-server).
 
 ### Change the voice
 
@@ -41,9 +41,9 @@ Set `live.voice`. The default is `sol`. The other voices are `arbor`, `aube`, `b
 omp config set live.voice maple
 ```
 
-### Use your own voice server
+### Set the voice server
 
-Live voice can connect to any server that speaks the OpenAI Realtime protocol over WebRTC. This works without a ChatGPT account, and with a local server it works offline.
+Live voice connects to a server that speaks the OpenAI Realtime protocol over WebRTC. With a local server it works offline.
 
 ```yaml
 live:
@@ -52,7 +52,7 @@ live:
   voice: alloy
 ```
 
-`live.apiKey` takes the key itself, the name of an environment variable, or a `!command` that prints the key. It is sent only to that endpoint. With a custom endpoint, `live.voice` accepts any voice name the server knows.
+`live.apiKey` takes the key itself, the name of an environment variable, or a `!command` that prints the key. It is sent only to that endpoint. `live.voice` accepts any voice name the server knows.
 
 ## Dictate a prompt
 
@@ -103,7 +103,7 @@ modelRoles:
 | `local/whisper-small` | About 190 MB | Many languages, lighter on memory. |
 | `local/whisper-base` | About 60 MB | The smallest download. |
 
-Local models keep your audio on your machine. Dictation also works with xAI speech-to-text models such as `xai-oauth/grok-voice-transcribe-2.0`, which send the recording to xAI.
+Local models keep your audio on your machine.
 
 Run `omp models --kind stt` to list the dictation models you can use.
 
@@ -190,8 +190,7 @@ The `speech.*` settings are listed under [Hear replies](#hear-replies).
 
 | Symptom | Fix |
 | --- | --- |
-| **No Codex OAuth credential is available for a live call.** | Sign in with `/login openai-codex`, or set `live.endpoint`. |
-| **Live audio requires the openai-codex session provider or live.endpoint in offline mode.** | In offline mode, live voice needs a ChatGPT session model or your own endpoint. Set `live.endpoint`. |
+| **Live audio requires the live.endpoint setting.** | Set `live.endpoint` to your voice server. |
 | **Speech-to-text is disabled. Enable it in settings: stt.enabled** | Turn on `stt.enabled`. |
 | **End live mode before using push-to-talk speech input.** | End the call first. Dictation and live voice do not run together. |
 | Holding `Space` types spaces | Your terminal does not send key repeats. Bind `app.stt.toggle` and use that key instead. |

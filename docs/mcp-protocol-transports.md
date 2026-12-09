@@ -124,7 +124,7 @@ Server requests are answered in the adapter: `ping` with `{}`, `roots/list` with
 
 ## `json-rpc.ts`
 
-`callMCP()` and `readMcpJsonRpcResponse()` are a separate lightweight HTTP helper used by Exa and web-search providers. It is not hosted, manages no sessions, and applies a 60 s timeout when the caller supplies no signal.
+`callMCP()` and `readMcpJsonRpcResponse()` are a separate lightweight HTTP helper. It is not hosted, manages no sessions, and applies a 60 s timeout when the caller supplies no signal.
 
 ## Who retries what
 

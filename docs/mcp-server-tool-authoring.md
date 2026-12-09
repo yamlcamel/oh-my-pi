@@ -289,7 +289,7 @@ selection. Changes take effect without restarting.
 ### Mode differences
 
 - **Interactive/TUI mode**: `/mcp` gives in-app UX (wizard, OAuth flow, connection status text, immediate runtime rebinding).
-- **SDK/headless integration**: `discoverAndLoadMCPTools()` (`src/mcp/loader.ts`) returns the manager, loaded tools, per-server errors, connected server names, and extracted Exa keys; no `/mcp` command UX. Cached definitions may be returned as deferred tools while connections continue in the background.
+- **SDK/headless integration**: `discoverAndLoadMCPTools()` (`src/mcp/loader.ts`) returns the manager, loaded tools, per-server errors, and connected server names; no `/mcp` command UX. Cached definitions may be returned as deferred tools while connections continue in the background.
 
 ## 6) User-visible error surfaces
 

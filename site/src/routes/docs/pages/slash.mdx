@@ -84,10 +84,9 @@ See [Context & compaction](/docs/context) and [Memory](/docs/memory).
 | `/modelpreset` | Pick a saved model preset to switch to. `/modelpreset list` prints them. |
 | `/modelpreset save\|switch\|delete <name>` | Save the current role models and thinking level as a preset, apply one, or delete one. |
 | `/fast [on\|off]` | Toggle fast service (priority tier). |
-| `/ultrafast [on\|off]` | Toggle Ultrafast service on supported OpenAI-family models. |
-| `/slow [on\|off\|status]` | Toggle slow mode: the flex tier on OpenAI and Google models; on Anthropic, keep working at low priority after the session limit. |
+| `/ultrafast [on\|off]` | Toggle Ultrafast service on supported models on the OpenAI Responses API. |
+| `/slow [on\|off\|status]` | Toggle slow mode: the flex tier on models on the OpenAI Responses API that offer it. |
 | `/usage` | Show provider usage and limits. |
-| `/usage reset [target]` | Spend a saved rate-limit reset. With no target, pick an account. |
 | `/login [provider]` | Sign in to a provider. During a manual sign-in, paste the redirect URL as the argument. |
 | `/logout [provider]` | Sign out of a provider. |
 | `/setup` | Open provider setup for sign-in and web search. Alias: `/providers`. |

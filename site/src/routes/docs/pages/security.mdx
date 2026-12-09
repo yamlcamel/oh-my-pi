@@ -21,7 +21,7 @@ A scan also needs three things:
 
 - **A Git repository.** Run omp inside one.
 - **An active model.** The scan uses the model your session has selected.
-- **A sign-in, not an API key.** The model's provider must be connected through `/login` with an account sign-in. An API key is not accepted. For example, a ChatGPT subscription works through the `openai-codex` provider; the API-key `openai` provider does not.
+- **A sign-in, not an API key.** The model's provider must be connected through `/login` with an account sign-in. An API key is not accepted. For example, GitHub Copilot works through `/login github-copilot`.
 
 If you have several accounts for the provider, run `/session pin` before you scan to choose which one the scan uses.
 
@@ -176,19 +176,6 @@ Import results from another scanner to keep them alongside your own:
 ```
 
 `/security import` accepts a SARIF file or a Codex Security result folder.
-
-## Use Codex Security cloud scans
-
-If your ChatGPT account has Codex Security, omp can start its cloud scans and pull their findings into the same store. This is a separate service with its own allowance. omp never falls back from one to the other.
-
-| Command | Effect |
-| --- | --- |
-| `/security cloud scans` | List the cloud scan configurations for your account |
-| `/security cloud start --repo-id <id> --repo-url <url> --environment <id> --lookback <days>` | Start a cloud scan. This uses your cloud scan allowance. |
-| `/security cloud status <configuration-id>` | Show its progress |
-| `/security cloud pull <configuration-id>` | Import its findings into this project |
-
-`--lookback all` scans the full history. A pull works only in a checkout whose `origin` remote matches the repository of the cloud scan.
 
 ## What a scan can and cannot do
 

@@ -22,19 +22,19 @@ Before you send the task, run:
 omp confirms with the target model:
 
 ```text
-Prewalk on: switching to openai/gpt-5-mini at the next edit/write (todo-gated).
+Prewalk on: switching to cursor/gpt-5-mini at the next edit/write (todo-gated).
 ```
 
 Now send your prompt. The current model plans and writes its todo list. At its first file edit, omp switches models and tells you:
 
 ```text
-Prewalk: switched to openai/gpt-5-mini after first edit call.
+Prewalk: switched to cursor/gpt-5-mini after first edit call.
 ```
 
 The target defaults to your `smol` role. To pick another target for this handoff, name a model, or a role with `@`:
 
 ```text
-/prewalk openai/gpt-5-mini
+/prewalk cursor/gpt-5-mini
 /prewalk @task
 ```
 
@@ -129,7 +129,7 @@ With `escalate`, you can work on a fast everyday model and borrow a stronger one
 ```yaml
 prewalk:
   auto: escalate
-  from: "anthropic/claude-opus-4-5"
+  from: "github-copilot/claude-opus-4.5"
   autoTarget: "@initial"
 ```
 
@@ -159,7 +159,7 @@ All of these are in `/settings` on the **Model** tab, under **Prewalk**.
 | `prewalk.auto` | `off` | Judges each task: `off`, `suggest`, `on`, or `escalate`. |
 | `prewalk.autoTarget` | `@smol` | Model or role that automatic handoffs go to. `@initial` hands back to the starting model (`escalate` only). |
 
-Values starting with `@` are roles. Anything else is a model, such as `openai/gpt-5-mini`.
+Values starting with `@` are roles. Anything else is a model, such as `cursor/gpt-5-mini`.
 
 ## Limits
 

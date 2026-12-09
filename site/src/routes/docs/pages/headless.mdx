@@ -204,7 +204,7 @@ In CI, use `--no-session` unless a later step needs the conversation. See [Sessi
 A script should not depend on whatever model you last picked in the UI. Name it:
 
 ```sh
-omp -p --model anthropic/claude-sonnet-4-5 --thinking low "Write a commit message for the staged changes"
+omp -p --model github-copilot/claude-sonnet-4.5 --thinking low "Write a commit message for the staged changes"
 ```
 
 | Flag | What it does |
@@ -222,7 +222,7 @@ The [CLI reference](/docs/cli) lists every flag.
 
 omp never opens a login prompt in a headless run. Without a usable credential it prints `No models available.` and exits `1`.
 
-**API keys.** Set the provider's environment variable from a secret: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, and so on. [Providers](/docs/providers) lists the variable for each provider. Set it on the step that runs omp, not on the whole job, so other steps cannot read it.
+**API keys.** Set the provider's environment variable from a secret: `COPILOT_GITHUB_TOKEN` or `CURSOR_ACCESS_TOKEN`. [Providers](/docs/providers) lists the variable for each provider. Set it on the step that runs omp, not on the whole job, so other steps cannot read it.
 
 **Subscription sign-ins.** A sign-in you made with `/login` lives in omp's credential store on your machine. To use it on a runner, export it once and import it in the job:
 
@@ -271,11 +271,11 @@ jobs:
 
       - name: Review the diff
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           git diff "origin/$BASE_REF...HEAD" | omp -p \
-            --model anthropic/claude-sonnet-4-5 \
+            --model github-copilot/claude-sonnet-4.5 \
             --no-tools --tools read,grep,glob \
             --no-session \
             --max-time 10m \

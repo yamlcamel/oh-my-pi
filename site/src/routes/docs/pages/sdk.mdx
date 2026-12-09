@@ -17,7 +17,7 @@ bun add @oh-my-pi/pi-coding-agent
 
 The package needs Bun 1.4.4 or newer. It does not run on Node.js.
 
-A session uses the credentials omp already has. Before your first prompt, sign in once with `omp` and `/login`, or set a provider API key such as `ANTHROPIC_API_KEY`. See [Providers](/docs/providers).
+A session uses the credentials omp already has. Before your first prompt, sign in once with `omp` and `/login`, or set a provider token such as `COPILOT_GITHUB_TOKEN`. See [Providers](/docs/providers).
 
 ## Run one prompt
 
@@ -79,7 +79,7 @@ So a session created in a project you already use with omp behaves like omp does
 | `additionalDirectories` | None | Add more workspace directories. |
 | `sessionManager` | A saved session for `cwd` | Keep the session in memory, or resume a saved one. |
 | `model` | Chosen from the session, then settings | Use one specific model object. |
-| `modelPattern` | None | Choose a model by name the way `--model` does, such as `"opus"` or `"openai/gpt-5.2"`. |
+| `modelPattern` | None | Choose a model by name the way `--model` does, such as `"opus"` or `"cursor/gpt-5.4"`. |
 | `thinkingLevel` | From settings | Set the thinking level, such as `"low"` or `"high"`. |
 | `settings` | Your settings files | Use settings you build in code. |
 | `systemPrompt` | omp's system prompt | Replace the prompt, or pass a function that edits the default. |

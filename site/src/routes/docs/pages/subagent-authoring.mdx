@@ -126,10 +126,10 @@ thinking-level: high
 
 ```yaml
 modelRoles:
-  review: openai/gpt-5.4:high
+  review: cursor/gpt-5.4:high
 ```
 
-`model` also accepts a concrete model such as `openai/gpt-5-mini`, or a list. omp tries the entries in order and uses the first one that is available.
+`model` also accepts a concrete model such as `cursor/gpt-5-mini`, or a list. omp tries the entries in order and uses the first one that is available.
 
 You can override an agent's model without editing its file. In `/agents`, select the agent and set its model, prewalk, or advisor. These choices are stored in `task.agentModelOverrides`, `task.agentPrewalk`, and `task.agentAdvisor`, and they win over the frontmatter.
 

@@ -317,7 +317,7 @@ In Python:
 ```python
 from omp_rpc import RpcClient
 
-with RpcClient(provider="anthropic", model="claude-sonnet-4-5") as client:
+with RpcClient(provider="github-copilot", model="claude-sonnet-4.5") as client:
     turn = client.prompt_and_wait("Reply with just the word hello")
     print(turn.require_assistant_text())
 ```

@@ -4,8 +4,7 @@ import { StencilMark } from "./StencilMark";
  * Bottom lockup, borrowed from the stencil.so landing: the Stencil mark and
  * wordmark with the legal links and copyright chip opposite. Product links
  * live in the nav; a bottom scrim keeps both legible over the artwork. The
- * privacy link must stay on the home page: Google's OAuth brand verification
- * checks for it.
+ * privacy link stays on the home page.
  */
 export function Footer() {
 	return (

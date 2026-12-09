@@ -7,7 +7,7 @@ lede: Pick models, adjust thinking effort, save presets, route work through buil
 
 omp separates **which model runs a request** from **how a task behaves**:
 
-- A **model** is a concrete `provider/model-id`, such as `anthropic/claude-opus-5-5` or `openai-codex/gpt-5.5`.
+- A **model** is a concrete `provider/model-id`, such as `github-copilot/claude-opus-4.8` or `cursor/gpt-5.4`.
 - A **role** is a named routing slot—such as `default`, `smol`, or `slow`—that resolves to a model. Features and subagents point at roles, so changing a role updates everything that uses it.
 - A **preset** is a named snapshot of your role assignments and default thinking level that you can switch between with one command.
 
@@ -30,7 +30,7 @@ You do not need to configure roles to start. Once a provider is authenticated, o
 Use `/switch` (or `Alt+P`) to change the active model for the current conversation without rewriting your saved role assignments. `/switch` accepts an exact `provider/model-id`, a fuzzy name like `opus`, a role alias like `@slow`, and an optional thinking suffix:
 
 ```text
-/switch openai-codex/gpt-5.5:high
+/switch cursor/gpt-5.4:high
 /switch @smol
 ```
 
@@ -63,7 +63,7 @@ You can also set effort per launch or pin it to a role:
 
 - Launch flag: `omp --thinking xhigh`
 - Config default: `defaultThinkingLevel` (default `high`)
-- Role or selector suffix: `openai-codex/gpt-5.5:xhigh`
+- Role or selector suffix: `cursor/gpt-5.4:xhigh`
 
 To hide thinking blocks in the transcript without turning reasoning off, pass `--hide-thinking` or set `hideThinkingBlock: true`.
 
@@ -81,10 +81,10 @@ You can also edit `modelRoles` directly in YAML:
 
 ```yaml
 modelRoles:
-  default: anthropic/claude-opus-5-5
-  smol: google-ai-ultra/gemini-3.5-flash-lite
-  slow: openai-codex/gpt-5.5:xhigh
-  plan: anthropic/claude-opus-5-5:high
+  default: github-copilot/claude-opus-4.8
+  smol: github-copilot/claude-haiku-4.5
+  slow: cursor/gpt-5.4:xhigh
+  plan: github-copilot/claude-opus-4.8:high
   task: "@default"
 ```
 
@@ -92,10 +92,10 @@ Each role value accepts:
 
 | Form | Meaning | Example |
 |---|---|---|
-| Exact selector | Prefer `provider/model-id` in saved config so routing never drifts. | `anthropic/claude-opus-5-5` |
-| Ordered list | Comma-separated selectors tried left to right; first available match wins. | `anthropic/claude-opus-5-5,openai/gpt-5.5` |
+| Exact selector | Prefer `provider/model-id` in saved config so routing never drifts. | `github-copilot/claude-opus-4.8` |
+| Ordered list | Comma-separated selectors tried left to right; first available match wins. | `github-copilot/claude-opus-4.8,cursor/gpt-5.4` |
 | Role alias | Reuse another role (`@role`; `*` means `@default`). | `commit: "@smol"` |
-| Thinking suffix | Pin reasoning effort whenever this role is selected. | `openai-codex/gpt-5.5:high` |
+| Thinking suffix | Pin reasoning effort whenever this role is selected. | `cursor/gpt-5.4:high` |
 
 ### Override roles for one launch
 
@@ -177,11 +177,10 @@ retry:
   fallbackRevertPolicy: cooldown-expiry
   fallbackChains:
     default:
-      - openai-codex/gpt-5.5
-      - google-ai-ultra/gemini-4-neon
-    "google-ai-ultra/*":
-      - google/*
-      - google-vertex/*
+      - cursor/gpt-5.4
+      - github-copilot/gpt-6.1-sol
+    "github-copilot/*":
+      - cursor/*
 ```
 
 Entries are tried from top to bottom; entries without valid credentials or catalog matches are skipped. A `default` chain also covers other roles that have no chain of their own.
@@ -191,7 +190,7 @@ Entries are tried from top to bottom; entries without valid credentials or catal
 | Role name (`default`, `vision`) | Protects that role's selected model. | Not valid as an entry; name a concrete model or wildcard. |
 | `provider/model-id` | Protects that exact model regardless of role. | Switches to that exact model; an optional `:level` suffix sets effort (omitting it inherits the turn's effort). |
 | `provider/*` | Protects any model from that provider. | Keeps the failing model ID and tries it on the named provider. |
-| `provider/prefix/*` | Protects IDs under that provider-side prefix. | Re-prefixes the bare model ID (for example `google/gemini-4-neon` to `openrouter/google/gemini-4-neon`). |
+| `provider/prefix/*` | Protects IDs under that provider-side prefix. | Re-prefixes the bare model ID (for example, the entry `gateway/openai/*` turns `gpt-5.4` into `gateway/openai/gpt-5.4`). |
 
 By default, omp switches on any provider error (`retry.fallbackOn: any`) and returns to the primary model once its cooldown expires (`retry.fallbackRevertPolicy: cooldown-expiry`). If you want omp to switch before hitting a hard subscription cap, enable `retry.usageAwareFallback: true` (see [Speed, usage & cost](/docs/usage#rotate-across-multiple-accounts)).
 
@@ -216,7 +215,6 @@ By default, omp switches on any provider error (`retry.fallbackOn: any`) and ret
 | `retry.usageAwareFallback` | `false` | Proactively switch accounts or fallback models when a coding plan nears its limit. |
 | `retry.usageReservePct` | `10` | Remaining plan percentage treated as reserve margin when `usageAwareFallback` is on. |
 | `retry.usageReservePolicy` | `confirm` | Action inside the reserve margin: `confirm`, `auto`, or `fail-closed`. |
-| `providers.anthropic.serverSideFallback` | `false` | Opt in to Anthropic's server-side fallback for supported Claude models. |
 
 ## Troubleshooting
 

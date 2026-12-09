@@ -45,7 +45,7 @@ Keys are full dotted paths: `theme.dark`, not `theme`. Values are parsed by the 
 | On/off | `true`, `false`, `yes`, `no`, `on`, `off`, `1`, or `0` |
 | Number | A plain number |
 | Choice | One of the values `omp config list` shows for the key |
-| List | A JSON array, such as `omp config set disabledProviders '["ollama"]'` |
+| List | A JSON array, such as `omp config set disabledProviders '["cursor"]'` |
 | Map | A JSON object, such as `omp config set tools.approval '{"bash":"prompt"}'` |
 | Text | The rest of the line |
 
@@ -93,16 +93,16 @@ Layers merge key by key. Lists are the exception: a list in a higher layer repla
 # ~/.omp/agent/config.yml
 tools:
   approvalMode: write
-disabledProviders: [anthropic, openai]
+disabledProviders: [cursor]
 
 # <repo>/.omp/config.yml
 tools:
   approval:
     bash: prompt
-disabledProviders: [groq]
+disabledProviders: [factory-droid]
 ```
 
-Inside the repository, `tools.approvalMode` is still `write`, bash asks first, and only `groq` is disabled. Three rule lists behave differently: project entries in `bash.patterns`, `bashInterceptor.patterns`, and `toolInterceptor.rules` are placed ahead of your global entries instead of replacing them.
+Inside the repository, `tools.approvalMode` is still `write`, bash asks first, and only `factory-droid` is disabled. Three rule lists behave differently: project entries in `bash.patterns`, `bashInterceptor.patterns`, and `toolInterceptor.rules` are placed ahead of your global entries instead of replacing them.
 
 ## Settings most people change
 
@@ -193,7 +193,7 @@ Create `.omp/config.yml` in the directory where you start omp:
 ```yaml
 # <repo>/.omp/config.yml
 modelRoles:
-  default: anthropic/claude-sonnet-4-5
+  default: github-copilot/claude-sonnet-4.5
 
 tools:
   approvalMode: write
@@ -211,9 +211,9 @@ To vary a list by directory without a project file, give `disabledProviders` or 
 ```yaml
 # ~/.omp/agent/config.yml
 disabledProviders:
-  - ollama                     # everywhere
+  - factory-droid              # everywhere
   - path: ~/clients/acme
-    providers: [openai]        # only under this directory
+    providers: [cursor]        # only under this directory
 ```
 
 ## Try settings for one run

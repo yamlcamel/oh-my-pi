@@ -9,7 +9,7 @@ omp runs locally on your machine. When you send a prompt, omp talks **directly**
 
 Two things are worth knowing up front:
 
-- **omp has no background usage analytics or crash-reporting telemetry.** Features that talk to omp/Stencil servers (auto-QA bug reports, session sharing, collab) are either consent-prompted or opt-in, except startup update checks and model catalog fetches, both of which you can turn off.
+- **omp has no background usage analytics or crash-reporting telemetry.** Features that talk to omp/Stencil servers (auto-QA bug reports, session sharing, collab) are either consent-prompted or opt-in, except startup update checks, which you can turn off.
 - **Turning off omp services does not change what goes to your model provider.** Whatever you include in a prompt, context file, or tool result is sent to the active model endpoint (use a local model or secret redaction if it must not leave your machine). Likewise, `--offline` restricts auxiliary model calls to your active provider—it is **not** a network firewall.
 
 ## During a normal session
@@ -18,10 +18,10 @@ These are the network flows that can happen during an ordinary interactive sessi
 
 | Data and destination | Why it leaves | How to control it |
 |---|---|---|
-| Prompts, attached files/images, context files (`AGENTS.md`, `CLAUDE.md`), and tool results → Your active model provider (`api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, or custom `baseUrl`) | Required to generate responses. | Use a local engine (`ollama`, `llama.cpp`, `lm-studio`, `apple`), enable secret redaction (`secrets.enabled: true`), or pass `--no-context-files`. |
+| Prompts, attached files/images, context files (`AGENTS.md`, `CLAUDE.md`), and tool results → Your active model provider (GitHub Copilot, Cursor, Factory Droid, or a custom `baseUrl`) | Required to generate responses. | Use an on-device `local` model or a local server set up as a [custom provider](/docs/custom-models), enable secret redaction (`secrets.enabled: true`), or pass `--no-context-files`. |
 | Provider API key or OAuth access token (and refresh token on OAuth renewal) → Your model provider (or custom `baseUrl`/proxy) | Authenticates your requests. | Keep refresh or access tokens off developer machines with `omp auth-broker` or `omp auth-gateway`. |
-| Anonymous install ID (`~/.omp/install-id`, random UUID v4) → Providers that expect device/session headers (Codex, derived device ID for Anthropic, OpenCode), your auth broker/gateway, and opt-in Auto-QA reports | Protocol compatibility and deduplication. Contains no hostname, username, or hardware ID. | Delete `~/.omp/install-id` to generate a new random UUID. |
-| Model metadata requests → Authenticated providers' `/models` endpoints and `https://catalog.stencil.so/models.json.zstd` | Keeps model rosters, context limits, and pricing current. | Cached locally; hide unneeded providers with `disabledProviders`. |
+| Anonymous install ID (`~/.omp/install-id`, random UUID v4) → Your auth broker/gateway, and opt-in Auto-QA reports | Protocol compatibility and deduplication. Contains no hostname, username, or hardware ID. | Delete `~/.omp/install-id` to generate a new random UUID. |
+| Model metadata requests → Authenticated providers' model-list endpoints | Keeps model rosters, context limits, and pricing current. | Cached locally; hide unneeded providers with `disabledProviders`. |
 | Version check (version string & update channel only) → `https://build.stencil.so` (standalone binary) or release registry (package install) | Notifies you when a newer omp release is available. | Set `startup.checkUpdate: false` (default `true`). Background auto-install (`update.auto`) is `false` by default. |
 | Plugin update check (only if marketplace plugins are installed) → Configured plugin registries | Notifies you of plugin updates. | Set `marketplace.autoUpdate: off` (default `notify`). |
 
@@ -31,11 +31,11 @@ These flows only run when you enable a feature, grant consent, or invoke a tool 
 
 | Feature | Destination | Default | What is sent and how to control it |
 |---|---|---|---|
-| **Web search & URL fetch** (`web_search`, `read <url>`) | The selected chat model's provider (hosted search); the requested URL and the requests its site handler makes | On when the tool is invoked | Search queries go to the chat model's provider as a hosted-search request. URL reads fetch the target directly; no third-party reader renders the page. |
+| **Web search & URL fetch** (`web_search`, `read <url>`) | The selected chat model's provider (hosted search); the requested URL | On when the tool is invoked | Search queries go to the chat model's provider as a hosted-search request. URL reads fetch the target directly; no third-party reader renders the page. |
 | **Auto-QA tool bug reports** (`report_issue`) | `https://qa.omp.sh/v1/grievances` | Asks once before recording or pushing | Only sends concise tool bug descriptions (home paths rewritten to `~`, usernames to `<user>`) + install ID **after** you answer Yes to the consent popup. Answering No turns it off (`dev.autoqaConsent: denied`). Disable outright with `dev.autoqa: false` or `PI_AUTO_QA=0`. |
 | **Session sharing** (`/share`, `omp share`) | `https://my.omp.sh/s` (`share.store: blob`) or a secret GitHub Gist (`share.store: gist`) | Opt-in (manual command only) | Uploads an end-to-end encrypted session snapshot; the decryption key stays in the URL `#fragment`. Honors `share.redactSecrets: true` when `secrets.enabled: true`. Set `share.serverUrl` to self-host. |
 | **Live collaboration** (`/collab`) | `wss://my.omp.sh` (`collab.relayUrl`) | Opt-in (`collab.autoStart: off`) | Session traffic is end-to-end AES-256-GCM encrypted; the relay sees only room control envelopes, never plaintext prompts or code. Set `collab.relayUrl` to self-host. |
-| **MCP servers, GitHub/GitLab, Browser, LSP/grammars, `agy`** | Configured servers, GitHub/GitLab APIs, visited URLs, grammar/binary downloads | Only when configured or invoked | Disable external tools and extensions with `--no-tools`, `--no-lsp`, or `tools.approval.<tool>: deny`. |
+| **MCP servers, GitHub/GitLab, Browser, LSP/grammars** | Configured servers, GitHub/GitLab APIs, visited URLs, grammar/binary downloads | Only when configured or invoked | Disable external tools and extensions with `--no-tools`, `--no-lsp`, or `tools.approval.<tool>: deny`. |
 
 ## What stays on your machine
 
@@ -92,7 +92,7 @@ Two launch flags (and matching settings) stop auxiliary features—such as `find
 
 > **Warning:** `--offline` only constrains auxiliary model routing. It does **not** block `bash`, `eval`, `web_search`, `read <url>`, or MCP servers from making network connections.
 
-For a locked-down local or air-gapped setup with a local model engine (such as `ollama` or `llama.cpp`), combine these settings in `~/.omp/agent/config.yml`:
+For a locked-down local or air-gapped setup with a local model server set up as a custom provider, combine these settings in `~/.omp/agent/config.yml`:
 
 ```yaml
 startup:
@@ -123,5 +123,5 @@ You can verify omp's network behavior directly on your own machine:
 
 - [Credentials & secrets](/docs/secrets): how API keys and OAuth tokens are stored, encrypted, and isolated with an auth broker or gateway.
 - [Tool approvals](/docs/approvals): gate shell commands, restricted folders, and network-capable tools.
-- [Custom & local models](/docs/custom-models): run models entirely locally with Ollama, llama.cpp, or LM Studio.
+- [Custom & local models](/docs/custom-models): run models entirely locally with Ollama, llama.cpp, LM Studio, or another local server.
 - [Collab & recording](/docs/collab): self-host a collab relay or review how live sessions encrypt traffic.

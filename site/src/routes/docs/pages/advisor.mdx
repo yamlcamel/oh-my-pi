@@ -18,14 +18,14 @@ The advisor is off by default.
 3. Run `/advisor status` to confirm it is running:
 
 ```text
-Advisor is enabled (anthropic/claude-sonnet-4-5). Context: 12,400 / 200,000 tokens (6%). Spend: 11,900 input, 480 output, $0.0412.
+Advisor is enabled (github-copilot/claude-sonnet-4.5). Context: 12,400 / 200,000 tokens (6%). Spend: 11,900 input, 480 output, $0.0412.
 ```
 
 `/advisor on` lasts for the current session. To enable the advisor in every session, turn on **Enable Advisor** in `/settings` (**Model** tab), or add this to `~/.omp/agent/config.yml`:
 
 ```yaml
 modelRoles:
-  advisor: anthropic/claude-sonnet-4-5:medium
+  advisor: github-copilot/claude-sonnet-4.5:medium
 
 advisor:
   enabled: true
@@ -127,7 +127,7 @@ Each advisor in the roster has a name, its own instructions, and optionally its 
 ```yaml
 advisors:
   - name: Architecture
-    model: anthropic/claude-sonnet-4-5:medium
+    model: github-copilot/claude-sonnet-4.5:medium
     instructions: |
       Watch module boundaries and public API growth.
 
