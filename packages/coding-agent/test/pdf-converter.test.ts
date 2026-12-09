@@ -17,7 +17,7 @@ describe("PdfConverter", () => {
 		expect(converter.accepts({ extension: ".txt", mimetype: "text/plain" })).toBe(false);
 	});
 
-	it("points pages without extractable text at the page image selector", async () => {
+	it("names pages without extractable text", async () => {
 		vi.spyOn(piNatives, "pdfToMarkdown").mockResolvedValue({
 			markdown: "",
 			pageCount: 3,
@@ -28,6 +28,6 @@ describe("PdfConverter", () => {
 		const result = await new PdfConverter().convert(Buffer.from("image-only pdf"), { extension: ".pdf" });
 
 		expect(result.markdown).toContain("PDF pages 2, 3");
-		expect(result.markdown).toContain("`:page<N>.png`");
+		expect(result.markdown).not.toContain(":page");
 	});
 });

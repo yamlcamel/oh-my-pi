@@ -18,10 +18,7 @@ export class PdfConverter implements Converter {
 		const result = await pdfToMarkdown(input);
 		const notice =
 			result.pagesNeedingOcr.length > 0
-				? prompt.render(pdfTextIncompleteTemplate, {
-						pages: result.pagesNeedingOcr.join(", "),
-						firstPage: result.pagesNeedingOcr[0],
-					})
+				? prompt.render(pdfTextIncompleteTemplate, { pages: result.pagesNeedingOcr.join(", ") })
 				: undefined;
 
 		const conversion: ConversionResult = {
