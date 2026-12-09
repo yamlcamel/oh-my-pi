@@ -36,7 +36,6 @@ import type { RawSseDebugBuffer } from "../debug/raw-sse-buffer";
 import type { EvalPreludeDefinition } from "../eval/preludes";
 import type { TtsrManager } from "../export/ttsr";
 import type { LoadedCustomCommand } from "../extensibility/custom-commands";
-import type { CustomTool } from "../extensibility/custom-tools/types";
 import type { ExtensionRunner, PreparedExtension } from "../extensibility/extensions";
 import type { MCPLoadResult } from "../mcp";
 import type { CacheWarmer } from "./cache-warmer";
@@ -60,13 +59,8 @@ import type { AdvisorToolFactory } from "./session-advisors";
 import type { CostGateApi } from "./cost-gate";
 import type { SessionManager } from "./session-manager";
 
-/** Maximum time the interactive shutdown path waits for memory-backend writes (Mnemopi consolidation, Hindsight's last retain). */
-export const SHUTDOWN_CONSOLIDATE_BUDGET_MS = 1_500;
-
 /** Options controlling session disposal. */
 export interface AgentSessionDisposeOptions {
-	/** Bounds the shutdown memory writes: Mnemopi consolidation, Sharpshooter extraction and Hindsight's last retain. */
-	mnemopiConsolidateTimeoutMs?: number;
 	/**
 	 * Deadline for the settle/drain wait before the terminal memory release
 	 * (default 5s). The bounded-teardown paths (signal handlers, tests) may
@@ -339,8 +333,6 @@ export interface AgentSessionConfig {
 	rebindModelAfterDiscovery?: boolean;
 	/** Tool registry for LSP and settings. */
 	toolRegistry?: Map<string, AgentTool>;
-	/** Creates tools registered only while vibe mode is active. */
-	createVibeTools?: () => AgentTool[];
 	/** Names whose current registry entry is the built-in implementation. */
 	builtInToolNames?: Iterable<string>;
 	/**
@@ -350,8 +342,6 @@ export interface AgentSessionConfig {
 	hasNativeTool?: (name: string) => boolean;
 	/** MCP names whose initial registry entries came from the manager snapshot. */
 	mcpManagerToolNames?: Iterable<string>;
-	/** Reconcile browser MCP connections after browser prelude availability changes. */
-	reconcileBrowserMcpFilter?: (enabled: boolean) => Promise<CustomTool[]>;
 	/** Updates tool-session predicates from the live active tool set. */
 	setActiveToolNames?: (names: Iterable<string>) => void;
 	/** Registers the hidden `goal` tool when goal mode is enabled at runtime. */
@@ -463,8 +453,6 @@ export interface AgentSessionConfig {
 	advisorSharedMaxNotesPerUpdate?: number;
 	/** Project context rendered for advisor sessions. */
 	advisorContextPrompt?: string;
-	/** Memory backend developer instructions rendered for advisor sessions. */
-	advisorMemoryPrompt?: string;
 	/** Advisors discovered from WATCHDOG.yml. */
 	advisorConfigs?: AdvisorConfig[];
 	/** Config problems collected during WATCHDOG.yml discovery. */

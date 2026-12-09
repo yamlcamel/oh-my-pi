@@ -10,7 +10,7 @@ import { type FoundMcpServer, findMcpServerForAuth, reauthorizeMcpServer } from 
 import { cfgMcpEnableProjectConfig } from "../mcp/settings";
 import type { MCPServerConfig } from "../mcp/types";
 import type { ToolSession } from "../tools";
-import { openTernPage, type TernPage } from "../tools/browser/tern/user-page";
+import { openTernPage, type TernPage } from "../tern/user-page";
 import { copyToClipboard } from "../utils/clipboard";
 import { openPath } from "../utils/open";
 import { usageError, usageHelp } from "./usage";

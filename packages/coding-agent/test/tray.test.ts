@@ -1669,7 +1669,7 @@ describe("TrayMainActivity", () => {
 		const tray = feedTray(host(f, () => main.state(none)));
 		main.handle(start("call-1", "wait"), true, none);
 		expect(tray.describe().p).toMatchObject({ main: "waiting" });
-		for (const event of [end("call-1"), start("call-2", "wait"), end("call-2"), start("call-3", "vibe_wait")]) {
+		for (const event of [end("call-1"), start("call-2", "wait"), end("call-2"), start("call-3", "wait")]) {
 			main.handle(event, true, none);
 			expect(tray.feed.syncMain()).toBe(false);
 		}

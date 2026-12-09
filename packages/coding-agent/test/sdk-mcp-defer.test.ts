@@ -50,7 +50,7 @@ describe("createAgentSession built-in MCP transforms", () => {
 		const { mcpManager } = await kit.create({
 			cwd: project,
 			agentDir: project,
-			settings: Settings.isolated({ "browser.enabled": false, "disassembler.backend": "none", ...values }),
+			settings: Settings.isolated({ "disassembler.backend": "none", ...values }),
 			enableMCP: true,
 		});
 		expect([...mcpManager!.getBuiltinDrops().keys()]).toEqual(dropped);

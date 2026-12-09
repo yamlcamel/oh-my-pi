@@ -13,7 +13,6 @@ import {
 } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { type HindsightConfig, loadHindsightConfig } from "@oh-my-pi/pi-coding-agent/hindsight/config";
 import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
@@ -91,21 +90,6 @@ export function testProfileReads({ name, input, summary, symbol, rawMarker, edit
 			expect(resultText(result)).toContain("these are just notes");
 		});
 	});
-}
-
-export function hindsightConfig(overrides: Partial<HindsightConfig> = {}): HindsightConfig {
-	return {
-		...loadHindsightConfig(Settings.isolated()),
-		hindsightApiUrl: "http://localhost:8888",
-		hindsightApiToken: null,
-		autoRecall: false,
-		autoRetain: true,
-		retainMode: "full-session",
-		retainEveryNTurns: 1,
-		retainOverlapTurns: 0,
-		retainContext: "omp",
-		...overrides,
-	};
 }
 
 export async function writeSessionFile(temp: TempDir, id: string): Promise<string> {

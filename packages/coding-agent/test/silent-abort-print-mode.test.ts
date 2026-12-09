@@ -4,11 +4,7 @@ import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { runPrintMode } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
-import {
-	type AgentSession,
-	type AgentSessionDisposeOptions,
-	SHUTDOWN_CONSOLIDATE_BUDGET_MS,
-} from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { type AgentSession, type AgentSessionDisposeOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { SILENT_ABORT_MARKER } from "@oh-my-pi/pi-coding-agent/session/messages";
 import * as telemetryExport from "../src/telemetry-export";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
@@ -92,14 +88,11 @@ describe("Print-mode exit status", () => {
 		expect(exitSpy).not.toHaveBeenCalled();
 	});
 
-	it("writes a real error to stderr, returns 1 without exiting, and bounds final consolidation", async () => {
-		const { session, disposed } = mockSession([
-			message({ stopReason: "error", errorMessage: "Rate limit exceeded" }),
-		]);
+	it("writes a real error to stderr and returns 1 without exiting", async () => {
+		const { session } = mockSession([message({ stopReason: "error", errorMessage: "Rate limit exceeded" })]);
 		expect(await runPrintMode(session, { mode: "text", messages: ["hello"] })).toBe(1);
 		expect(stderr.join("")).toContain("Rate limit exceeded");
 		expect(exitSpy).not.toHaveBeenCalled();
-		expect(disposed[0]?.mnemopiConsolidateTimeoutMs).toBe(SHUTDOWN_CONSOLIDATE_BUDGET_MS);
 	});
 
 	it("returns 1 for the terminal error a length-stop recovery leaves behind", async () => {

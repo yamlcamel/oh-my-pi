@@ -310,17 +310,6 @@ function modeSeg(input: SegInput): SegView | null {
 			toneOf(goalLook.color),
 		);
 	}
-	if (facts.vibe) {
-		return view(
-			input,
-			[span("Vibe", nativeAccent(input, "accent"))],
-			[
-				{ icon: "agents", s: accent },
-				{ t: "Vibe", s: accent },
-			],
-			"agents",
-		);
-	}
 	const loop = facts.loop;
 	if (loop) {
 		const paused = loop.state === "paused";

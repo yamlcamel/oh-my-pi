@@ -23,7 +23,6 @@ import {
 import { shellProcessCommand } from "../exec/shell-process";
 import { isUrlPath } from "../internal-urls/url-filesystem";
 import type { ToolSession } from "../tools";
-import { isSharedBrowserUnit } from "../tools/browser/shared-daemon";
 import { resolveToCwd } from "../tools/path-utils";
 import { cfgLaunchEnabled, cfgLaunchOwnerNotifications, cfgLaunchPersist } from "../tools/settings";
 
@@ -598,10 +597,6 @@ export async function modeService(
 	signal?: AbortSignal,
 ): Promise<UnitSnapshot> {
 	const ref = await serviceRef(session, name);
-	// Detaching relaunches the service, which would start the shared Chrome on an
-	// unprepared profile and reopen its previous pages.
-	if (mode === "detached" && isSharedBrowserUnit((await request(session, { op: "describe", unit: ref }, signal)).unit))
-		throw new Error(`${name} is omp's project-shared browser and cannot be detached`);
 	// A session-held service lives on a lease and `mode` takes none: hold one first, or the
 	// daemon's idle policy (idleMs 0) stops the service the moment it turns session-held.
 	const lease =

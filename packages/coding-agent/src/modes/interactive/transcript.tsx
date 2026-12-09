@@ -44,7 +44,6 @@ import type { BashExecutionMessage, PythonExecutionMessage } from "../../session
 import type { ToolActivityMode } from "../settings";
 import { isReplyWrite, replyDisplayMessage } from "../../session/transcript/reply-write";
 import { messageBlock, readTranscriptPresentation } from "../../session/transcript/transcript-presentation";
-import { capturePage } from "../../tools/browser/page-shot";
 import { type SpotlightDetails, spotlightDetails } from "../../tools/details/spotlight";
 import { TODO_STRIKE_FRAME_MS, TODO_STRIKE_TOTAL_FRAMES } from "../../tools/details/todo";
 import { isWaitingPollDetails } from "../../tools/details/wait";
@@ -360,7 +359,7 @@ export class TranscriptPresenter {
 			renderEmbeds: display.renderEmbeds,
 			figureCell: display.figureCell,
 			figureRows: display.figureRows,
-			embedHost: { cwd: () => sessionManager.getCwd(), capturePage },
+			embedHost: { cwd: () => sessionManager.getCwd() },
 			showToolResultImages: () => display.toolActivity() !== "hidden",
 			tableCharts: display.tableCharts,
 			toolResultMedia: signals.toolResultMedia,

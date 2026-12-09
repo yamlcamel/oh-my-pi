@@ -207,9 +207,9 @@ describe("createTools", () => {
 	});
 
 	it("filters disabled builtin tools by settings", async () => {
-		const disabled = ["glob", "grep", "astGrep", "astEdit", "bash", "launch", "web_search", "browser"];
+		const disabled = ["glob", "grep", "astGrep", "astEdit", "bash", "launch", "web_search"];
 		const names = await toolNames({}, Object.fromEntries(disabled.map(name => [`${name}.enabled`, false])));
-		for (const name of ["bash", "launch", "glob", "grep", "ast_grep", "ast_edit", "web_search", "browser"]) {
+		for (const name of ["bash", "launch", "glob", "grep", "ast_grep", "ast_edit", "web_search"]) {
 			expect(names).not.toContain(name);
 		}
 	});

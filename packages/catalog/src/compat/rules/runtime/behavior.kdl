@@ -594,12 +594,8 @@ behavior {
 		model "web/exa"
 		model "web/firecrawl"
 		model "web/searxng"
-		model "web/startpage"
-		model "web/duckduckgo"
-		model "web/ecosia"
-		model "web/google"
-		model "web/mojeek"
-		model "web/public"
+		// The keyless scraper engines (startpage, duckduckgo, ecosia, google, mojeek, public)
+		// were removed with the browser, so they are out of the default chain.
 	}
 	role-defaults "speech" {
 		model "local/phonon-31m"

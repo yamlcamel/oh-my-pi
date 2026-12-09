@@ -27,7 +27,6 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { ApprovalBroker } from "@oh-my-pi/pi-coding-agent/tools/approval";
 import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
-import { computerTurnInFlight, registerComputerController } from "@oh-my-pi/pi-coding-agent/tools/computer/supervisor";
 import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
 import {
 	dispatchToolCommand,
@@ -711,41 +710,6 @@ it("startup-mounted destructive tools gain the ACP permission gate when the brid
 });
 
 // Bridge lifecycle and decisions
-
-it("lets the computer display sleep while the ACP client asks the user for permission", async () => {
-	const bashTool = makeFakeTool("bash");
-	const releases: number[] = [];
-	let owner = "";
-	let asked: { turn: number | undefined; releases: number[] } | undefined;
-	const bridge: ClientBridge = {
-		capabilities: { requestPermission: true },
-		async requestPermission() {
-			asked = { turn: computerTurnInFlight(owner), releases: [...releases] };
-			return selected("allow_once");
-		},
-	};
-	await createSession([bashTool], {
-		bridge,
-		responses: [toolCallResponse("call-bash", "bash", { command: "echo hi" }), { content: ["done"] }],
-	});
-	owner = session!.getEvalKernelOwnerId();
-	const unregister = registerComputerController(owner, {
-		run: () => Promise.reject(new Error("not used")),
-		capabilities: async () => undefined,
-		releaseDisplay: turn => releases.push(turn),
-		reset: async () => {},
-		close: async () => {},
-	});
-	try {
-		await session!.prompt("run it");
-	} finally {
-		unregister();
-	}
-
-	expect(asked).toEqual({ turn: undefined, releases: [1] });
-	expect(bashTool.executeCalls).toBe(1);
-	expect(releases).toEqual([1, 2]);
-});
 
 it("setClientBridge gates already-active tools; bash requests carry execute metadata and command content", async () => {
 	const bashTool = makeFakeTool("bash");

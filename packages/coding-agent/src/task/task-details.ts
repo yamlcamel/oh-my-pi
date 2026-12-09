@@ -281,8 +281,8 @@ export interface AgentProgress extends WireAgentProgress {
 	inflightTaskDetails?: TaskToolDetails;
 }
 
-/** Calls that only block on the caller's own agents or jobs: `wait` (jobs, services, a peer's reply) and `vibe_wait` (vibe workers). */
-const WAITING_TOOLS: Readonly<Record<string, true>> = { wait: true, vibe_wait: true };
+/** Calls that only block on the caller's own agents or jobs: `wait` (jobs, services, a peer's reply) */
+const WAITING_TOOLS: Readonly<Record<string, true>> = { wait: true };
 
 /**
  * Whether the agent runs, but inside a call that only waits on its own agents

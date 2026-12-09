@@ -37,16 +37,20 @@ async function promptWithSecurity(securityEnabled: boolean): Promise<string> {
 }
 
 describe("security feature gate", () => {
-	test.each([false, true])("advertises the security tool and URL only when enabled (%s)", async enabled => {
-		const settings = Settings.isolated({ "security.enabled": enabled });
-		try {
-			const tools = await createTools(toolSession(settings), ["security_scan"]);
-			expect(tools.map(tool => tool.name)).toEqual(enabled ? ["security_scan"] : []);
-			expect((await promptWithSecurity(enabled)).includes("security://")).toBe(enabled);
-		} finally {
-			settings.cancelPendingSaves();
-		}
-	});
+	test.each([false, true])(
+		"never offers the security tool; advertises the URL only when enabled (%s)",
+		async enabled => {
+			const settings = Settings.isolated({ "security.enabled": enabled });
+			try {
+				// security_scan is never offered, even with security.enabled.
+				const tools = await createTools(toolSession(settings), ["security_scan"]);
+				expect(tools.map(tool => tool.name)).toEqual([]);
+				expect((await promptWithSecurity(enabled)).includes("security://")).toBe(enabled);
+			} finally {
+				settings.cancelPendingSaves();
+			}
+		},
+	);
 
 	test("restricted security sessions retain read-only LSP access", async () => {
 		const restricted = Settings.isolated();

@@ -153,35 +153,12 @@ const migrationCases: MigrationCase[] = [
 		...exaOff,
 	],
 	[{ exa: { enableResearcher: true, enableWebsets: true } }, { "exa.enabled": true }, { exa: undefined }],
-	[
-		{ computer: { backend: "auto", enabled: true }, "computer.backend": "native" },
-		{ "computer.enabled": true },
-		{ computer: { enabled: true } },
-	],
-	[
-		{ computer: { backgroundFallback: "refuse", enabled: true } },
-		{ "computer.takeover": "refuse" },
-		{ computer: { enabled: true, takeover: "refuse" } },
-	],
-	[
-		{ computer: { backgroundFallback: "takeover", enabled: true } },
-		{ "computer.takeover": "fallback" },
-		{ computer: { enabled: true } },
-	],
 	[{ providers: { tinyModel: "lfm2-350m" } }, tinyRole, { ...tinyRole, providers: undefined }],
 	[
 		'"providers.tinyModel": lfm2-350m\n',
 		tinyRole,
 		{ ...tinyRole, providers: undefined, "providers.tinyModel": undefined },
 	],
-	[{ hindsight: { dynamicBankId: true } }, { "hindsight.scoping": "per-project" }],
-	[{ hindsight: { dynamicBankId: true, scoping: "global" } }, { "hindsight.scoping": "global" }],
-	[{ hindsight: { agentName: "ada-cli" } }, { "hindsight.bankId": "ada-cli" }],
-	[
-		{ memory: { backend: "mnemosyne" }, mnemosyne: { dbPath: "/tmp/old.db", scoping: "global" } },
-		{ "memory.backend": "mnemopi", "mnemopi.dbPath": "/tmp/old.db", "mnemopi.scoping": "global" },
-	],
-	[{ mnemosyne: { dbPath: "/tmp/old.db" }, mnemopi: { dbPath: "/tmp/new.db" } }, { "mnemopi.dbPath": "/tmp/new.db" }],
 	[
 		{
 			tts: { localVoice: "bm_george" },

@@ -209,7 +209,6 @@ describe("inline click-to-focus geometry", () => {
 			tempDir.path(),
 			session.sessionManager,
 			modelRegistry,
-			undefined,
 			mode.settings,
 		);
 	}

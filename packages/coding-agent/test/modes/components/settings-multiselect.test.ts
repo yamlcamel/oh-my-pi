@@ -29,7 +29,7 @@ function clickLabel(term: TestTerminal, label: string): void {
 describe("settings section sidebar", () => {
 	it("does not toggle the selected section's first setting", () => {
 		const term = mountSettingsWindow();
-		for (let i = 0; i < 7; i++) term.press("right");
+		for (let i = 0; i < 6; i++) term.press("right");
 		expect(cfgDevAutoqa.get(settings)).toBe(true);
 		clickLabel(term, "Developer");
 		expect(cfgDevAutoqa.get(settings)).toBe(true);

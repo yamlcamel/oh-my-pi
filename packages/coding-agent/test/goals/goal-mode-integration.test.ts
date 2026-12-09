@@ -177,7 +177,7 @@ describe("InteractiveMode goal mode integration", () => {
 	});
 
 	type DraftInput = Pick<SubmittedUserInput, "images" | "imageLinks">;
-	type ModeContext = "sendGoalModeContext" | "sendPlanModeContext" | "sendVibeModeContext";
+	type ModeContext = "sendGoalModeContext" | "sendPlanModeContext";
 	type Submit = (text: string, input: DraftInput) => Promise<unknown>;
 	const modeCommands: Array<[string, ModeContext, Submit, prepare?: () => Promise<unknown>]> = [
 		["/goal", "sendGoalModeContext", (text, input) => mode.handleGoalModeCommand(text, input)],
@@ -188,12 +188,6 @@ describe("InteractiveMode goal mode integration", () => {
 			startGoal,
 		],
 		["/plan", "sendPlanModeContext", (text, input) => mode.handlePlanModeCommand(text, input)],
-		[
-			"/vibe",
-			"sendVibeModeContext",
-			(text, input) => mode.handleVibeModeCommand(text, input),
-			async () => vi.spyOn(session, "activateVibeTools").mockResolvedValue(),
-		],
 	];
 	const attachedText = "[Image #1, 10x10] fix this";
 
@@ -611,21 +605,17 @@ describe("InteractiveMode goal mode integration", () => {
 	});
 
 	/**
-	 * An inline plan/vibe prompt that invokes a registered skill dispatches it as a user-attributed
+	 * An inline plan prompt that invokes a registered skill dispatches it as a user-attributed
 	 * SKILL_PROMPT_MESSAGE (surrounding prose collapsed into the skill args), not as raw prompt text.
 	 */
 	describe("inline /skill in mode-command prompts", () => {
-		const skillModes = [
-			["plan", "handlePlanModeCommand", "planModeEnabled"],
-			["vibe", "handleVibeModeCommand", "vibeModeEnabled"],
-		] as const;
+		const skillModes = [["plan", "handlePlanModeCommand", "planModeEnabled"]] as const;
 
 		beforeEach(async () => {
 			const skillPath = path.join(tempDir.path(), "grilling.md");
 			await Bun.write(skillPath, "---\nname: grilling\n---\nGrill the steak thoroughly.\n");
 			const skill = { name: "grilling", description: "Grilling skill", filePath: skillPath, source: "test" };
 			mode.skillCommands.set("skill:grilling", { ...skill, baseDir: tempDir.path() });
-			vi.spyOn(session, "activateVibeTools").mockResolvedValue(undefined);
 		});
 
 		function captureSubmissions(): string[] {

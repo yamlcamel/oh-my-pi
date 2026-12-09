@@ -4,7 +4,6 @@ import {
 	type AgentMessage,
 	type AgentOptions,
 	type AgentTool,
-	AppendOnlyContextManager,
 	type StreamFn,
 	ThinkingLevel,
 } from "@oh-my-pi/pi-agent-core";
@@ -37,10 +36,6 @@ import {
 	testSetExtensionHandlerTimeoutMs,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { RegisteredToolAdapter } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
-import * as memoryBackend from "@oh-my-pi/pi-coding-agent/memory-backend";
-import { MEMORY_RECALL_CHANGES_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/memory-backend/recall-entry";
-import type { MemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/types";
-import { type MnemopiSessionState, setMnemopiSessionState } from "@oh-my-pi/pi-coding-agent/mnemopi/state";
 import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
 import {
 	type CreateAgentSessionOptions,
@@ -169,22 +164,6 @@ function capturingFetch() {
 			},
 		});
 	return { bodies, sideStreamFn };
-}
-
-function mockMemoryBackend(
-	beforeAgentStartPrompt: MemoryBackend["beforeAgentStartPrompt"],
-	instructions: () => string | undefined = () => undefined,
-): void {
-	vi.spyOn(memoryBackend, "resolveMemoryBackend").mockResolvedValue({
-		id: "mnemopi",
-		async start() {},
-		async buildDeveloperInstructions() {
-			return instructions();
-		},
-		async clear() {},
-		async enqueue() {},
-		beforeAgentStartPrompt,
-	});
 }
 
 function toolResult(content: ToolResultMessage["content"]): ToolResultMessage {
@@ -1416,137 +1395,6 @@ describe("AgentSession message pipeline", () => {
 		expect(extensionEmit).toHaveBeenCalledTimes(1);
 		resolve();
 		await Bun.sleep(0);
-	});
-
-	/** A session whose first prompt promotes recalled memory into the base system prompt. */
-	function promotedMemorySession(sessionManager: SessionManager = SessionManager.inMemory()) {
-		const injected = "<memories>promoted recall</memories>";
-		const memory = { remembered: false, recallAvailable: true };
-		const systemPrompt = () => [
-			"base",
-			memory.remembered ? `static memory instructions\n\n${injected}` : "static memory instructions",
-		];
-		mockMemoryBackend(
-			async () => {
-				if (memory.remembered || !memory.recallAvailable) return undefined;
-				return {
-					context: injected,
-					commit: () => {
-						memory.remembered = true;
-						return true;
-					},
-				};
-			},
-			() => systemPrompt()[1],
-		);
-		const { api, contexts } = scriptedApi();
-		const agent = new Agent({
-			initialState: { model: localModel(api), systemPrompt: systemPrompt(), messages: [], tools: [] },
-		});
-		agent.setAppendOnlyContext(new AppendOnlyContextManager());
-		const session = makeSession({
-			agent,
-			sessionManager,
-			settings: isolated({ "memory.backend": "mnemopi", "provider.appendOnlyContext": "on" }),
-			rebuildSystemPrompt: async () => ({ systemPrompt: systemPrompt() }),
-		});
-		setMnemopiSessionState(session, {
-			aliasOf: undefined,
-			setSessionId(_sessionId: string) {},
-			resetConversationTracking() {
-				memory.remembered = false;
-			},
-			async dispose() {},
-		} as unknown as MnemopiSessionState);
-		return { session, contexts, injected, memory };
-	}
-
-	it("keeps first-turn memory in the stable prompt on the next turn", async () => {
-		const { session, contexts, injected } = promotedMemorySession();
-		await session.sendUserMessage("first");
-		await session.sendUserMessage("second");
-		expect(contexts).toHaveLength(2);
-		expect(contexts[0]!.systemPrompt!.join("\n")).toContain(injected);
-		expect(contexts[1]!.systemPrompt).toEqual(contexts[0]!.systemPrompt);
-	});
-
-	async function persistedSessionManager(tempDir: TempDir): Promise<SessionManager> {
-		const manager = SessionManager.create(tempDir.path(), tempDir.join("sessions"));
-		expect(manager.getSessionFile()).toBeString();
-		await manager.flush();
-		return manager;
-	}
-
-	it.each(["switching sessions", "starting a new session"] as const)(
-		"clears promoted memory from the base prompt when %s",
-		async transition => {
-			using tempDir = TempDir.createSync("pi-injected-memory-switch-");
-			const manager = await persistedSessionManager(tempDir);
-			const nextSessionFile = (await persistedSessionManager(tempDir)).getSessionFile()!;
-			const { session, contexts, injected, memory } = promotedMemorySession(manager);
-
-			await session.sendUserMessage("first");
-			expect(session.systemPrompt.join("\n")).toContain(injected);
-			memory.recallAvailable = false;
-			if (transition === "switching sessions") await session.switchSession(nextSessionFile);
-			else await session.newSession();
-			await session.sendUserMessage("second");
-
-			expect(session.systemPrompt.join("\n")).not.toContain(injected);
-			expect(contexts).toHaveLength(2);
-			expect(contexts[1]!.systemPrompt?.join("\n")).not.toContain(injected);
-		},
-	);
-
-	it("does not duplicate promoted memory in the base prompt when forking", async () => {
-		using tempDir = TempDir.createSync("pi-injected-memory-fork-");
-		const { session, contexts, injected } = promotedMemorySession(await persistedSessionManager(tempDir));
-		await session.sendUserMessage("first");
-		expect(session.systemPrompt.join("\n")).toContain(injected);
-
-		await session.fork();
-		await session.sendUserMessage("second");
-
-		expect((contexts[1]!.systemPrompt?.join("\n") ?? "").split(injected)).toHaveLength(2);
-	});
-
-	it("delivers a memory note after its user message, persisted once and replayed in the prefix", async () => {
-		const notice = {
-			content: "<system-reminder>A recalled memory changed.</system-reminder>",
-			details: { scope: "test", memories: [{ id: "m1", text: "The deploy host is beta-9." }] },
-		};
-		let recalled = false;
-		mockMemoryBackend(async () => {
-			if (recalled) return undefined;
-			return {
-				notice,
-				commit: () => {
-					recalled = true;
-					return true;
-				},
-			};
-		});
-		const { api, contexts } = scriptedApi();
-		const session = makeSession({
-			model: localModel(api),
-			systemPrompt: ["base"],
-			agentOptions: { convertToLlm },
-		});
-
-		await session.sendUserMessage("first");
-		await session.sendUserMessage("second");
-
-		expect(contexts).toHaveLength(2);
-		const [first, second] = contexts as [Context, Context];
-		expect(first.messages).toMatchObject([
-			{ role: "user" },
-			{ role: "developer", content: [{ type: "text", text: notice.content }] },
-		]);
-		expect(second.messages.slice(0, first.messages.length)).toEqual(first.messages);
-		const notes = session.sessionManager
-			.getEntries()
-			.filter(entry => entry.type === "custom_message" && entry.customType === MEMORY_RECALL_CHANGES_MESSAGE_TYPE);
-		expect(notes).toMatchObject([{ content: notice.content, details: notice.details, display: false }]);
 	});
 
 	it("preserves append-only prefixes in subagent sessions when context handlers rewrite prior turns", async () => {

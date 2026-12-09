@@ -106,7 +106,6 @@ interface ActiveMeter {
 export interface StatusModes {
 	plan?: boolean;
 	goal?: { enabled: boolean; paused: boolean };
-	vibe?: boolean;
 	loop?: { state: "waiting" | "running" | "paused"; limit?: LoopLimitRuntime; condition?: LoopConditionConfig };
 	vim?: StatusFacts["vim"];
 	stream?: { viewers: number };
@@ -115,7 +114,6 @@ export interface StatusModes {
 	subagentTreeCost?: number;
 	/** AI credits of the subagent tree, from the same roll-up as {@link subagentTreeCost}. */
 	subagentTreeAiu?: AiuTotals;
-	vibeWorkerTokenRate?: () => number | null;
 }
 
 interface VcsSnapshot {
@@ -254,7 +252,7 @@ export class SessionStatusLine implements StatusLineModel {
 		this.#streamRevision();
 		this.#toolRevision();
 		this.#clock();
-		return this.#tokensPerSecond(this.#modes());
+		return this.#tokensPerSecond();
 	});
 
 	/** The composer's live meter, independent of whether any status-bar segment changed. */
@@ -809,7 +807,6 @@ export class SessionStatusLine implements StatusLineModel {
 						},
 					}
 				: {}),
-			...(modes.vibe ? { vibe: true } : {}),
 			...(modes.loop ? { loop: modes.loop } : {}),
 			...(modes.vim ? { vim: modes.vim } : {}),
 			...(collab ? { collab: { role: collab.role, participantCount: collab.participantCount } } : {}),
@@ -832,9 +829,7 @@ export class SessionStatusLine implements StatusLineModel {
 		return manager.getTreePosition?.();
 	}
 
-	#tokensPerSecond(modes: StatusModes): number | null {
-		const vibe = modes.vibe ? modes.vibeWorkerTokenRate?.() : null;
-		if (vibe !== null && vibe !== undefined) return vibe;
+	#tokensPerSecond(): number | null {
 		return statusLineHost.calculateTokensPerSecond(this.#session.messages, this.#session.isStreaming === true);
 	}
 

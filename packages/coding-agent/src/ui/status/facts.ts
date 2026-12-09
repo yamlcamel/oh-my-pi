@@ -164,7 +164,6 @@ export interface StatusFacts {
 		/** `statusLine.goalStatusInFooter`: show the token budget. */
 		readonly showBudget?: boolean;
 	};
-	readonly vibe?: boolean;
 	readonly loop?: {
 		readonly state: "waiting" | "running" | "paused";
 		readonly limit?: LoopLimitRuntime;

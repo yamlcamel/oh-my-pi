@@ -216,7 +216,7 @@ describe("executeSearch abort propagation", () => {
 		const fallbackSearch = vi.fn();
 		const context = await chain([
 			fakeProvider("exa", answering("exa", "Preferred result")),
-			fakeProvider("duckduckgo", fallbackSearch),
+			fakeProvider("brave", fallbackSearch),
 		]);
 		const result = await runSearchQuery({ query: "anything" }, context);
 		expect(result.details.response.provider).toBe("exa");

@@ -349,15 +349,12 @@ describe("system prompt tool inventory", () => {
 			tools,
 			nativeTools: true,
 			inlineToolDescriptors: true,
-			evalPreludes: [{ name: "browser" }, { name: "computer", guidance: "COMPUTER-GUIDANCE" }],
+			evalPreludes: [{ name: "archive" }, { name: "ratchet", guidance: "RATCHET-GUIDANCE" }],
 		});
-		expect(blocks[1]).toBe("COMPUTER-GUIDANCE");
-		expect(blocks.filter(block => block.includes("COMPUTER-GUIDANCE"))).toHaveLength(1);
-		// Prelude names still drive the verification bullets.
-		expect(blocks[0]).toContain("Desktop: eval `computer` helpers");
-		expect(blocks[0]).not.toContain("No runtime for changed surface");
+		expect(blocks[1]).toBe("RATCHET-GUIDANCE");
+		expect(blocks.filter(block => block.includes("RATCHET-GUIDANCE"))).toHaveLength(1);
 		expect(text).toContain("type eval = (");
-		expect(text).not.toContain("type computer = (");
+		expect(text).not.toContain("type ratchet = (");
 	});
 
 	it.each([

@@ -5,14 +5,12 @@ import { formatKeyHint } from "../ui/keys/hints";
 import { CollabGuestLink } from "../collab/guest";
 import type { CollabHost } from "../collab/host";
 import { type CollabHostSnapshot, listCollabHosts } from "../collab/registry";
-import { settings } from "../config/settings";
 import { parseExportArgs } from "../export/html/args";
 import { shareSession } from "../export/share";
 import type { InteractiveModeContext } from "../modes/types";
 import type { AgentSession } from "../session/agent-session";
 import { sanitizeDisplayLine } from "../extensibility/inventory/display-text";
 import { extractLastCodeBlock, extractLastCommand, extractLastLink } from "../modes/view-model/overlays/copy-targets";
-import { applyBrowserModeChange } from "../tools/browser";
 import { sanitizeDisplayWarnings, shortenPath, TRUNCATE_LENGTHS } from "../utils/render-utils";
 import { truncateToWidth } from "../utils/text-width";
 import { openPath } from "../utils/open";
@@ -23,7 +21,6 @@ import { clearThen, subcommands, thenClear } from "./helpers/spec-handlers";
 import { formatDumpArchiveReport } from "../session/session-dump-format";
 import type { SlashCommandSpec } from "./types";
 
-import { cfgBrowserEnabled, cfgBrowserHeadless } from "../tools/browser/settings";
 import { cfgShareRedactSecrets, cfgShareServerUrl, cfgShareStore } from "../commands/settings";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
@@ -119,13 +116,6 @@ async function toggleAdvisor(
 
 const ADVISOR_TOGGLES = ["", "toggle", "on", "off"];
 const ADVISOR_USAGE = "Usage: /advisor [on|off|status|dump [raw]|configure]";
-
-/** Next `browser.headless` value for a `/browser` argument, or `undefined` for an unknown one. */
-function nextBrowserHeadless(arg: string, current: boolean): boolean | undefined {
-	if (!arg) return !current;
-	if (arg === "headless" || arg === "hidden") return true;
-	if (arg === "visible" || arg === "show" || arg === "headful") return false;
-}
 
 /** What `/copy <arg>` copies from the conversation, a "nothing to copy" message, or `undefined` for an unknown target. */
 function copyTarget(arg: string, ctx: InteractiveModeContext): { text: string; status: string } | string | undefined {
@@ -446,59 +436,6 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			const wasHosting = ctx.collabHost !== undefined;
 			await ctx.collabController.stop("host stopped");
 			ctx.showStatus(wasHosting ? "Collab stopped" : "Not in a collab session");
-		}),
-	},
-	{
-		name: "browser",
-		icon: "globe",
-		description: "Toggle browser eval-prelude headless vs visible mode",
-		acpInputHint: "[headless|visible]",
-		subcommands: subcommands({
-			headless: "Switch to headless mode",
-			visible: "Switch to visible mode",
-		}),
-		allowArgs: true,
-		getTuiAutocompleteDescription: runtime => {
-			if (!cfgBrowserEnabled.get(runtime.ctx.settings)) return "Browser: disabled";
-			return cfgBrowserHeadless.get(runtime.ctx.settings) ? "Browser: headless" : "Browser: visible";
-		},
-		handle: async (command, runtime) => {
-			if (!cfgBrowserEnabled.get(runtime.settings)) {
-				return usage("Browser capability is disabled (enable in settings).", runtime);
-			}
-			const next = nextBrowserHeadless(command.args.toLowerCase(), cfgBrowserHeadless.get(runtime.settings));
-			if (next === undefined) return usage("Usage: /browser [headless|visible]", runtime);
-			cfgBrowserHeadless.set(runtime.settings, next);
-			try {
-				await applyBrowserModeChange(next);
-			} catch (err) {
-				// Setting was already mutated; surface the failure so the
-				// user knows the browser is in an inconsistent state.
-				await runtime.output(
-					`Browser mode set to ${next ? "headless" : "visible"}, but applying it failed: ${errorMessage(err)}`,
-				);
-				return;
-			}
-			await runtime.output(`Browser mode: ${next ? "headless" : "visible"}`);
-		},
-		handleTui: thenClear(async (ctx, command) => {
-			if (!cfgBrowserEnabled.get(settings)) {
-				ctx.showWarning("Browser capability is disabled (enable in settings)");
-				return;
-			}
-			const next = nextBrowserHeadless(command.args.toLowerCase(), cfgBrowserHeadless.get(settings));
-			if (next === undefined) {
-				ctx.showStatus("Usage: /browser [headless|visible]");
-				return;
-			}
-			cfgBrowserHeadless.set(settings, next);
-			try {
-				await applyBrowserModeChange(next);
-			} catch (error) {
-				ctx.showWarning(`Failed to apply the browser mode: ${errorMessage(error)}`);
-				return;
-			}
-			ctx.showStatus(`Browser mode: ${next ? "headless" : "visible"}`);
 		}),
 	},
 	{

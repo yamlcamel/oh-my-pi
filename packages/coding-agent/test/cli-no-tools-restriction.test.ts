@@ -55,14 +55,10 @@ describe("--no-tools", () => {
 		await tempDir.remove();
 	});
 
-	it("enables only the named built-ins despite auto-learn, memory, Auto-QA, MCP, extension and custom tools", async () => {
-		// Auto-learn plus mnemopi is the profile that widened the list with
-		// manage_skill, learn, recall, retain, reflect and memory_edit.
+	it("enables only the named built-ins despite auto-learn, Auto-QA, MCP, extension and custom tools", async () => {
+		// Auto-learn is the profile that widened the list with manage_skill.
 		const settings = Settings.isolated({
 			"autolearn.enabled": true,
-			"memory.backend": "mnemopi",
-			"mnemopi.noEmbeddings": true,
-			"mnemopi.llmMode": "none",
 			"dev.autoqa": true,
 		});
 		const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));

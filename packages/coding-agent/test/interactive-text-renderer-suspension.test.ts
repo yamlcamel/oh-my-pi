@@ -72,7 +72,6 @@ describe("interactive extension suspension", () => {
 			cwd,
 			session.sessionManager,
 			modelRegistry,
-			undefined,
 			mode.settings,
 		);
 		Object.defineProperty(session, "extensionRunner", { configurable: true, get: () => runner });

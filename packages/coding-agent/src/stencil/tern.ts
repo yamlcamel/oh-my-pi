@@ -9,8 +9,8 @@
  * in another window, offline) keeps a token still good; `signed_out` drops it.
  */
 import { errorMessage, logger } from "@oh-my-pi/pi-utils";
-import { resolveTernPane } from "../tools/browser/tern/kind";
-import { TernError, TernSocketClient } from "../tools/browser/tern/wire";
+import { resolveTernPane } from "../tern/kind";
+import { TernError, TernSocketClient } from "../tern/wire";
 
 /** How long a token (or Tern having none) is taken as it is before Tern is asked again. */
 const RECHECK_MS = 60_000;

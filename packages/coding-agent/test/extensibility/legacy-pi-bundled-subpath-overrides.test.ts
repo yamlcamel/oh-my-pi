@@ -144,7 +144,6 @@ export const observed = [ui.isUiNode(runtime.jsx("text", { text: "x" })), typeof
 		"@oh-my-pi/pi-coding-agent/web/search/providers/xai",
 		"@oh-my-pi/pi-coding-agent/web/search/providers/tinyfish",
 		"@oh-my-pi/pi-coding-agent/web/search/providers/firecrawl",
-		"@oh-my-pi/pi-coding-agent/web/search/providers/duckduckgo",
 		"@oh-my-pi/pi-coding-agent/registry/agent-registry",
 		// `*` matches across `/`; a real extension (`quota-hud.ts`) broke on this nested key.
 		"@oh-my-pi/pi-coding-agent/slash-commands/helpers/active-oauth-account",

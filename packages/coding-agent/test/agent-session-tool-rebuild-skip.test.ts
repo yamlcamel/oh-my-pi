@@ -139,7 +139,7 @@ describe("AgentSession refreshMCPTools rebuild skipping", () => {
 
 	interface SessionOptions extends Pick<
 		AgentSessionConfig,
-		"getMcpServerInstructions" | "createVibeTools" | "skills" | "reconcileSettingsGatedTools"
+		"getMcpServerInstructions" | "skills" | "reconcileSettingsGatedTools"
 	> {
 		/** Rebuild stub; defaults to `tools:<names>`. Every call is counted by `rebuilds()`. */
 		rebuild?: (
@@ -228,7 +228,6 @@ describe("AgentSession refreshMCPTools rebuild skipping", () => {
 			settings: Settings.isolated({ "compaction.enabled": false }),
 			modelRegistry: { getApiKey: async () => "test-key" } as never,
 			toolRegistry,
-			createVibeTools: options.createVibeTools,
 			builtInToolNames: [...builtIns, ...extraTools].map(tool => tool.name),
 			setActiveToolNames: names => {
 				activeToolNames.clear();
@@ -360,31 +359,6 @@ describe("AgentSession refreshMCPTools rebuild skipping", () => {
 			},
 		};
 	}
-
-	it.each(["restore snapshot", "preserve active"] as const)(
-		"restores MCP tools after a failed vibe exit is retried (%s)",
-		async exit => {
-			const gate = rebuildGate(false);
-			const { session } = newSession({
-				rebuild: gate.rebuild,
-				createVibeTools: () => [basicTool("vibe_spawn", "Spawn")],
-			});
-			const beforeVibe = session.getEnabledToolNames();
-			await session.activateVibeTools(["read"]);
-			await session.refreshMCPTools([FETCH]);
-			expect(session.getActiveToolNames()).not.toContain(FETCH.name);
-
-			const leaveVibe = () =>
-				exit === "restore snapshot"
-					? session.deactivateVibeTools(beforeVibe)
-					: session.removeVibeToolsPreservingActive();
-			gate.arm(new Error("prompt rebuild failed"));
-			gate.release();
-			await expect(leaveVibe()).rejects.toThrow("prompt rebuild failed");
-			await leaveVibe();
-			expect(session.getActiveToolNames()).toContain(FETCH.name);
-		},
-	);
 
 	it("warns and keeps the stable winner when distinct MCP tools mint the same name", async () => {
 		const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});

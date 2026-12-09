@@ -26,7 +26,6 @@ import { formatDuration } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { closeDaemonClient, daemonClient, probeDaemon } from "../daemon/client";
 import type { DaemonClient, DaemonSignal, UnitSnapshot } from "../daemon/protocol";
-import { isSharedBrowserUnit, restartSharedBrowser } from "../tools/browser/shared-daemon";
 import { collectBoard, KILL_GRACE_MS, resolveUnit } from "./ps-data";
 
 export type PsAction = "list" | "info" | "logs" | "stop" | "kill" | "restart" | "send" | "mode";
@@ -58,9 +57,7 @@ export interface PsCommandArgs {
 	};
 }
 
-/** Project-shared browsers restart through their profile claim so Chromium does not reopen the previous pages. */
 async function restartUnit(client: DaemonClient, unit: UnitSnapshot): Promise<UnitSnapshot> {
-	if (isSharedBrowserUnit(unit)) return restartSharedBrowser(unit);
 	return (await client.request({ op: "restart", unit: unit.id })).unit;
 }
 

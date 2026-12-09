@@ -3,7 +3,6 @@ import { AgentRegistry } from "../registry/agent-registry";
 import type { AgentSession } from "../session/agent-session";
 import type { AgentSessionHandle } from "../session/agent-session-handle";
 import { clearApprovalGrants } from "../tools/approval-cache";
-import { VibeSessionRegistry } from "../vibe/runtime";
 import { clearSubmittedText } from "./helpers/draft";
 import { shutdownHandlerTui } from "./builtin-lifecycle";
 import { commandConsumed, usage } from "./helpers/parse";
@@ -24,13 +23,12 @@ function advisorUnsettledCount(session: AgentSessionHandle): number {
 }
 
 function turnIsUnsettled(session: AgentSessionHandle): boolean {
-	return !session.agent.isPaused && !VibeSessionRegistry.global().isBlockedOnPausedWorkers(session);
+	return !session.agent.isPaused;
 }
 
 /**
  * Outstanding work for the `/pause` screen. A subagent counts as a turn only
- * while it is live and neither parked nor waiting solely on pause-gated vibe
- * workers. Its task job is deduplicated against that same live set, so a
+ * while it is live and not parked. Its task job is deduplicated against that same live set, so a
  * pre-live or stale `running` ref still counts through its job. Advisors of the
  * root and every live subagent count.
  */

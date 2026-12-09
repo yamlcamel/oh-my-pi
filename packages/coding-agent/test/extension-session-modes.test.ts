@@ -187,23 +187,21 @@ describe("ctx.sessionModes in the interactive TUI", () => {
 	it("keeps the slash commands' conflicts, reports repeats as unchanged, and emits nothing for them", async () => {
 		const { session, modes, events } = await tui();
 		const tools = session.getEnabledToolNames();
-		expect(changed(await modes.set({ mode: "vibe", action: "enter" }))).toBe(true);
-		expect(changed(await modes.set({ mode: "vibe", action: "enter" }))).toBe(false);
-		expect(refusal(await modes.set({ mode: "plan", action: "enter" }))).toBe("conflict");
+		expect(changed(await modes.set({ mode: "plan", action: "enter" }))).toBe(true);
+		expect(changed(await modes.set({ mode: "plan", action: "enter" }))).toBe(false);
 		expect(refusal(await modes.set({ mode: "goal", action: "enter", objective: "ship" }))).toBe("conflict");
 		expect(events).toHaveLength(1);
-		expect(changed(await modes.set({ mode: "vibe", action: "exit" }))).toBe(true);
-		expect(session.getVibeModeState()).toBeUndefined();
+		expect(changed(await modes.set({ mode: "plan", action: "exit" }))).toBe(true);
+		expect(session.getPlanModeState()).toBeUndefined();
 		expect(session.getEnabledToolNames()).toEqual(tools);
-		expect(changed(await modes.set({ mode: "vibe", action: "exit" }))).toBe(false);
+		expect(changed(await modes.set({ mode: "plan", action: "exit" }))).toBe(false);
 		expect(events).toHaveLength(2);
 	});
 
-	it.each(["vibe", "goal"] as const)("unblocks /%s after a single /plan exit", async target => {
+	it.each(["goal"] as const)("unblocks /%s after a single /plan exit", async target => {
 		const { mode, modes } = await tui();
 		// Use the slash path so the test covers both the mode transition and the slash command's guard.
-		const enter = () =>
-			target === "vibe" ? mode.handleVibeModeCommand() : mode.handleGoalModeCommand("set Ship the release");
+		const enter = () => mode.handleGoalModeCommand("set Ship the release");
 
 		await mode.handlePlanModeCommand();
 		await enter();
@@ -381,7 +379,6 @@ describe("ctx.sessionModes in the interactive TUI", () => {
 		}
 		expect(modes.getState()).toEqual({
 			plan: { status: "inactive" },
-			vibe: { status: "inactive" },
 			goal: { status: "inactive" },
 			loop: { status: "inactive" },
 		});
@@ -410,10 +407,10 @@ describe("ctx.sessionModes in the interactive TUI", () => {
 
 		// A request racing the switch is refused instead of landing in either session.
 		const switching = session.newSession();
-		expect(refusal(await modes.set({ mode: "vibe", action: "enter" }))).toBe("busy");
+		expect(refusal(await modes.set({ mode: "plan", action: "exit" }))).toBe("busy");
 		await switching;
 		await Bun.sleep(0);
-		expect(modes.getState().vibe.status).toBe("inactive");
+		expect(modes.getState().plan.status).toBe("inactive");
 
 		changed(await modes.set({ mode: "plan", action: "enter" }));
 		await Bun.sleep(0);
@@ -432,7 +429,7 @@ describe("ctx.sessionModes in the interactive TUI", () => {
 			["active", "inactive"],
 		]);
 		expect(seenMidSwitch).toEqual([false]);
-		expect(changed(await modes.set({ mode: "vibe", action: "enter" }))).toBe(true);
+		expect(changed(await modes.set({ mode: "plan", action: "enter" }))).toBe(true);
 	});
 
 	it("repeats an extension's loop prompt after the turn it sent, and resumes a paused loop", async () => {

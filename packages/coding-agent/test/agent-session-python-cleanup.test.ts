@@ -221,7 +221,7 @@ describe("AgentSession python cleanup", () => {
 			() => {
 				const agentRegistry = new AgentRegistry();
 				vi.spyOn(agentRegistry, "register").mockImplementation(throwing("Agent registry failed"));
-				const settings = Settings.isolated({ "python.kernelMode": "session", "memory.backend": "local" });
+				const settings = Settings.isolated({ "python.kernelMode": "session" });
 				return { agentRegistry, settings };
 			},
 		],

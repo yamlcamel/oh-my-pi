@@ -17,7 +17,6 @@ import {
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
 import type { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
-import * as memoryBackendModule from "@oh-my-pi/pi-coding-agent/memory-backend";
 import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
 import {
 	type CreateAgentSessionOptions,
@@ -31,13 +30,7 @@ import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-sessi
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { cfgExternalThinking } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { cfgTaskMaxRecursionDepth } from "@oh-my-pi/pi-coding-agent/task/settings";
-import {
-	cfgFindEnabled,
-	cfgSecurityEnabled,
-	cfgSpeechgenEnabled,
-	cfgToolsCommands,
-} from "@oh-my-pi/pi-coding-agent/tools/settings";
-import { VIBE_TOOL_NAMES } from "@oh-my-pi/pi-coding-agent/tools/vibe";
+import { cfgFindEnabled, cfgSecurityEnabled, cfgToolsCommands } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { resetYieldTurnState } from "@oh-my-pi/pi-coding-agent/tools/yield";
 import { logger, removeSyncWithRetries, Snowflake, untilAborted } from "@oh-my-pi/pi-utils";
 import { bareSessionOptions } from "./helpers/sdk-bare-session";
@@ -630,17 +623,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		);
 	});
 
-	it("serializes complete memory-tool replacement with late extension activation", async () => {
-		const session = await open({ extensions: [lateExt(def("memory_race_lifecycle_tool"))] });
-		const gate = gatePresentation(session);
-		const emission = emitStart(session);
-		await gate.entered;
-		const memoryRefresh = session.applyMemoryBackend();
-		gate.release();
-		await Promise.all([emission, memoryRefresh]);
-		expect(session.getEnabledToolNames()).toContain("memory_race_lifecycle_tool");
-	});
-
 	it("keeps an explicitly disabled tool disabled when its extension re-registers it", async () => {
 		const name = "disabled_replacement_tool";
 		const session = await open({
@@ -986,52 +968,14 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		expect(session.getActiveToolNames()).not.toContain("write");
 	});
 
-	it("registers vibe tools only during explicit vibe activation and exposes parent Todo bookkeeping", async () => {
-		const session = await open();
-		const previousActive = session.getActiveToolNames();
-		const expectVibeTools = (present: boolean) => {
-			for (const name of VIBE_TOOL_NAMES) expect(session.getToolByName(name) !== undefined).toBe(present);
-		};
-		expectVibeTools(false);
-
-		await session.activateVibeTools(["read", "todo"]);
-		expectVibeTools(true);
-		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["todo", ...VIBE_TOOL_NAMES]));
-		const todo = session.getToolByName("todo")!;
-		await todo.execute("vibe-todo-init", { op: "init", list: [{ phase: "Work", items: ["Worker change"] }] });
-		await todo.execute("vibe-todo-done", { op: "done", task: "Worker change" });
-		expect(session.getTodoPhases()).toMatchObject([
-			{ name: "Work", tasks: [{ content: "Worker change", status: "completed" }] },
-		]);
-
-		await session.deactivateVibeTools(previousActive);
-		expectVibeTools(false);
-		expect(session.getActiveToolNames()).toEqual(previousActive);
-	});
-
-	it("keeps MCP refreshes out of the vibe director toolset and applies them on exit", async () => {
-		const session = await open();
-		const previousEnabled = session.getEnabledToolNames();
-		const mcpTool = mcpDef("mcp__vibe_refresh_lookup", "vibe_refresh", "lookup");
-		await session.activateVibeTools(["read"]);
-		const directorTools = session.getEnabledToolNames();
-		await session.refreshMCPTools([mcpTool]);
-		expect(session.getToolByName(mcpTool.name)).toBeDefined();
-		expect(session.getEnabledToolNames()).toEqual(directorTools);
-
-		await session.deactivateVibeTools(previousEnabled);
-		expect(session.getEnabledToolNames()).toEqual(expect.arrayContaining([...previousEnabled, mcpTool.name]));
-	});
-
 	it("rehydrates completed parent Todo work from persisted session history", async () => {
 		const tempDir = makeTempDir();
 		const sessionManager = SessionManager.create(tempDir, tempDir);
 		const session = await open({ sessionManager }, tempDir);
-		await session.activateVibeTools(["read", "todo"]);
 		const todo = session.getToolByName("todo")!;
 		const calls = [
-			["vibe-todo-init", { op: "init", list: [{ phase: "Worker flow", items: ["Reconcile worker result"] }] }],
-			["vibe-todo-done", { op: "done", task: "Reconcile worker result" }],
+			["todo-init", { op: "init", list: [{ phase: "Worker flow", items: ["Reconcile worker result"] }] }],
+			["todo-done", { op: "done", task: "Reconcile worker result" }],
 		] as const;
 		for (const [toolCallId, args] of calls) {
 			const result = await todo.execute(toolCallId, args);
@@ -1054,21 +998,9 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		]);
 	});
 
-	it("registers the xAI TTS tool only when enabled, as a mounted command", async () => {
-		const disabled = await open();
-		expect(disabled.getAllToolNames()).not.toContain("tts");
-		const enabled = await open({ settings: Settings.isolated({ "speechgen.enabled": true }) });
-		expect(mountedNames(enabled)).toContain("tts");
-		expect(enabled.getActiveToolNames()).not.toContain("tts");
-	});
-
 	it("keeps restricted host tool lists isolated from configured custom capabilities", async () => {
 		const configuredSettings = () =>
 			Settings.isolated({
-				modelRoles: { image: "openai/gpt-image-1" },
-				"generate_image.enabled": true,
-				"speechgen.enabled": true,
-				"memory.backend": "hindsight",
 				"autolearn.enabled": true,
 			});
 		const restricted = await open({
@@ -1094,26 +1026,16 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			settings: configuredSettings(),
 			extensions: [toolActivationExtension],
 			customTools: [sdkCustomTool],
-			toolNames: ["read", "generate_image"],
+			toolNames: ["read"],
 			requireYieldTool: true,
 			restrictToolNames: false,
 		});
 		// Without bash, ambient custom and extension capabilities present top-level.
 		expect(normal.getActiveToolNames()).toEqual(
-			expect.arrayContaining([
-				"read",
-				"yield",
-				"generate_image",
-				"learn",
-				"manage_skill",
-				"tts",
-				"default_active_tool",
-				"sdk_custom_tool",
-			]),
+			expect.arrayContaining(["read", "yield", "manage_skill", "default_active_tool", "sdk_custom_tool"]),
 		);
 		expect(normal.getActiveToolNames()).not.toContain("write");
 		expect(normal.getToolCommandEntries()).toEqual([]);
-		expect(normal.getAllToolNames()).toEqual(expect.arrayContaining(["recall", "retain", "reflect"]));
 	});
 
 	it("permits only explicitly named SDK custom tools when a restricted caller opts in", async () => {
@@ -1198,34 +1120,6 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		const revoked = await handlers.delete({ toolCallId: "sdk-write-revoked", path: revokedTarget } as never);
 		expect(revoked.isError).toBe(true);
 		expect(fs.existsSync(revokedTarget)).toBe(true);
-	});
-
-	it("revokes native Cursor mutations before a removal rebuild commits", async () => {
-		const tempDir = makeTempDir();
-		const target = path.join(tempDir, "revoked-during-rebuild.txt");
-		fs.writeFileSync(target, "keep me");
-		const rebuildStarted = Promise.withResolvers<void>();
-		const releaseRebuild = Promise.withResolvers<void>();
-		const { session, handlers } = await openCursorSession({}, tempDir);
-		cleanups.push(() => releaseRebuild.resolve());
-		vi.spyOn(memoryBackendModule, "resolveMemoryBackend").mockResolvedValue({
-			buildDeveloperInstructions: async () => {
-				rebuildStarted.resolve();
-				await releaseRebuild.promise;
-				return undefined;
-			},
-		} as never);
-
-		const deactivation = session.setActiveToolsByName(["read"]);
-		cleanups.push(() => deactivation.catch(() => undefined));
-		await rebuildStarted.promise;
-		expect(session.getActiveToolNames()).toContain("write");
-		const revoked = await handlers.delete({ toolCallId: "sdk-write-revoked-mid-rebuild", path: target } as never);
-		expect(revoked.isError).toBe(true);
-		expect(fs.existsSync(target)).toBe(true);
-		releaseRebuild.resolve();
-		await deactivation;
-		expect(session.getActiveToolNames()).not.toContain("write");
 	});
 
 	it("resolves bridge frame paths through the session's live cwd", async () => {
@@ -1405,20 +1299,9 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		cfgSecurityEnabled.override(selectedSettings, true);
 		await selected.reconcileBuiltinTools();
 		expect(selectedBuilds).toBe(selectedBefore + 1);
-		expect(selected.getActiveToolNames()).toContain("security_scan");
+		// security_scan is never offered, even with security.enabled.
+		expect(selected.getActiveToolNames()).not.toContain("security_scan");
 		expect(promptText(selected)).toContain("security://");
-	});
-
-	it("rebuilds the mounted command catalog when speechgen.enabled disables mounted tts", async () => {
-		const settings = Settings.isolated({ "tools.commands": true, "speechgen.enabled": true });
-		const session = await open({ settings });
-		expect(mountedNames(session)).toContain("tts");
-		expect(promptText(session)).toContain("`tts`");
-
-		cfgSpeechgenEnabled.override(settings, false);
-		await session.reconcileBuiltinTools();
-		expect(mountedNames(session)).not.toContain("tts");
-		expect(promptText(session)).not.toContain("`tts`");
 	});
 
 	it("rebuilds auto-learn prompt guidance when autolearn.enabled disables inactive built-in tools", async () => {

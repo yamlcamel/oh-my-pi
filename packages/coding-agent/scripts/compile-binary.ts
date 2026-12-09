@@ -5,7 +5,6 @@ import { APP_NAME, USER_AGENT, VERSION } from "@oh-my-pi/pi-utils/dirs";
 import { embeddedAddonFiles, type NativeEmbedTarget } from "../../natives/scripts/embed-native";
 import { author } from "../package.json" with { type: "json" };
 import { buildDocsIndexPayload } from "./generate-docs-index";
-import { embeddedRelayExtensionFiles } from "./embed-relay-extension";
 import { createJsonParsePlugin } from "./json-parse-plugin";
 import { createLegacyPiVirtualModulePlugin } from "./legacy-pi-virtual-module";
 import { brandWindowsExecutable, type WindowsBranding } from "./windows-branding";
@@ -66,10 +65,7 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 			entrypoints: [options.entrypoint],
 			root: options.repoRoot,
 			external: [...COMPILED_EXTERNAL_DEPENDENCIES],
-			files: {
-				...(options.native ? await embeddedAddonFiles(options.native) : {}),
-				...(await embeddedRelayExtensionFiles()),
-			},
+			files: options.native ? await embeddedAddonFiles(options.native) : {},
 			define: {
 				"process.env.PI_COMPILED": JSON.stringify("true"),
 				"process.env.PI_DOCS_EMBED": JSON.stringify((await buildDocsIndexPayload()).payload),

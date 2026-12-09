@@ -221,7 +221,6 @@ describe("readArgsCollapseIntoGroup", () => {
 		["issue://123"],
 		["pr://can1357/oh-my-pi/456"],
 		["agent://abc"],
-		["memory://root"],
 		["rule://name"],
 		["mcp://server/resource"],
 		["local://PLAN.md"],

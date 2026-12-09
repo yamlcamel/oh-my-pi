@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "bun:test";
 import { createRoot, effect } from "@oh-my-pi/pi-tui";
-import { cfgComputerEnabled } from "../src/tools/settings";
+import { cfgRatchetEnabled } from "../src/tools/settings";
 import { useModeHarness } from "./helpers/tcodingagen19";
 
 describe("InteractiveMode context figure after an eval-prelude toggle", () => {
@@ -17,7 +17,7 @@ describe("InteractiveMode context figure after an eval-prelude toggle", () => {
 		});
 		expect(h.mode.statusLine.facts().context.tokens).toBe(before);
 
-		cfgComputerEnabled.override(h.session.settings, true);
+		cfgRatchetEnabled.override(h.session.settings, true);
 		// Settled by the status line publishing the figure, not by a delay.
 		const shown = Promise.withResolvers<number>();
 		const stop = createRoot(dispose => {

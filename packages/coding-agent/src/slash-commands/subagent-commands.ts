@@ -13,7 +13,7 @@ export const SUBAGENT_COMMAND_OUTPUT_TYPE = "slash-command-output";
  * subagent's session.
  *
  * Host-only commands (lifecycle, plugins, account, collab), workspace
- * relocation (`/move`, `/wt`, `/add-dir`), main modes (`/plan`, `/vibe`,
+ * relocation (`/move`, `/wt`, `/add-dir`), main modes (`/plan`,
  * `/compact`), and mutating forms (such as `/usage reset`, which spends a saved
  * rate-limit reset, or `/jobs kill`, which cancels a running job) stay with the
  * main session. Commands with no text-mode handler (TUI-only dashboards) can

@@ -3518,64 +3518,6 @@ export class Settings {
 			}
 		}
 
-		// Map legacy `memories.enabled` boolean to the explicit `memory.backend`
-		// enum if the latter hasn't been set yet. Idempotent: subsequent
-		// migrations are no-ops once memory.backend is materialised.
-		const memoryBackendObj = raw.memory as Record<string, unknown> | undefined;
-		const memoryBackendSet = memoryBackendObj && typeof memoryBackendObj.backend === "string";
-		const memoriesObj = raw.memories as Record<string, unknown> | undefined;
-		if (!memoryBackendSet && memoriesObj && typeof memoriesObj.enabled === "boolean") {
-			const next = memoriesObj.enabled ? "local" : "off";
-			const memoryRoot = (memoryBackendObj ?? {}) as Record<string, unknown>;
-			memoryRoot.backend = next;
-			raw.memory = memoryRoot;
-		}
-
-		// Rename the legacy local `mnemosyne` memory backend to `mnemopi`.
-		// - `memory.backend: "mnemosyne"` now selects the renamed backend.
-		// - the top-level `mnemosyne` settings object becomes `mnemopi`.
-		// Idempotent: skips the object move once `mnemopi` is materialised.
-		if (memoryBackendObj && memoryBackendObj.backend === "mnemosyne") {
-			memoryBackendObj.backend = "mnemopi";
-		}
-		if ("mnemosyne" in raw && !("mnemopi" in raw)) {
-			raw.mnemopi = raw.mnemosyne;
-			delete raw.mnemosyne;
-		}
-
-		// hindsight: dynamicBankId/agentName -> scoping enum + bankId
-		// - dynamicBankId=true  → scoping="per-project" (closest semantic match;
-		//   the legacy `agent::project::channel::user` tuple was per-project in
-		//   practice — the channel/user env vars were rarely set).
-		// - hindsight.agentName was only used as the agent slot in the legacy
-		//   dynamic tuple; if the user customised it we surface it as the new
-		//   bankId base when no explicit bankId is set.
-		const hindsightObj = raw.hindsight as Record<string, unknown> | undefined;
-		if (hindsightObj) {
-			if ("dynamicBankId" in hindsightObj) {
-				if (!("scoping" in hindsightObj) && hindsightObj.dynamicBankId === true) {
-					hindsightObj.scoping = "per-project";
-				}
-				delete hindsightObj.dynamicBankId;
-			}
-			if ("agentName" in hindsightObj) {
-				const agentName = hindsightObj.agentName;
-				if (
-					!("bankId" in hindsightObj) &&
-					typeof agentName === "string" &&
-					agentName.trim().length > 0 &&
-					agentName !== "omp"
-				) {
-					hindsightObj.bankId = agentName;
-				}
-				delete hindsightObj.agentName;
-			}
-			// mentalModelRefreshIntervalMs removed: the mental-model block is now
-			// frozen for the session lifetime rather than re-listed on a timer that
-			// rewrote the cached prompt prefix mid-session (#11961).
-			delete hindsightObj.mentalModelRefreshIntervalMs;
-		}
-
 		// power.preventIdleSleep / power.preventSystemSleep / power.declareUserActive
 		// / power.preventDisplaySleep (four booleans) → power.sleepPrevention enum.
 		// The enum is cumulative: each level adds the flags of all lower levels.
@@ -4115,34 +4057,6 @@ export class Settings {
 			delete raw["exa.enableResearcher"];
 			delete raw["exa.enableWebsets"];
 		}
-
-		// computer.backend and model-specific controller routing were removed
-		// when the computer tool moved to one native desktop implementation.
-		const computerObj = isRecord(raw.computer) ? raw.computer : undefined;
-		if (computerObj && "backend" in computerObj) {
-			delete computerObj.backend;
-			if (Object.keys(computerObj).length === 0) {
-				delete raw.computer;
-			}
-		}
-		delete raw["computer.backend"];
-
-		// computer.backgroundFallback became computer.takeover, which added the
-		// opt-in `foreground` and `always` modes. `refuse` carries over; the old
-		// `takeover` is the default `fallback`, so it is dropped.
-		const computerSettings = isRecord(raw.computer) ? raw.computer : undefined;
-		const fallback = computerSettings?.backgroundFallback ?? raw["computer.backgroundFallback"];
-		if (fallback === "refuse" && computerSettings?.takeover === undefined && raw["computer.takeover"] === undefined) {
-			if (computerSettings) computerSettings.takeover = "refuse";
-			else raw.computer = { takeover: "refuse" };
-		}
-		if (computerSettings) {
-			delete computerSettings.backgroundFallback;
-			if (Object.keys(computerSettings).length === 0) delete raw.computer;
-		}
-		delete raw["computer.backgroundFallback"];
-
-		delete raw["hindsight.mentalModelRefreshIntervalMs"];
 
 		return raw;
 	}

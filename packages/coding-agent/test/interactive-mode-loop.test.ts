@@ -49,7 +49,6 @@ describe("InteractiveMode loop auto-submit", () => {
 		mode.onInputCallback?.({ text: "", cancelled: true, started: false });
 		await pendingInput;
 		pendingInput = undefined;
-		mode.vibeModeEnabled = false;
 		for (const key in busy) Reflect.deleteProperty(session, key);
 		vi.useRealTimers();
 		vi.restoreAllMocks();
@@ -86,13 +85,6 @@ describe("InteractiveMode loop auto-submit", () => {
 		});
 		mode.loopCondition = { command: "sleep 30", until: false };
 		return { pending, aborted: () => signal?.aborted };
-	}
-
-	function expectResetLoopDisabled(resolved: SubmittedUserInput[], showStatus: unknown): void {
-		expect(resolved).toHaveLength(0);
-		expect(mode.loopModeEnabled).toBe(false);
-		expect(mode.loopPrompt).toBeUndefined();
-		expect(showStatus).toHaveBeenCalledWith("Exit vibe mode before using reset loops. Loop mode disabled.");
 	}
 
 	// A paused run (`agent_pause` while background work holds it open) is not the
@@ -181,16 +173,6 @@ describe("InteractiveMode loop auto-submit", () => {
 		expect(resolved.map(input => input.text)).toEqual(["repeat after compact"]);
 	});
 
-	it("disables reset loops when vibe blocks the session transition", async () => {
-		cfgLoopMode.set(settings, "reset");
-		mode.vibeModeEnabled = true;
-		const showStatus = vi.spyOn(mode, "showStatus");
-		const resolved = armLoop("do not resubmit");
-
-		await tick();
-		expectResetLoopDisabled(resolved, showStatus);
-	});
-
 	it("reports waiting, running, paused, resumed, and disabled loop states", async () => {
 		const limit = { kind: "iterations", initial: 3, remaining: 3 } as const;
 		await mode.handleLoopCommand("3");
@@ -269,37 +251,6 @@ describe("InteractiveMode loop auto-submit", () => {
 				expect(aborted()).toBe(true);
 			},
 		);
-
-		// The pre-gate vibe guard is stale once the condition is awaiting; the loop
-		// must disable on the entering /vibe transition, settled or still activating.
-		it.each([
-			["after /vibe settles", true],
-			["while /vibe tool activation is in flight", false],
-		])("disables a reset loop when the condition resolves %s", async (_label, vibeSettles) => {
-			cfgLoopMode.set(settings, "reset");
-			const { pending } = inFlightCondition();
-			const clear = vi.spyOn(mode, "handleClearCommand");
-			const showStatus = vi.spyOn(mode, "showStatus");
-			const vibeGate = Promise.withResolvers<void>();
-			if (vibeSettles) vibeGate.resolve();
-			vi.spyOn(session, "activateVibeTools").mockImplementation(() => vibeGate.promise);
-			const resolved = armLoop("reset me");
-			await tick();
-
-			const vibeEnter = mode.handleVibeModeCommand();
-			if (vibeSettles) await vibeEnter;
-			else await tick(0);
-			expect(mode.vibeModeEnabled).toBe(vibeSettles);
-
-			pending.resolve({ kind: "continue" });
-			await tick(0);
-			expect(clear).not.toHaveBeenCalled();
-			expectResetLoopDisabled(resolved, showStatus);
-
-			vibeGate.resolve();
-			await vibeEnter;
-			expect(mode.vibeModeEnabled).toBe(true);
-		});
 	});
 
 	it("resubmits a /skill: prompt dispatched inline by the submit handler", async () => {

@@ -106,7 +106,6 @@ export function captureSessionState(session: AgentSession): PublishedSessionStat
 		ownSessionStats: toWireData(session.getSessionStatsWithoutAiu()),
 		advisorOverview: read.advisorOverview(session),
 		sessionAgents: read.sessionAgents(session),
-		hindsightActive: read.hindsightActive(session),
 		extensionRoots: isRpcProxy(extensionRoots) ? extensionRoots : toWireData(extensionRoots()),
 	};
 }

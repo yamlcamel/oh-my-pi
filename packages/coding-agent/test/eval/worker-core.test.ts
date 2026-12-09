@@ -10,7 +10,6 @@ import type {
 	WorkerInbound,
 	WorkerOutbound,
 } from "@oh-my-pi/pi-coding-agent/eval/js/worker-protocol";
-import { withPreludeArguments } from "@oh-my-pi/pi-coding-agent/tools/prelude-arguments";
 import { postmortem } from "@oh-my-pi/pi-utils";
 
 const SAME_REALM_RUN_ERROR = "Cannot run code while another same-realm JS runtime is running";
@@ -139,87 +138,6 @@ async function runProbe(source: string) {
 const moduleUrl = (rel: string) => JSON.stringify(pathToFileURL(path.resolve(import.meta.dir, rel)).href);
 
 describe("WorkerCore", () => {
-	it("keeps state and reports a late bridge rejection once without killing the worker", async () => {
-		const browserPrelude = withPreludeArguments(
-			await Bun.file(path.resolve(import.meta.dir, "../../src/tools/browser/prelude.js")).text(),
-		);
-		const { stdout, stderr, exitCode } = await runProbe(`
-import { WorkerCore } from ${moduleUrl("../../src/eval/js/worker-core.ts")};
-process.once("uncaughtException", () => process.exit(17));
-const messages = [];
-const listeners = new Set();
-const waiters = [];
-const transport = {
-	send(message) {
-		messages.push(message);
-		for (const waiter of [...waiters]) {
-			if (waiter.predicate(message)) {
-				waiters.splice(waiters.indexOf(waiter), 1);
-				waiter.resolve(message);
-			}
-		}
-	},
-	onMessage(handler) { listeners.add(handler); return () => listeners.delete(handler); },
-	close() {},
-};
-const send = message => { for (const listener of listeners) listener(message); };
-const waitFor = predicate => {
-	const { promise, resolve } = Promise.withResolvers();
-	waiters.push({ predicate, resolve });
-	return promise;
-};
-const snapshot = { cwd: process.cwd(), sessionId: "late-bridge",
-	preludes: [{ name: "browser", exports: ["browser"], source: ${JSON.stringify(browserPrelude)} }] };
-const run = (runId, code) => {
-	const result = waitFor(message => message.type === "result" && message.runId === runId);
-	send({ type: "run", runId, filename: "[" + runId + "].js", snapshot, code });
-	return result;
-};
-const core = new WorkerCore(transport, { mode: "isolated" });
-send({ type: "init", snapshot });
-await run("first", 'var kept = 42; var floating = Array.from({length: 13}, () => browser.tab("main").waitForDownload()); throw new Error("Tab is busy");');
-for (let index = 0; index < 257; index++) await run("evict-" + index, "");
-const calls = messages.filter(message => message.type === "tool-call");
-if (calls.length !== 13) throw new Error("expected thirteen pending browser calls");
-const rejectCall = async pending => {
-	const warning = waitFor(message => message.type === "log" && message.msg.includes("finished eval cell"));
-	send({ type: "tool-reply", id: pending.id, reply: { ok: false, error: { name: "ToolError", message: "timed out" } } });
-	await warning;
-};
-for (const pending of calls.slice(0, 12)) await rejectCall(pending);
-const gateCall = waitFor(message => message.type === "tool-call" && message.runId === "second");
-const second = run("second", 'await __omp_call_tool__("read", {}); print(kept);');
-const gate = await gateCall;
-await rejectCall(calls[12]);
-send({ type: "tool-reply", id: gate.id, reply: { ok: true, value: null } });
-await second;
-await run("third", "print(kept);");
-await run("fourth", "print(kept);");
-core.dispose();
-console.log(JSON.stringify(messages));
-`);
-		expect(exitCode, stderr).toBe(0);
-		const messages: WorkerOutbound[] = JSON.parse(stdout);
-		expect(
-			messages.filter(message => message.type === "result" && !message.runId.startsWith("evict-")),
-		).toMatchObject([
-			{ runId: "first", ok: false },
-			{ runId: "second", ok: true },
-			{ runId: "third", ok: true },
-			{ runId: "fourth", ok: true },
-		]);
-		const text = messages.filter(message => message.type === "text");
-		const notices = text.filter(message => message.chunk.includes("at browser.call"));
-		expect(notices).toHaveLength(11);
-		expect(notices.filter(message => message.runId === "second")).toHaveLength(10);
-		expect(notices.filter(message => message.runId === "third")).toHaveLength(1);
-		expect(notices.every(message => message.chunk.includes("[first].js"))).toBe(true);
-		expect(text.filter(message => message.chunk.includes("more late rejections"))).toMatchObject([
-			{ runId: "second", chunk: expect.stringContaining("2 more late rejections") },
-		]);
-		expect(text.filter(message => message.chunk === "42\n")).toHaveLength(3);
-	});
-
 	it("delivers a completion handle id after its creating cell finishes", async () => {
 		const harness = createWorkerHarness();
 		const snapshot = snap(`late-handle-${crypto.randomUUID()}`);

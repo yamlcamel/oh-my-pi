@@ -193,7 +193,7 @@ describe("system prompt templates", () => {
 				toolNames: [tool],
 				mountedCommands: [{ name: command, summary }],
 				toolCommandDocs: docs,
-				evalPreludes: [{ name: "computer", guidance: "COMPUTER-GUIDANCE" }],
+				evalPreludes: [{ name: "ratchet", guidance: "RATCHET-GUIDANCE" }],
 			});
 
 		const first = await live("read", "fetch", "fetches the first source", "command docs v1");
@@ -206,9 +206,8 @@ describe("system prompt templates", () => {
 			expect(result.text).toContain(`TOOLS=${tools}`);
 			expect(result.text).toContain(`COMMANDS=${commands}`);
 			expect(result.text).toContain(`DOCS=${docs}`);
-			expect(result.text).toContain("COMPUTER=enabled");
 			expect(result.text).toContain("<workstation>");
-			expect(result.text).toContain("COMPUTER-GUIDANCE");
+			expect(result.text).toContain("RATCHET-GUIDANCE");
 			expect(result.toolCommandCatalogNames).toEqual([catalog]);
 		}
 		expect(second.text).not.toContain("command docs v1");

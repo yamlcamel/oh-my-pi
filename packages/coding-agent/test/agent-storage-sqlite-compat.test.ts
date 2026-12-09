@@ -1,6 +1,5 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { closeMemoryDb, openMemoryDb } from "@oh-my-pi/pi-coding-agent/memories/storage";
 import { AgentStorage, SCHEMA_VERSION } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
 import { UsageCounter } from "@oh-my-pi/pi-coding-agent/utils/usage-counter";
 import { TempDir } from "@oh-my-pi/pi-utils";
@@ -246,14 +245,13 @@ it("accumulates per-name usage counts per kind and survives a reopen", async () 
 // An omp start must not fail because another omp process holds agent.db's write lock: a start that
 // finds the schema current only reads it. AgentStorage.open's auth-store init used to run an
 // `INSERT OR IGNORE` on every open, so a peer's long write exhausted the BUSY retries.
-it("opens a current AgentStorage and memory schema under a peer's write lock without waiting", async () => {
+it("opens a current AgentStorage schema under a peer's write lock without waiting", async () => {
 	const path = dbPath();
 	const created = await AgentStorage.open(path);
 	created.recordModelUsage("anthropic/claude-test");
 	// The credential store opens lazily; create its schema now so the locked open below finds it current.
 	expect(await created.listAuthCredentials()).toEqual([]);
 	AgentStorage.close();
-	closeMemoryDb(openMemoryDb(path));
 
 	const peer = new Database(path);
 	try {
@@ -264,7 +262,6 @@ it("opens a current AgentStorage and memory schema under a peer's write lock wit
 		const storage = await AgentStorage.open(path);
 		expect(storage.getModelUsageOrder()).toEqual(["anthropic/claude-test"]);
 		expect(await storage.listAuthCredentials()).toEqual([]);
-		closeMemoryDb(openMemoryDb(path));
 	} finally {
 		peer.run("ROLLBACK");
 		peer.close();

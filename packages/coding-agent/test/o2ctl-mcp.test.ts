@@ -14,7 +14,7 @@ import * as openUtils from "@oh-my-pi/pi-coding-agent/utils/open";
 import type { MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
 import { runO2ctlCommand } from "@oh-my-pi/pi-coding-agent/o2ctl/index";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import * as ternUserPage from "@oh-my-pi/pi-coding-agent/tools/browser/tern/user-page";
+import * as ternUserPage from "@oh-my-pi/pi-coding-agent/tern/user-page";
 
 const SHELL_CWD = path.resolve("/work/project");
 const BOTH = { services: true, mcp: true };

@@ -5,7 +5,6 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { CompactionCancelledError } from "@oh-my-pi/pi-agent-core/compaction";
 import { errorMessage, logger, setProjectDir } from "@oh-my-pi/pi-utils";
 import { type CwdRescopeOptions, rescopeSessionToCwd } from "../session/cwd-rescope";
-import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../memory-backend";
 import type { InteractiveModeContext } from "../modes/types";
 import { continuesConversation } from "../modes/utils/conversation-position";
 import { COMPACT_MODES, findCompactMode, type ParsedCompactArgs, parseCompactArgs } from "../session/compact-modes";
@@ -335,52 +334,6 @@ async function resolvePinTarget(
 	return runtime.sessionManager.getSessionId() || usage(`No active session to ${verb}.`, runtime);
 }
 
-/** `/memory` in ACP mode; the TUI has its own controller. */
-async function handleMemory(command: ParsedSlashCommand, runtime: SlashCommandRuntime): Promise<SlashCommandResult> {
-	const { session, settings, cwd } = runtime;
-	const verb = (command.args.trim().split(/\s+/)[0] ?? "").toLowerCase() || "view";
-	const backend = await resolveMemoryBackend(settings);
-	const agentDir = settings.getAgentDir();
-	switch (verb) {
-		case "view": {
-			const payload = await backend.buildDeveloperInstructions(agentDir, cwd, settings, session);
-			await runtime.output(payload || "Memory payload is empty.");
-			return;
-		}
-		case "clear":
-		case "reset":
-			await backend.clear(agentDir, cwd, session);
-			await session.refreshBaseSystemPrompt();
-			await runtime.output("Memory cleared.");
-			return;
-		case "enqueue":
-		case "rebuild":
-		case "sync":
-			await backend.enqueue(agentDir, cwd, session);
-			await runtime.output(verb === "sync" ? "Memory consolidation ran." : "Memory consolidation enqueued.");
-			return;
-		case "queue": {
-			const payload = await backend.queuePreview?.({ agentDir, cwd, session });
-			await runtime.output(payload ?? `Memory queue is not available for the ${backend.id} backend.`);
-			return;
-		}
-		case "stats":
-		case "diagnose": {
-			const hook = verb === "stats" ? backend.stats : backend.diagnose;
-			const payload = await hook?.(agentDir, cwd, session);
-			await runtime.output(payload ?? memoryStatsUnavailableMessage(backend.id, verb));
-			return;
-		}
-		case "mm":
-			return usage(
-				"Mental-model maintenance via /memory mm is unsupported in ACP mode; use the hindsight HTTP API directly.",
-				runtime,
-			);
-		default:
-			return usage("Usage: /memory <view|stats|diagnose|clear|reset|enqueue|rebuild|queue|sync>", runtime);
-	}
-}
-
 /** `/rename [title]` in ACP mode: set the typed title, or generate one (in the background when the host supports it). */
 async function handleRename(command: ParsedSlashCommand, runtime: SlashCommandRuntime): Promise<void> {
 	const { session, sessionManager } = runtime;
@@ -662,34 +615,6 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 			const tool = command.args.trim();
 			return tool ? ctx.runDebugTool(tool) : ctx.showDebugSelector();
 		}),
-	},
-	{
-		name: "memory",
-		icon: "memory",
-		description: "Inspect and operate memory maintenance",
-		acpDescription: "Manage memory",
-		acpInputHint: "<subcommand>",
-		subcommands: subcommands({
-			view: "Show current memory injection payload",
-			stats: "Show memory backend statistics",
-			diagnose: "Run memory backend diagnostics",
-			queue: "Show pending memory deltas awaiting consolidation",
-			sync: "Run memory consolidation now",
-			clear: "Clear persisted memory data and artifacts",
-			reset: "Alias for clear",
-			enqueue: "Enqueue memory consolidation maintenance",
-			rebuild: "Alias for enqueue",
-			"mm list": "List mental models on the active bank",
-			"mm show": "Show one mental model (id required)",
-			"mm refresh": "Refresh auto-refresh models bank-wide, or one model by id",
-			"mm history": "Diff the change history of a mental model",
-			"mm seed": "Create any built-in mental models that are missing",
-			"mm delete": "Delete a mental model from the bank (id required)",
-			"mm reload": "Re-pull the cached <mental_models> block",
-		}),
-		allowArgs: true,
-		handle: handleMemory,
-		handleTui: clearThen((ctx, command) => ctx.handleMemoryCommand(command.text)),
 	},
 	{
 		name: "rename",

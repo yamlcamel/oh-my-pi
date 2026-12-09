@@ -10,7 +10,6 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/exten
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { SessionMemory } from "@oh-my-pi/pi-coding-agent/session/session-memory";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { assistantMsg } from "./utilities";
@@ -391,19 +390,6 @@ describe("AgentSession.newSession boundary", () => {
 		}
 		return observed;
 	}
-
-	it("starts the new session and keeps answering when its memory context reset fails", async () => {
-		const { agent, session } = await createHarness();
-		const reset = spyOn(SessionMemory.prototype, "resetContextForNewTranscript").mockRejectedValueOnce(
-			new Error("memory prompt rebuild failed"),
-		);
-		try {
-			expect(await session.newSession()).toBe(true);
-		} finally {
-			reset.mockRestore();
-		}
-		expect(await forwardedEvents(agent, session, "after reset failure")).toContain("message_end");
-	});
 
 	it("reports a failure after the commit and still answers in the new session", async () => {
 		const { agent, session, sessionManager } = await createHarness();

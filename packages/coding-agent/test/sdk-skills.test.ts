@@ -270,23 +270,6 @@ describe("createAgentSession skills option", () => {
 		).rejects.toThrow(/Unknown skill/);
 	});
 
-	it("learn hot-registers minted managed skills in the active session", async () => {
-		const session = await createSession({
-			agentDir: useHomeAgentDir(),
-			settings: skillsSettings({ "autolearn.enabled": true, "memory.backend": "local" }),
-		});
-		await session.getToolByName("learn")!.execute("learn-skill-create", {
-			memory: "Use learned-managed-skill immediately in the same session.",
-			skill: {
-				action: "create",
-				name: "learned-managed-skill",
-				description: "Minted by learn during the active session.",
-				body: "# Learned Managed Skill\n\nAvailable immediately via skill://.",
-			},
-		});
-		await expectHotRegistered(session, "learned-managed-skill", "# Learned Managed Skill");
-	});
-
 	it.each<[string, Skill[]]>([
 		["empty (--no-skills)", []],
 		[

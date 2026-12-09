@@ -170,8 +170,6 @@ export interface SchemeHost {
 	skillUriAccess: boolean;
 	/** Number of rulebook rules addressable through rule://. */
 	ruleCount: number;
-	/** Active `memory.backend` id; undefined when memory is off. */
-	memoryBackend?: string;
 	securityEnabled: boolean;
 	/** The user approves `cfg://` writes for this session (top-level TUI session). */
 	settingsApproval: boolean;

@@ -403,30 +403,6 @@
 			"types": "./src/mcp/host/*.ts",
 			"import": "./src/mcp/host/*.ts"
 		},
-		"./memories": {
-			"types": "./src/memories/index.ts",
-			"import": "./src/memories/index.ts"
-		},
-		"./memories/*": {
-			"types": "./src/memories/*.ts",
-			"import": "./src/memories/*.ts"
-		},
-		"./memory-backend": {
-			"types": "./src/memory-backend/index.ts",
-			"import": "./src/memory-backend/index.ts"
-		},
-		"./memory-backend/*": {
-			"types": "./src/memory-backend/*.ts",
-			"import": "./src/memory-backend/*.ts"
-		},
-		"./hindsight": {
-			"types": "./src/hindsight/index.ts",
-			"import": "./src/hindsight/index.ts"
-		},
-		"./hindsight/*": {
-			"types": "./src/hindsight/*.ts",
-			"import": "./src/hindsight/*.ts"
-		},
 		"./modes": {
 			"types": "./src/modes/index.ts",
 			"import": "./src/modes/index.ts"
@@ -576,7 +552,6 @@
 		"@oh-my-pi/pi-agent-core": "catalog:",
 		"@oh-my-pi/pi-ai": "catalog:",
 		"@oh-my-pi/pi-catalog": "catalog:",
-		"@oh-my-pi/pi-mnemopi": "catalog:",
 		"@oh-my-pi/pi-natives": "catalog:",
 		"@oh-my-pi/pi-tui": "catalog:",
 		"@oh-my-pi/pi-utils": "catalog:",
@@ -591,8 +566,6 @@
 		"@opentelemetry/sdk-logs": "catalog:",
 		"@opentelemetry/sdk-metrics": "catalog:",
 		"@opentelemetry/sdk-trace": "catalog:",
-		"axe-core": "4.14.1",
-		"puppeteer-core": "catalog:",
 		"yaml": "catalog:"
 	},
 	"devDependencies": {

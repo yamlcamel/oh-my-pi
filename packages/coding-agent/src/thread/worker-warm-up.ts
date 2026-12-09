@@ -48,7 +48,7 @@ export async function warmUpSubagentWorker({ cwd, settings, modelRegistry }: Sub
 		const { session } = await createAgentSession({
 			cwd,
 			agentDir,
-			settings: settings.overlay({ "memory.backend": "off", "autolearn.enabled": false }, { derived: true }),
+			settings: settings.overlay({ "autolearn.enabled": false }, { derived: true }),
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(cwd),
 			agentRegistry: new AgentRegistry(),

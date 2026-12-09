@@ -33,12 +33,6 @@ const PROVIDER_LOADERS: ProviderRegistry<SearchEngineId> = {
 	synthetic: () => import("./providers/synthetic").then(m => new m.SyntheticProvider()),
 	ollama: () => import("./providers/ollama").then(m => new m.OllamaProvider()),
 	searxng: () => import("./providers/searxng").then(m => new m.SearXNGProvider()),
-	duckduckgo: () => import("./providers/duckduckgo").then(m => new m.DuckDuckGoProvider()),
-	google: () => import("./providers/google").then(m => new m.GoogleProvider()),
-	ecosia: () => import("./providers/ecosia").then(m => new m.EcosiaProvider()),
-	startpage: () => import("./providers/startpage").then(m => new m.StartpageProvider()),
-	mojeek: () => import("./providers/mojeek").then(m => new m.MojeekProvider()),
-	public: () => import("./providers/public").then(m => new m.PublicWebProvider()),
 	hackernews: () => import("./providers/hackernews").then(m => new m.HackerNewsProvider()),
 };
 

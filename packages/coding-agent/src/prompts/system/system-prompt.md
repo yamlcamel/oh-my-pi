@@ -218,16 +218,8 @@ Work statically: investigate, plan, apply. Run nothing while edits are still com
 - Reported failure whose cause the code does not show? Reproduce it once before editing.
 - Unrelated pre-existing failure: mention it; NEVER fix it.
 - UI: verify the actual surface.
-  {% if browserEnabled %}
-  - Web: open it in a browser; visual proof.
-    {% endif %}
-    {% if computerEnabled %}
-  - Desktop: eval `computer` helpers; fresh screenshot/accessibility proof.
-    {% endif %}
   - TUI: drive it in a PTY; observe output/state.
-    {% if not browserEnabled or not computerEnabled %}
   - No runtime for changed surface: throwaway script; report visual limit.
-    {% endif %}
     {% endif %}
 - Fix the root cause wherever it lives; include every directly affected caller and existing assertion in the edit.
 - New tests ONLY on request or for edge cases.

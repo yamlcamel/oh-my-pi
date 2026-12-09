@@ -48,9 +48,7 @@ import { scanPrepaintArgv } from "./cli/prepaint";
 import { attachRestartSupervisor, superviseRestarts } from "./cli/restart-supervisor";
 import {
 	AUTO_UPDATE_WORKER_ARG,
-	COMPUTER_WORKER_ARG,
 	PARENT_WATCHDOG_WORKER_ARG,
-	MNEMOPI_STORE_WORKER_ARG,
 	STATS_ACTIVITY_WORKER_ARG,
 	SUBAGENT_WORKER_ARG,
 	TRANSCRIPT_INDEX_WORKER_ARG,
@@ -58,7 +56,6 @@ import {
 import type * as JsProcessEntry from "./eval/js/process-entry";
 import type { WorkerInbound as JsWorkerInbound, WorkerOutbound as JsWorkerOutbound } from "./eval/js/worker-protocol";
 import { DAEMON_WORKER_ARG } from "./daemon/protocol";
-import { MNEMOPI_EMBED_WORKER_ARG } from "./mnemopi/embed-protocol";
 import { prepareAcpTerminalAuthArgs } from "./modes/acp/terminal-auth";
 import { stopPendingStartupComposer } from "./modes/startup-frame";
 import { startParentWatchdog } from "./subprocess/parent-watchdog";
@@ -168,8 +165,6 @@ async function runSmokeTest(): Promise<void> {
 	const { smokeTestTinyTitleWorker } = await import("./tiny/title-client");
 	const { smokeTestSttWorker } = await import("./stt/asr-client");
 	const { smokeTestTtsWorker } = await import("./tts/tts-client");
-	const { smokeTestMnemopiEmbedWorker } = await import("./mnemopi/embed-client");
-	const { smokeTestMnemopiStoreWorker } = await import("./mnemopi/bank");
 	const { smokeTestStatsActivityWorker } = await import("./stats/activity-client");
 	const { smokeTestTranscriptIndexWorker } = await import("./session/transcript-index-client");
 	const { smokeTestJsEvalWorker } = await import("./eval/js/context-manager");
@@ -199,11 +194,7 @@ async function runSmokeTest(): Promise<void> {
 		await smokeTestTinyTitleWorker();
 		await smokeTestSttWorker();
 		await smokeTestJsEvalWorker();
-		const { smokeTestComputerWorker } = await import("./tools/computer/supervisor");
-		await smokeTestComputerWorker();
 		await smokeTestTtsWorker();
-		await smokeTestMnemopiEmbedWorker();
-		await smokeTestMnemopiStoreWorker();
 		await smokeTestDaemon();
 		await smokeTestSubagentWorker();
 	} finally {
@@ -215,7 +206,6 @@ async function runSmokeTest(): Promise<void> {
 const TINY_WORKER_ARG = "__omp_worker_tiny_inference";
 const STATS_SYNC_WORKER_ARG = "__omp_worker_stats_sync";
 const STATS_SPOTLIGHT_WORKER_ARG = "__omp_worker_stats_spotlight";
-const TAB_WORKER_ARG = "__omp_worker_tab";
 const JS_EVAL_WORKER_ARG = "__omp_worker_js_eval";
 const JS_EVAL_PROCESS_ARG = "__omp_worker_js_eval_process";
 const STT_WORKER_ARG = "__omp_worker_stt";
@@ -254,19 +244,6 @@ async function runWorkerEntrypoint(arg: string | undefined): Promise<boolean> {
 	// before binding the selected worker's real handler so the parent's
 	// synchronous `init` survives. The dynamically imported tab/eval modules
 	// consume the same inbox after their module evaluation begins.
-	if (arg === TAB_WORKER_ARG) {
-		const parentPort = getWorkerParentPort();
-		if (parentPort) installWorkerInbox(parentPort);
-		await import("./tools/browser/tab-worker-entry");
-		return true;
-	}
-	if (arg === COMPUTER_WORKER_ARG) {
-		const parentPort = getWorkerParentPort();
-		if (parentPort) installWorkerInbox(parentPort);
-		const { startComputerWorker } = await import("./tools/computer/worker-entry");
-		startComputerWorker();
-		return true;
-	}
 	if (arg === JS_EVAL_WORKER_ARG) {
 		const parentPort = getWorkerParentPort();
 		if (parentPort) installWorkerInbox(parentPort);
@@ -303,17 +280,6 @@ async function runWorkerEntrypoint(arg: string | undefined): Promise<boolean> {
 	if (arg === TTS_WORKER_ARG) {
 		const { runTtsWorker } = await import("./tts/tts-worker");
 		await runTtsWorker();
-		return true;
-	}
-	if (arg === MNEMOPI_EMBED_WORKER_ARG) {
-		const { startMnemopiEmbedWorker } = await import("./mnemopi/embed-worker");
-		await startMnemopiEmbedWorker();
-		return true;
-	}
-	if (arg === MNEMOPI_STORE_WORKER_ARG) {
-		const parentPort = getWorkerParentPort();
-		if (parentPort) installWorkerInbox(parentPort);
-		await import("./mnemopi/store-worker");
 		return true;
 	}
 	if (arg === STATS_ACTIVITY_WORKER_ARG) {

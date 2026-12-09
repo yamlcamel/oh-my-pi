@@ -262,9 +262,6 @@ describe("read PDF page screenshots", () => {
 		const render = vi.spyOn(pdfRead, "renderPdfPageScreenshot").mockResolvedValue({
 			dest: path.join(dir, "rendered.png"),
 			mimeType: "image/png",
-			bytes: PNG.byteLength,
-			width: 1,
-			height: 1,
 		});
 		const tool = new ReadTool(session());
 		for (const [readPath, page] of [

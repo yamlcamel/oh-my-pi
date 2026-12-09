@@ -14,7 +14,6 @@ import { adoptService } from "../../src/launch/services";
 import { cfgLaunchOwnerNotifications } from "../../src/tools/settings";
 import { BashTool } from "../../src/tools/bash";
 import { WriteTool } from "../../src/tools/write";
-import { sharedBrowserDaemonName } from "../../src/tools/browser/shared-daemon";
 import type { ToolSession } from "../../src/tools";
 import type { UnitSnapshot } from "@oh-my-pi/pi-coding-agent/daemon/daemon-types";
 
@@ -748,32 +747,6 @@ describe("bash services via proc://", () => {
 			// The key is forgotten: a second reconnect does not retake it.
 			reconnect?.();
 			expect(open).toHaveBeenCalledTimes(1);
-		} finally {
-			spy.mockRestore();
-		}
-	});
-
-	it("refuses to detach the project-shared browser, which the daemon would relaunch on an unprepared profile", async () => {
-		const name = sharedBrowserDaemonName(true);
-		const daemon = serviceUnit(name, { id: "shared", state: "ready", readyAt: Date.now() });
-		const operations: DaemonOp["op"][] = [];
-		const client = stubClient(async operation => {
-			operations.push(operation.op);
-			if (operation.op === "list") return { units: [daemon] };
-			if (operation.op === "describe") return { unit: daemon };
-			// The real daemon answers by relaunching the browser as a detached process.
-			if (operation.op === "mode")
-				return { unit: { ...daemon, policy: { ...daemon.policy, hold: "detached", survive: "detached" } } };
-			throw new Error(`Unexpected daemon op ${operation.op}`);
-		});
-		const spy = vi.spyOn(daemonClient, "daemonClient").mockResolvedValue(client);
-		try {
-			await rejectionMessage(
-				new ProcProtocolHandler().write(parseProc(`${name}/mode`), "detached", {
-					session: toolSession(),
-				}),
-			);
-			expect(operations).not.toContain("mode");
 		} finally {
 			spy.mockRestore();
 		}

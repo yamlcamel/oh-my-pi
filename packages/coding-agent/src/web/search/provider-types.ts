@@ -33,12 +33,6 @@ export const SEARCH_PROVIDER_LABELS = {
 	synthetic: "Synthetic",
 	ollama: "Ollama",
 	searxng: "SearXNG",
-	startpage: "Startpage",
-	duckduckgo: "DuckDuckGo",
-	ecosia: "Ecosia",
-	google: "Google",
-	mojeek: "Mojeek",
-	public: "Public Web",
 	hackernews: "Hacker News",
 } as const;
 

@@ -13,18 +13,18 @@ describe("credential settings", () => {
 		}
 		expect(lookup("searxng.basicPassword")?.isCredential).toBe(true);
 		// UI-visible credentials render masked: there is no separate UI-only flag to drift.
-		for (const key of ["hindsight.apiToken", "mnemopi.embeddingApiKey", "mnemopi.llmApiKey"] as const) {
+		for (const key of ["live.apiKey"] as const) {
 			expect(lookup(key)?.isCredential).toBe(true);
 			const def = getSettingDef(createSettingsHost().entries, key);
 			expect(def?.type).toBe("text");
 			expect(def && "secret" in def ? def.secret : undefined).toBe(true);
 		}
-		// Token-budget settings read like credentials by name but are plain values; the Hindsight URL is an endpoint.
+		// Token-budget settings read like credentials by name but are plain values; the live URL is an endpoint.
 		for (const key of [
 			"compaction.thresholdTokens",
 			"display.showTokenUsage",
 			"autoResume",
-			"hindsight.apiUrl",
+			"live.endpoint",
 		] as const) {
 			expect(lookup(key)?.isCredential).toBe(false);
 		}
@@ -67,16 +67,16 @@ describe("config list output", () => {
 		expect(JSON.parse(raw)["searxng.token"]).not.toHaveProperty("redacted");
 	});
 
-	it("leaves the Hindsight server URL readable beside its masked token", async () => {
-		const url = "https://hindsight.example.test";
-		await set("hindsight.apiUrl", url);
-		await set("hindsight.apiToken", SECRET);
+	it("leaves the live endpoint URL readable beside its masked key", async () => {
+		const url = "https://live.example.test";
+		await set("live.endpoint", url);
+		await set("live.apiKey", SECRET);
 		const { human } = await lists();
-		expect(human).toContain(`hindsight.apiUrl = ${url}`);
-		expect(human).toContain("hindsight.apiToken = ********");
+		expect(human).toContain(`live.endpoint = ${url}`);
+		expect(human).toContain("live.apiKey = ********");
 		expect(human).not.toContain(SECRET);
 		const parsed = await runConfigJson<Record<string, unknown>>({ action: "list", flags: {} });
-		expect(parsed["hindsight.apiUrl"]).toMatchObject({ value: url });
-		expect(parsed["hindsight.apiToken"]).toMatchObject({ redacted: true });
+		expect(parsed["live.endpoint"]).toMatchObject({ value: url });
+		expect(parsed["live.apiKey"]).toMatchObject({ redacted: true });
 	});
 });

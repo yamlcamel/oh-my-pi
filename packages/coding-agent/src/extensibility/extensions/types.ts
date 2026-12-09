@@ -107,7 +107,6 @@ import type { ExecOptions, ExecResult } from "../../exec/exec";
 import type * as PiCodingAgent from "../../index";
 import type { LocalProtocolOptions } from "../../internal-urls/local-protocol";
 import type { LoopLimitConfig } from "../../modes/loop-limit";
-import type { MemoryRuntimeContext } from "../../memory-backend";
 import type { AsyncJobManagerApi } from "../../async/job-manager";
 import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/agent-session";
 import type { ExtensionAgentAccess } from "./agent-run";
@@ -1063,7 +1062,7 @@ export interface ExtensionContext {
 	 */
 	openPlanReview(): Promise<boolean>;
 	/**
-	 * Query and control the built-in plan, vibe, goal, and loop modes. Interactive (TUI) sessions
+	 * Query and control the built-in plan, goal, and loop modes. Interactive (TUI) sessions
 	 * only: `undefined` in print, JSON, RPC, and ACP modes and in subagents.
 	 */
 	sessionModes?: ExtensionSessionModes;
@@ -1140,8 +1139,6 @@ export interface ExtensionContext {
 		spec: ExtensionAgentSpec,
 		run: (agent: ExtensionAgentRunContext) => Promise<string>,
 	): Promise<ExtensionAgentStarted>;
-	/** Structured memory runtime for status/search/save across the configured backend. */
-	memory?: MemoryRuntimeContext;
 	/** `/annotate` as an API: build or collect annotation feedback on text and diffs. */
 	annotations: ExtensionAnnotationsAPI;
 	/**
@@ -1791,7 +1788,7 @@ export interface PlanReviewResolvedEvent {
  * loop it replaces that text, and on a paused loop `enter` resumes it.
  */
 export type SessionModeRequest =
-	| { mode: "plan" | "vibe"; action: "enter" | "exit" }
+	| { mode: "plan"; action: "enter" | "exit" }
 	| { mode: "goal"; action: "enter"; objective: string; tokenBudget?: number }
 	| { mode: "goal"; action: "pause" | "resume" | "drop" }
 	| { mode: "loop"; action: "enter"; prompt?: string; limit?: LoopLimitConfig; condition?: LoopConditionConfig }
@@ -1800,7 +1797,6 @@ export type SessionModeRequest =
 /** Detached snapshot of the built-in session modes. */
 export interface SessionModeState {
 	plan: { status: "inactive" | "active"; planFilePath?: string };
-	vibe: { status: "inactive" | "active" };
 	goal: { status: "inactive" | "active" | "paused"; objective?: string; tokenBudget?: number };
 	loop: { status: "inactive" | "active" | "paused" };
 }

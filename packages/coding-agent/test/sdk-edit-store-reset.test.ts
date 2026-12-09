@@ -30,8 +30,6 @@ describe("sdk edit-store session reset", () => {
 		const dir = kit.dir.path();
 		const settings = Settings.isolated({
 			"async.enabled": false,
-			"browser.enabled": false,
-			"computer.enabled": false,
 			"compaction.enabled": false,
 			"todo.enabled": false,
 		});

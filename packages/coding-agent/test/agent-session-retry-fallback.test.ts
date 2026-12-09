@@ -22,7 +22,6 @@ import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensi
 import { USER_INTERRUPT_LABEL, convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { cfgRetryUsageReservePolicy } from "@oh-my-pi/pi-coding-agent/session/settings";
-import { computerTurnInFlight, registerComputerController } from "@oh-my-pi/pi-coding-agent/tools/computer/supervisor";
 import { editVariantForModel } from "@oh-my-pi/pi-coding-agent/utils/edit-mode";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import {
@@ -930,54 +929,6 @@ describe("AgentSession retry fallback", () => {
 			{ type: "retry_fallback_succeeded", model: MINI, role: "default" },
 		]);
 		expect([...events("retry_fallback_applied"), ...events("retry_fallback_succeeded")]).toMatchObject(seen);
-	});
-
-	it("confirms before crossing models when every pooled account is inside reserve, letting the computer display sleep meanwhile", async () => {
-		stubAnthropicUsage(h.registry, () => ({
-			state: "reserve",
-			accounts: [
-				account(1, "reserve", { remainingFraction: 0.08 }),
-				account(2, "reserve", { selected: true, remainingFraction: 0.02 }),
-			],
-		}));
-		const { session, requested } = h.fallback({
-			chains: [MINI],
-			settings: { ...RESERVE_CONFIRM, "retry.usageReservePct": 10 },
-		});
-		const owner = session.getEvalKernelOwnerId();
-		const releases: number[] = [];
-		const unregister = registerComputerController(owner, {
-			async run() {
-				throw new Error("not used");
-			},
-			async capabilities() {
-				return undefined;
-			},
-			releaseDisplay(computerTurn) {
-				releases.push(computerTurn);
-			},
-			async reset() {},
-			async close() {},
-		});
-		let asked: { turn: number | undefined; releases: number[] } | undefined;
-		const confirmFallback = vi.fn(async () => {
-			asked = { turn: computerTurnInFlight(owner), releases: [...releases] };
-			return true;
-		});
-		session.setUsageFallbackConfirmer(confirmFallback);
-		try {
-			await turn(session, "Keep working on the same task");
-		} finally {
-			unregister();
-		}
-
-		expect(confirmFallback).toHaveBeenCalledWith(
-			{ from: SONNET, to: MINI, remainingPercent: 2 },
-			expect.any(AbortSignal),
-		);
-		expect(requested).toEqual([MINI]);
-		expect(asked).toEqual({ turn: undefined, releases: [1] });
-		expect(releases).toEqual([1, 2]);
 	});
 
 	it("keeps a declined reserve fallback until the selected account recovers", async () => {

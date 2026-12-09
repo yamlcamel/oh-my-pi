@@ -2,5 +2,4 @@
 import "./collab";
 import "./spotlight";
 import "./presented";
-import "./browser";
 import "./figure";

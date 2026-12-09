@@ -16,12 +16,9 @@ const box = useSettingsSandbox();
 
 it("clearing a settings-panel text field removes the key from config.yml so its env fallback applies again", async () => {
 	Bun.env.SEARXNG_ENDPOINT = "https://env.example";
-	Bun.env.HINDSIGHT_API_TOKEN = "env-secret";
 	await writeYaml(box.configPath, { searxng: { endpoint: "https://cfg.example" }, temperature: 0.4 });
 	await Settings.init({ cwd: box.cwd, agentDir: box.agentDir });
 	const host = createSettingsHost();
-	// The panel edits the configured layers: env values are never shown or pre-filled.
-	expect(host.get("hindsight.apiToken")).toBeUndefined();
 
 	const context = {
 		availableThinkingLevels: [],

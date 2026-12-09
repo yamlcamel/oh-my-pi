@@ -28,7 +28,7 @@ export const TAN_RESULT_MESSAGE_TYPE = "tan-result";
 
 export const PREWALK_PLAN_MESSAGE_TYPE = "prewalk-plan";
 
-/** Custom message type for the transient Vibe mode directive. */
+/** Custom message type of the removed Vibe mode directive; kept so older transcripts drop it on load. */
 export const VIBE_MODE_CONTEXT_MESSAGE_TYPE = "vibe-mode-context";
 
 /**

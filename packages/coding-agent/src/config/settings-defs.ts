@@ -3,7 +3,6 @@ export type SettingTab =
 	| "model"
 	| "interaction"
 	| "context"
-	| "memory"
 	| "files"
 	| "shell"
 	| "tools"
@@ -16,7 +15,6 @@ export const SETTING_TABS: SettingTab[] = [
 	"model",
 	"interaction",
 	"context",
-	"memory",
 	"files",
 	"shell",
 	"tools",
@@ -47,11 +45,11 @@ export const TAB_GROUPS: Record<SettingTab, readonly string[]> = {
 		"Skills",
 	],
 	context: ["General", "Compaction", "Rules (TTSR)", "Experimental"],
-	memory: ["General", "Auto-Learn", "Mnemopi", "Hindsight", "Sharpshooter"],
 	files: ["Editing", "Reading", "Read Summaries", "LSP"],
 	shell: ["Bash", "Eval & Runtimes"],
 	tools: [
 		"Available Tools",
+		"Auto-Learn",
 		"Todos",
 		"Grep & Browser",
 		"Find",

@@ -27,7 +27,7 @@ import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
 import type { Settings } from "../config/settings";
 import type { ToolSession } from "../tools";
-import { resolveSpeechCandidates, XAI_BUILTIN_VOICES } from "../tools/tts";
+import { resolveSpeechCandidates, XAI_BUILTIN_VOICES } from "./speech-candidates";
 import { isTtsModelCached } from "./downloader";
 import {
 	DEFAULT_TTS_VOICE,

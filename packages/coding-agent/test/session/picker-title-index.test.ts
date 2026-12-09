@@ -4,7 +4,6 @@ import * as path from "node:path";
 import { parseSessionFileName, resolveResumeTarget } from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { syncTranscriptIndex } from "@oh-my-pi/pi-coding-agent/session/transcript-index";
-import { listPanelPastSessions } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/panel-sessions";
 import { useTempAgentDir } from "../helpers/session-dirs-3";
 import { makeAssistantMessage } from "../session-manager/helpers";
 
@@ -95,26 +94,6 @@ describe("resume picker title index", () => {
 		const resumed = await SessionManager.continueRecent(dirs.cwd);
 		expect(resumed.getSessionFile()).toBe(terminal);
 		await resumed.close();
-	});
-
-	it("lists only side panel chats as the panel's past sessions, newest first", async () => {
-		await createSession("Terminal chat");
-		process.env.PI_SESSION_ORIGIN = "chrome";
-		let older: string;
-		let newer: string;
-		try {
-			older = await createSession("Find my orders");
-			newer = await createSession("Compare prices");
-		} finally {
-			delete process.env.PI_SESSION_ORIGIN;
-		}
-		fs.utimesSync(older, new Date(1_000_000), new Date(1_000_000));
-
-		const past = await listPanelPastSessions([dirs.cwd]);
-		expect(past.map(session => [session.path, session.title, session.cwd])).toEqual([
-			[newer, "Compare prices", dirs.cwd],
-			[older, "Find my orders", dirs.cwd],
-		]);
 	});
 
 	it("still resumes a side panel chat by explicit id, from its project and from another", async () => {

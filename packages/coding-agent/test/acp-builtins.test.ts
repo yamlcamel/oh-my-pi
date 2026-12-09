@@ -7,14 +7,12 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
 import { MarketplaceManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
 import * as mcpConfigWriter from "@oh-my-pi/pi-coding-agent/mcp/config-writer";
-import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/settings";
 import type { AgentSession, AsyncJobSnapshotItem, SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { cfgExtendedContext } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { executeAcpBuiltinSlashCommand as run } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import * as sshConfigWriter from "@oh-my-pi/pi-coding-agent/ssh/config-writer";
 import { cfgOvnfsPath, cfgWorktreeCleanSource } from "@oh-my-pi/pi-coding-agent/task/settings";
-import { cfgBrowserEnabled, cfgBrowserHeadless } from "@oh-my-pi/pi-coding-agent/tools/browser/settings";
 import { getProjectDir, setProjectDir, TempDir } from "@oh-my-pi/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
 import { makeAssistantMessage } from "./session-manager/helpers";
@@ -188,7 +186,7 @@ const emptySnapshot = () => ({
 const outputCases: Array<{ cmd: string; failed?: boolean; out: Array<string | RegExp>; setup?: (t: Fake) => void }> = [
 	{
 		cmd: "/session info",
-		out: ["Session: fake-session-id", "Fast tier: off", "Slow mode: off", "Computer use: disabled"],
+		out: ["Session: fake-session-id", "Fast tier: off", "Slow mode: off"],
 	},
 	{ cmd: "/jobs", out: ["background jobs"] },
 	{ cmd: "/jobs", out: ["background jobs"], setup: t => (t.runtime.session.getAsyncJobSnapshot = emptySnapshot) },
@@ -233,15 +231,6 @@ const outputCases: Array<{ cmd: string; failed?: boolean; out: Array<string | Re
 	{ cmd: "/todo edit", failed: true, out: ["TUI editor"] },
 	{ cmd: "/todo expand", failed: true, out: ["interactive HUD"] },
 	{ cmd: "/todo foobar", failed: true, out: ["Unknown /todo subcommand"] },
-	{ cmd: "/memory unknownverb", failed: true, out: ["Usage: /memory"] },
-	// Memory off is not an "off backend".
-	{ cmd: "/memory stats", out: ["Memory backend is off — there is nothing to show."] },
-	{ cmd: "/memory diagnose", out: ["Memory backend is off — there is nothing to show."] },
-	{
-		cmd: "/memory stats",
-		out: ["Memory stats is not available for the local backend."],
-		setup: t => cfgMemoryBackend.set(t.runtime.settings, "local"),
-	},
 	{ cmd: "/compact", out: ["Compaction complete."] },
 	{
 		// Print mode maps the `failed` marker to a nonzero exit.
@@ -1057,19 +1046,6 @@ describe("/wt", () => {
 });
 
 describe("settings, MCP, SSH, plugins, and context commands", () => {
-	it("/browser visible sets headless=false idempotently; bare /browser toggles back to headless", async () => {
-		const { output, runtime } = createRuntime();
-		cfgBrowserEnabled.set(runtime.settings, true);
-		cfgBrowserHeadless.set(runtime.settings, true);
-		for (let i = 0; i < 2; i++) {
-			expect(await run("/browser visible", runtime)).toEqual(CONSUMED);
-			expect(cfgBrowserHeadless.get(runtime.settings)).toBe(false);
-		}
-		expect(await run("/browser", runtime)).toEqual(CONSUMED);
-		expect(output.at(-1)).toContain("headless");
-		expect(cfgBrowserHeadless.get(runtime.settings)).toBe(true);
-	});
-
 	it("/mcp reload refreshes commands", async () => {
 		const { output, runtime } = createRuntime();
 		let refreshed = false;

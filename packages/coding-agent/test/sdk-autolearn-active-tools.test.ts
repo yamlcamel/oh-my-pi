@@ -46,17 +46,4 @@ describe("createAgentSession force-included tool activation", () => {
 		for (const name of active) expect(names).toContain(name);
 		for (const name of inactive) expect(names).not.toContain(name);
 	});
-
-	it("initializes the selected memory backend before an auto-learn session can run", async () => {
-		const session = await kit.start({
-			settings: Settings.isolated({
-				"autolearn.enabled": true,
-				"memory.backend": "hindsight",
-				"hindsight.apiUrl": "http://127.0.0.1:1",
-				"hindsight.mentalModelsEnabled": false,
-			}),
-			toolNames: ["read"],
-		});
-		expect(session.getHindsightSessionState()).toBeDefined();
-	});
 });

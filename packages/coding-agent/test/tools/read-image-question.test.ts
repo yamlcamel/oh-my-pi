@@ -173,9 +173,6 @@ describe("read image questions", () => {
 		const render = vi.spyOn(pdfRead, "renderPdfPageScreenshot").mockResolvedValue({
 			dest: imagePath,
 			mimeType: "image/png",
-			bytes: Buffer.byteLength(TINY_PNG_BASE64, "base64"),
-			width: 1,
-			height: 1,
 		});
 		const result = await new ReadTool(createSession(), completion("PDF page two").fn).execute("pdf-question", {
 			path: `${pdfPath}:page2.png?q=Describe the page`,

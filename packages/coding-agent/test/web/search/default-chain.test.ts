@@ -205,15 +205,15 @@ describe("default web chain", () => {
 
 		it("skips keyless engines the web role lists and says why nothing ran", async () => {
 			settings.setModelRole("web", "web/exa");
-			cfgRetryFallbackChains.set(settings, { web: ["web/duckduckgo"] });
+			cfgRetryFallbackChains.set(settings, { web: ["web/firecrawl"] });
 			const result = await run({ query: "anything" });
 			expect(attempted).toEqual([]);
 			expect(result.details.error).toContain("providers.webKeyless is off");
 		});
 
 		it("still runs a keyless engine the request names", async () => {
-			await run({ query: "anything", model: "web/duckduckgo" });
-			expect(attempted).toEqual(["web/duckduckgo"]);
+			await run({ query: "anything", model: "web/exa" });
+			expect(attempted).toEqual(["web/exa"]);
 		});
 	});
 });

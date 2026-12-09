@@ -91,11 +91,11 @@ describe("AgentSession tool-call loop guard", () => {
 			redirects: 2,
 		},
 	])(
-		"exempts repeated vibe_wait calls by default unless the poll is noop (issue #15011): $scenario",
+		"exempts repeated wait calls by default unless the poll is noop (issue #15011): $scenario",
 		async ({ result, noop, redirects }) => {
-			const call: [string, Record<string, unknown>] = ["vibe_wait", { sessions: ["worker"], timeout: 600 }];
+			const call: [string, Record<string, unknown>] = ["wait", { jobs: ["worker"], timeout: 600 }];
 			const tool: AgentTool = {
-				...mockTool("vibe_wait", result),
+				...mockTool("wait", result),
 				execute: async () => ({ content: [{ type: "text", text: result }], useless: true, noop }),
 			};
 			const outcome = await run(tool, [call, call, call]);

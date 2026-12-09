@@ -61,7 +61,6 @@ describe("RPC goal command", () => {
 		plan?: boolean;
 		persist?: boolean;
 		restrict?: boolean;
-		memory?: "mnemopi";
 	}): Promise<RpcClient> {
 		directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-rpc-goal-"));
 		const flag = (on?: boolean) => (on ? "1" : "0");
@@ -76,7 +75,6 @@ describe("RPC goal command", () => {
 				GOAL_RPC_PLAN: flag(options.plan),
 				GOAL_RPC_PERSIST: flag(options.persist),
 				GOAL_RPC_RESTRICT: flag(options.restrict),
-				GOAL_RPC_MEMORY: options.memory ?? "",
 			},
 		});
 		await client.start();
@@ -250,45 +248,6 @@ describe("RPC goal command", () => {
 		expect(state).toMatchObject({ isStreaming: false, isSettled: true });
 	}, 30_000);
 
-	test.each([
-		{
-			label: "an RPC new_session",
-			refuse: async (rpc: RpcClient) => {
-				expect(await rejectionOf(rpc.newSession())).toMatchObject({
-					message: expect.stringContaining("vibe mode is active"),
-				});
-			},
-		},
-		{
-			// The command's error goes to the extension error channel, not to the prompt; the fixture also writes it
-			// to a file, so the test sees that the extension reached ctx.newSession() and was refused.
-			label: "an extension's new session",
-			refuse: async (rpc: RpcClient) => {
-				await rpc.promptAndWait("/goaltest-new-session");
-				// A missing file fails the read, so no existence check comes first.
-				const refusal = await Bun.file(path.join(directory!, "goaltest-new-session-error.txt")).text();
-				expect(refusal).toContain("vibe mode is active");
-			},
-		},
-	])(
-		"$label refused mid-continuation keeps the running turn counted as a continuation",
-		async ({ refuse }) => {
-			const rpc = await start({ continuation: true, script: "slow-idle" });
-			using started = nextEvent(rpc, event => event.type === "agent_start");
-			await rpc.goal("create", { objective: "long task" });
-			await withTimeout(started.promise, 10_000, "Continuation turn never started");
-			const sessionBefore = (await rpc.getState()).sessionId;
-			// Vibe mode refuses a new session before anything is torn down, so the turn runs on.
-			await rpc.promptAndWait("/goaltest-vibe");
-			await refuse(rpc);
-			expect((await rpc.getState()).sessionId).toBe(sessionBefore);
-			await untilSettled(rpc, "Released continuation turn", () => rpc.promptAndWait("/goaltest-release"));
-			// That turn made no progress, so the loop stops after it, as it does without the failed change.
-			expect(await continuationCount(rpc)).toBe(1);
-		},
-		30_000,
-	);
-
 	/** Starts a goal whose first continuation turn stalls in its model call; returns the session id before any change. */
 	async function stallContinuationTurn(rpc: RpcClient): Promise<string> {
 		using started = nextEvent(rpc, event => event.type === "agent_start");
@@ -298,48 +257,6 @@ describe("RPC goal command", () => {
 		await rpc.promptAndWait("/goaltest-await-stall");
 		return (await rpc.getState()).sessionId;
 	}
-
-	test("a switch_session that fails after it closed the stopped continuation turn stops counting that turn", async () => {
-		const rpc = await start({ continuation: true, script: "slow-idle", persist: true, memory: "mnemopi" });
-		const sessionBefore = await stallContinuationTurn(rpc);
-		// Another saved session. Switching to it stops the turn, cancels the session's background jobs, which closes
-		// the turn's run without an agent_end, and then fails: with a memory backend, the switch rebuilds the system
-		// prompt, and the fixture's prompt fails for this file.
-		const target = path.join(directory!, "goaltest-prompt-fails.jsonl");
-		const header = { type: "session", version: 3, id: crypto.randomUUID(), timestamp: new Date().toISOString() };
-		await Bun.write(target, `${JSON.stringify({ ...header, cwd: await fs.realpath(directory!) })}\n`);
-		await untilSettled(rpc, "Failed switch", async () => {
-			expect(await rejectionOf(rpc.switchSession({ sessionPath: target }))).toMatchObject({
-				message: expect.stringContaining("goaltest: the system prompt rebuild failed"),
-			});
-		});
-		expect((await rpc.getState()).sessionId).toBe(sessionBefore);
-		// The stopped turn never ends, so the goal goes on with one more continuation turn, which makes no progress.
-		expect(await continuationCount(rpc)).toBe(2);
-		// A turn nobody prompted is not a goal turn, so it starts the loop again, as after any no-progress stop.
-		// Counting the stopped turn as still pending would take this turn for it and stop the loop instead.
-		await untilSettled(rpc, "Unprompted turn", () => rpc.promptAndWait("/goaltest-wake"));
-		expect(await continuationCount(rpc)).toBe(3);
-	}, 30_000);
-
-	test("a late-failing switch_session stops counting the stopped turn even when its hook starts another", async () => {
-		const rpc = await start({ continuation: true, script: "slow-idle", persist: true, memory: "mnemopi" });
-		const sessionBefore = await stallContinuationTurn(rpc);
-		// The switch's session_switch hook starts a turn of its own (a triggerTurn message), after the switch closed
-		// the stopped turn's run and before its prompt rebuild fails. That turn's model call stalls through the rollback.
-		await rpc.promptAndWait("/goaltest-hook-turn");
-		const target = path.join(directory!, "goaltest-prompt-fails.jsonl");
-		const header = { type: "session", version: 3, id: crypto.randomUUID(), timestamp: new Date().toISOString() };
-		await Bun.write(target, `${JSON.stringify({ ...header, cwd: await fs.realpath(directory!) })}\n`);
-		expect(await rejectionOf(rpc.switchSession({ sessionPath: target }))).toMatchObject({
-			message: expect.stringContaining("goaltest: the system prompt rebuild failed"),
-		});
-		expect(await rpc.getState()).toMatchObject({ sessionId: sessionBefore, isStreaming: true });
-		await untilSettled(rpc, "Hook turn", () => rpc.promptAndWait("/goaltest-release-hook"));
-		// The hook's turn is not a goal turn, so the goal goes on after it with one more continuation turn. Counting
-		// the stopped turn as still pending would take the hook's turn for it and stop the loop instead.
-		expect(await continuationCount(rpc)).toBe(2);
-	}, 30_000);
 
 	test("control: a switch_session whose load fails before it closes the stopped turn's run counts that turn off once", async () => {
 		// A file with no session header fails as soon as it is read, before the switch cancels the session's

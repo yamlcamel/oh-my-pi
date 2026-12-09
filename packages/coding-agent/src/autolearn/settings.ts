@@ -4,19 +4,17 @@
  */
 import { register } from "../config/registry";
 
-// Auto-Learn (experimental): post-stop nudge to capture lessons to memory
-// and mint/enhance isolated managed skills under ~/.omp/agent/managed-skills.
+// Auto-Learn (experimental): post-stop nudge to mint/enhance isolated managed skills under ~/.omp/agent/managed-skills.
 // Master flag is default-off → inert (read live at every stop); sub-flags gate behaviour.
 export const cfgAutolearnEnabled = register({
 	id: "autolearn.enabled",
 	type: "boolean",
 	default: false,
 	ui: {
-		tab: "memory",
+		tab: "tools",
 		group: "Auto-Learn",
 		label: "Auto-Learn (experimental)",
-		description:
-			"After the agent stops, nudge it to capture lessons to memory and create/enhance isolated managed skills",
+		description: "After the agent stops, nudge it to create/enhance isolated managed skills",
 	},
 });
 
@@ -25,7 +23,7 @@ export const cfgAutolearnAutoContinue = register({
 	type: "boolean",
 	default: false,
 	ui: {
-		tab: "memory",
+		tab: "tools",
 		group: "Auto-Learn",
 		label: "Auto-run capture at stop",
 		description:

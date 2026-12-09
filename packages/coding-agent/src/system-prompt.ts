@@ -67,7 +67,6 @@ import {
 	cfgSystemPromptTemplates,
 } from "./session/settings";
 import { cfgOvnfsPath, cfgTaskBatch, cfgTaskCrossInstance, cfgTaskEager } from "./task/settings";
-import { cfgBrowserCdpUrl, cfgBrowserRelayUrl } from "./tools/browser/settings";
 import {
 	cfgAsyncEnabled,
 	cfgOutEnabled,
@@ -105,9 +104,6 @@ export const cfgSystemPromptInputs = combine({
 	asyncEnabled: cfgAsyncEnabled,
 	bashAutoBackground: cfgBashAutoBackgroundEnabled,
 	evalAutoBackground: cfgEvalAutoBackgroundEnabled,
-	// Browser endpoint changes can enable pre-call platform safety guidance.
-	browserCdpUrl: cfgBrowserCdpUrl,
-	browserRelayUrl: cfgBrowserRelayUrl,
 	taskEager: cfgTaskEager,
 	taskBatch: cfgTaskBatch,
 	// Separate-checkout guidance names the ovnfs command.
@@ -603,8 +599,6 @@ export interface BuildSystemPromptOptions {
 	resultShaping?: string;
 	/** Pre-loaded workspace tree (skips discovery if provided). May be a Promise to allow early kick-off. */
 	workspaceTree?: WorkspaceTree | Promise<WorkspaceTree>;
-	/** Active `memory.backend` id; undefined when memory is off. */
-	memoryBackend?: string;
 	/** Whether the read-only security:// resource namespace is active. */
 	securityEnabled?: boolean;
 	/** Whether the user approves `cfg://` writes for this session; gates advertising `cfg://`. */
@@ -620,7 +614,7 @@ export interface BuildSystemPromptOptions {
 	/**
 	 * Eval preludes advertised by this prompt. Each prelude's `guidance` is
 	 * appended as its own block after the rendered template, so custom templates
-	 * keep it; names also set the `browserEnabled`/`computerEnabled` template flags.
+	 * keep it.
 	 */
 	evalPreludes?: readonly Pick<EvalPreludeDefinition, "name" | "guidance">[];
 	/** Active model identifier (e.g. "anthropic/claude-opus-4") surfaced in the workstation block. */
@@ -765,7 +759,6 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		workspaceTree: providedWorkspaceTree,
 		scoutAvailable = true,
 		delegationBias = "balanced",
-		memoryBackend,
 		securityEnabled = false,
 		settingsApproval = false,
 		outReplies = false,
@@ -1081,7 +1074,6 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const schemeHost: SchemeHost = {
 		skillUriAccess: hasSkillUriAccess,
 		ruleCount: rules?.length ?? 0,
-		memoryBackend,
 		securityEnabled,
 		settingsApproval,
 		outReplies,
@@ -1168,8 +1160,6 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		taskIrcEnabled,
 		secretsEnabled,
 		resultShaping,
-		browserEnabled: evalPreludes.some(prelude => prelude.name === "browser"),
-		computerEnabled: evalPreludes.some(prelude => prelude.name === "computer"),
 		includeWorkspaceTree,
 		renderMermaid,
 		renderSvg,

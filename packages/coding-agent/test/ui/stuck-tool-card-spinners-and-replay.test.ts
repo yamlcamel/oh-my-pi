@@ -20,7 +20,6 @@ import { githubPresenter, type GithubTerm } from "../../src/ui/tools/github";
 import { gitlabPresenter } from "../../src/ui/tools/gitlab";
 import { legacyParts, type LegacyRenderOptions } from "../../src/ui/tools/legacy";
 import { taskPresenter, type TaskTerm } from "../../src/ui/tools/task";
-import { vibeSendPresenter, vibeWaitPresenter } from "../../src/ui/tools/vibe";
 import { waitPresenter } from "../../src/ui/tools/wait";
 import { writePresenter } from "../../src/ui/tools/write";
 import { runningMs } from "../../src/ui/styles/tools/frame";
@@ -227,21 +226,6 @@ describe("PR 3: tool-card spinners, clocks, and historical replay", () => {
 		const waitTerm = waitView.term as { spinning?: boolean };
 		expect(waitTerm.spinning).toBe(false);
 		expect(waitView.folded).toBeUndefined();
-
-		// vibe cancelled call + cancelled result
-		const vibeCall = vibeSendPresenter.call!({ name: "Worker", message: "hi" }, cancelledState)!;
-		expect(collectKinds(vibeCall.body)).not.toContain("spinner");
-		const vibeWait = vibeWaitPresenter.result!(
-			{
-				content: [],
-				details: {
-					screens: [{ id: "w1", cli: "omp", state: "running", turns: 1, queued: 0, trace: [], outputTail: [] }],
-					wait: { waiting: true, settled: [], timedOut: false },
-				} as never,
-			},
-			cancelledState,
-		)!;
-		expect(collectKinds(vibeWait.body)).not.toContain("shimmer");
 
 		// find cancelled progress
 		const findLiveView = findPresenter.result!(

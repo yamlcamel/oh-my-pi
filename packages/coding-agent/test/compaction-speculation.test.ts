@@ -12,8 +12,6 @@ import { type CompactionMethod, resolveSpeculationMethod } from "@oh-my-pi/pi-co
 import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionMaintenance, type SessionMaintenanceHost } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/settings";
-import { hindsightBackend } from "@oh-my-pi/pi-coding-agent/hindsight/backend";
 import * as snapcompactModule from "@oh-my-pi/snapcompact";
 
 import {
@@ -283,17 +281,6 @@ describe("async speculative compaction", () => {
 		expect(maintenance.speculationState).toBe("running");
 		await waitForState("armed");
 		expect(compactSpy).toHaveBeenCalledTimes(1);
-	});
-
-	it("does not recall unused memory while arming native Codex compaction", async () => {
-		useModel("openai-codex", "gpt-5.6-sol");
-		cfgMemoryBackend.override(maintenanceSettings, "hindsight");
-		const recallSpy = vi.spyOn(hindsightBackend, "preCompactionContext").mockResolvedValue("fresh memory");
-		stubCompact(() => ({
-			preserveData: { openaiRemoteCompaction: { provider: model.provider, replacementHistory: [] } },
-		}));
-		await arm();
-		expect(recallSpy).not.toHaveBeenCalled();
 	});
 
 	it("applies an Anthropic snapshot after append-only growth without dropping its tail or new turns", async () => {

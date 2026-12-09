@@ -7,7 +7,6 @@ import {
 	type ReaderResponse,
 } from "@oh-my-pi/pi-natives";
 import { ToolAbortError } from "../tools/tool-errors";
-import { browse } from "./browse";
 import { HttpSession } from "./http-session";
 
 /** Default cookie jar for reads without an explicit session or transport. */
@@ -53,7 +52,8 @@ export async function readUrl(url: string, options: ReadOptions): Promise<ReadOu
 	callerHeaders.delete("user-agent");
 	const reader = new Reader({
 		...readerOptions,
-		browser: !fetchOverride && readerOptions.browser,
+		// This build ships no browser: JS-rendered pages fall back to the plain fetch result.
+		browser: false,
 		userAgents: userAgent === null ? readerOptions.userAgents : [userAgent],
 	});
 	let step = reader.open(url);
@@ -65,7 +65,8 @@ export async function readUrl(url: string, options: ReadOptions): Promise<ReadOu
 		if (!target) throw new Error(`Web reader ${step.kind} step is missing its URL`);
 		let response: ReaderResponse;
 		if (step.kind === "browse") {
-			response = await browse(target, signal ?? new AbortController().signal, timeoutMs);
+			// Unreachable while `browser` is false; answer as a browser that never loaded the page.
+			response = { status: 0, url: target, headers: [], error: "no browser in this build" };
 			pageStatus = response.status;
 		} else {
 			const initial = step.purpose === "page";

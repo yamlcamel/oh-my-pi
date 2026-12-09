@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { decodePng } from "@oh-my-pi/pi-coding-agent/tools/browser/screenshot";
+import { decodePng } from "../helpers/decode-png";
 import {
 	fitImage,
 	formatDimensionNote,

@@ -118,17 +118,6 @@ const TOOLS: Deviation[] = [
 		reason: TODO_STRIKE,
 	})),
 	...[
-		["tools/vibe_list", "result-wall-partial"],
-		["tools/vibe_wait", "result-wall-partial"],
-		["tools/vibe_wait", "result-wall-wait-timed-out-partial"],
-	].map(([screen, name]): Deviation => ({
-		screen: screen!,
-		case: name!,
-		kind: "rows",
-		category: "capture artifact",
-		reason: SHIMMER_WALL_CLOCK,
-	})),
-	...[
 		"result-all-running-widgets-partial",
 		"result-mixed-statuses-partial",
 		"result-one-running-no-widget-partial",

@@ -1371,11 +1371,11 @@ export type TrayMain = TspTrayMain;
 
 /**
  * Calls that only block on agents or jobs: `wait` (on background jobs,
- * services or a peer's reply) and `vibe_wait` (on vibe worker sessions).
+ * services or a peer's reply).
  * A `task` call blocks on its agents only while it runs one inline; see
  * {@link TrayMainActivity.state}.
  */
-const WAITING_TOOLS: Readonly<Record<string, true>> = { wait: true, vibe_wait: true };
+const WAITING_TOOLS: Readonly<Record<string, true>> = { wait: true };
 
 /** The session events {@link TrayMainActivity} follows. */
 export type TrayMainEvent =

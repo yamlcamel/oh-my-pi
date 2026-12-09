@@ -39,7 +39,7 @@ import { parseSubcommand, usage } from "./helpers/parse";
 import { handleSecurityCommand } from "./helpers/security";
 import { replyHandlers, subcommands, thenClear, toggleTarget } from "./helpers/spec-handlers";
 import type { SlashCommandResult, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
-import { cfgComputerEnabled, cfgRatchetEnabled } from "../tools/settings";
+import { cfgRatchetEnabled } from "../tools/settings";
 import { cfgPrewalkFrom, cfgPrewalkInto, cfgSkillful } from "../session/settings";
 import { formatSlowModeResetClock } from "../session/anthropic-slow-mode";
 import { cfgExtendedContext } from "../session/context-settings";
@@ -322,20 +322,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		handleTui: thenClear(ctx => ctx.openPlanReview()),
 	},
 	{
-		name: "vibe",
-		icon: "wave",
-		description: "Toggle vibe mode (direct persistent fast/good worker sessions; read-only toolset)",
-		inlineHint: "[prompt]",
-		allowArgs: true,
-		getTuiAutocompleteDescription: runtime => {
-			if (runtime.ctx.vibeModeEnabled) return "Vibe: on";
-			if (runtime.ctx.planModeEnabled) return "Vibe: blocked by plan mode";
-			if (runtime.ctx.goalModeEnabled) return "Vibe: blocked by goal mode";
-			return "Vibe: off";
-		},
-		handleTui: draftModeHandler((ctx, prompt, input) => ctx.handleVibeModeCommand(prompt, input)),
-	},
-	{
 		name: "goal",
 		icon: "goal",
 		description: "Toggle goal mode (persistent autonomous objective for this session)",
@@ -539,25 +525,6 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			cfgExtendedContext.set(settings, enabled);
 			return `Extended context ${enabled ? "enabled" : "disabled"}.`;
 		}),
-	},
-	{
-		name: "computer",
-		icon: "computer",
-		description: "Toggle computer use for this session",
-		allowArgs: true,
-		// Session-scoped override, never persisted; the session's setting listener reconciles
-		// the prompt without a mid-session cache-busting rebuild.
-		handle: replyHandlers("Usage: /computer [on|off]\nCheck status with /session info.", (args, session) => {
-			const previous = cfgComputerEnabled.get(session.settings);
-			const enable = toggleTarget(args.toLowerCase(), previous);
-			if (enable === undefined) return undefined;
-			cfgComputerEnabled.override(session.settings, enable);
-			if (enable && !session.getEvalPreludes().some(definition => definition.name === "computer")) {
-				cfgComputerEnabled.override(session.settings, previous);
-				return "Computer use is unavailable in this session.";
-			}
-			return `Computer use ${enable ? "enabled" : "disabled"} for this session.`;
-		}).handle,
 	},
 	{
 		name: "ratchet",

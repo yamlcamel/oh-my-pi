@@ -1,5 +1,5 @@
 import * as stats from "@oh-my-pi/omp-stats";
-import { openTernPage } from "../../tools/browser/tern/user-page";
+import { openTernPage } from "../../tern/user-page";
 import * as openUtils from "../../utils/open";
 
 export const DEFAULT_STATS_DASHBOARD_PORT = 3847;

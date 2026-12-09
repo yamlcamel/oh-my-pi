@@ -36,7 +36,6 @@ function createRunner(asyncJobs?: ExtensionAsyncJobAccess): ExtensionRunner {
 		{} as never,
 		undefined,
 		undefined,
-		undefined,
 		asyncJobs,
 	);
 }

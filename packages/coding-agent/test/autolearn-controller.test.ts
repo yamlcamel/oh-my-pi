@@ -403,10 +403,8 @@ describe("isolated auto-learn capture", () => {
 
 		await runCapture("Automated capture prompt");
 
-		expect(mutations).toEqual([
-			{ name: "fresh", action: "create" },
-			{ name: "kept", action: "update" },
-		]);
+		// Only manage_skill mutations are reported; `learn` is no longer a capture tool.
+		expect(mutations).toEqual([{ name: "fresh", action: "create" }]);
 	});
 
 	const replayCases = [
@@ -744,12 +742,8 @@ describe("isolated auto-learn capture", () => {
 });
 
 describe("buildAutoLearnInstructions", () => {
-	it.each([true, false])("requires manage_skill (learn=%s)", learn => {
-		expect(buildAutoLearnInstructions({ manageSkill: false, learn })).toBeNull();
-	});
-
-	it("adds the long-term memory guidance only when learn is available", () => {
-		expect(buildAutoLearnInstructions({ manageSkill: true, learn: true })).toContain("long-term memory");
-		expect(buildAutoLearnInstructions({ manageSkill: true, learn: false })).not.toContain("long-term memory");
+	it("requires manage_skill", () => {
+		expect(buildAutoLearnInstructions({ manageSkill: false })).toBeNull();
+		expect(buildAutoLearnInstructions({ manageSkill: true })).toContain("manage_skill");
 	});
 });

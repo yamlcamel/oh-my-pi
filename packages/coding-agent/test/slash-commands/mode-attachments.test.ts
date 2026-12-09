@@ -15,7 +15,6 @@ function createHarness(inputResult: InputResult | Promise<InputResult>) {
 	const handler = () => vi.fn(async (_prompt?: string, _input?: Attachments) => true);
 	const handlers = {
 		handlePlanModeCommand: handler(),
-		handleVibeModeCommand: handler(),
 		handleGoalModeCommand: handler(),
 		handleGuidedGoalCommand: handler(),
 	};
@@ -27,7 +26,6 @@ function createHarness(inputResult: InputResult | Promise<InputResult>) {
 		settings: Settings.isolated(),
 		isGuidedGoalInterviewActive: () => false,
 		planModeEnabled: false,
-		vibeModeEnabled: false,
 		goalModeEnabled: false,
 		goalModePaused: false,
 		skillCommands: new Map(),
@@ -93,8 +91,8 @@ describe("mode command attachments", () => {
 
 	it("preserves source links when an extension leaves attachments unchanged", async () => {
 		const h = createHarness({});
-		await h.submit("/vibe inspect this [Image #1]");
-		expect(h.handleVibeModeCommand).toHaveBeenCalledWith(
+		await h.submit("/plan inspect this [Image #1]");
+		expect(h.handlePlanModeCommand).toHaveBeenCalledWith(
 			"inspect this [Image #1]",
 			expect.objectContaining({ imageLinks: ["file:///old.png"] }),
 		);
@@ -141,7 +139,6 @@ describe("mode command attachments", () => {
 
 	it.each([
 		["/plan", "handlePlanModeCommand"],
-		["/vibe", "handleVibeModeCommand"],
 		["/goal", "handleGoalModeCommand"],
 		["/guided-goal", "handleGuidedGoalCommand"],
 	] as const)("restores a failed %s beside a later draft, remapping its image markers", async (command, handler) => {

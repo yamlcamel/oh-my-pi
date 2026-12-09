@@ -771,7 +771,7 @@ export const cfgGrepContextAfter = register({
 export const cfgAstGrepEnabled = register({
 	id: "astGrep.enabled",
 	type: "boolean",
-	default: false,
+	default: true,
 	ui: {
 		tab: "tools",
 		group: "Available Tools",
@@ -838,7 +838,7 @@ export const cfgActEnabled = register({
 		group: "Available Tools",
 		label: "Act (judge-picked clicks)",
 		description:
-			"Enable tab.act/tab.expect in browser use and win.act/win.expect in computer use: the judge model role picks the element an intent names, or checks the screen. Auto enables them when the first usable judge is native",
+			"Enable tab.act/tab.expect in browser use: the judge model role picks the element an intent names, or checks the screen. Auto enables them when the first usable judge is native",
 		options: [
 			{
 				value: "auto",
@@ -951,43 +951,6 @@ export const cfgLaunchOwnerNotifications = register({
 	default: true,
 });
 
-export const cfgSpeechgenEnabled = register({
-	id: "speechgen.enabled",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "tools",
-		group: "Available Tools",
-		label: "Speech Generation",
-		description: "Enable the tts tool for on-device (Phonon) or xAI Grok Voice speech-file synthesis",
-	},
-});
-
-export const cfgGenerateImageEnabled = register({
-	id: "generate_image.enabled",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "tools",
-		group: "Available Tools",
-		label: "Generate Image",
-		description:
-			"Enable the generate_image tool (text-to-image generation and editing). Mounted as a tool command when tools.commands is on.",
-	},
-});
-
-export const cfgComputerEnabled = register({
-	id: "computer.enabled",
-	type: "boolean",
-	default: false,
-	ui: {
-		tab: "tools",
-		group: "Available Tools",
-		label: "Computer",
-		description: "Enable the scriptable host-desktop eval prelude (screenshots, input, accessibility)",
-	},
-});
-
 export const cfgRatchetEnabled = register({
 	id: "ratchet.enabled",
 	type: "boolean",
@@ -1023,82 +986,6 @@ export const cfgCommitEnabled = register({
 		label: "Selective commit",
 		description:
 			"Enable the commit eval prelude and /commit: commit only the lines this agent and its subagents wrote",
-	},
-});
-
-export const cfgComputerDisplay = register({
-	id: "computer.display",
-	type: "string",
-	default: "active",
-	ui: {
-		tab: "tools",
-		group: "Computer",
-		label: "Computer Display",
-		description: "Active window's display (active), all displays (all), or a native display id",
-	},
-});
-
-export const cfgComputerMaxWidth = register({
-	id: "computer.maxWidth",
-	type: "number",
-	default: 3840,
-	ui: {
-		tab: "tools",
-		group: "Computer",
-		label: "Computer Screenshot Width",
-		description: "Maximum screenshot width in pixels",
-	},
-});
-
-export const cfgComputerMaxHeight = register({
-	id: "computer.maxHeight",
-	type: "number",
-	default: 2400,
-	ui: {
-		tab: "tools",
-		group: "Computer",
-		label: "Computer Screenshot Height",
-		description: "Maximum screenshot height in pixels",
-	},
-});
-
-export const cfgComputerTakeover = register({
-	id: "computer.takeover",
-	type: "enum",
-	values: ["fallback", "foreground", "always", "refuse"] as const,
-	default: "fallback",
-	ui: {
-		tab: "tools",
-		group: "Computer",
-		label: "Computer Takeover",
-		description:
-			"When window input takes over (the real pointer and keyboard; your Escape stops it) instead of running in the background",
-		options: [
-			{
-				value: "fallback",
-				label: "Fallback",
-				description:
-					"Background first; a call whose background route is unavailable briefly brings the target forward, then returns focus to your app (on macOS even if you kept typing). The agent may also ask for takeover on a call",
-			},
-			{
-				value: "foreground",
-				label: "Foreground",
-				description:
-					"omp, never the agent, decides: take over input to a window already in front of you, and a call whose background route is unavailable; stay in the background otherwise",
-			},
-			{
-				value: "always",
-				label: "Always",
-				description:
-					"omp, never the agent, decides: take over every window and element input call, bringing the target forward for that call and then returning focus to your app",
-			},
-			{
-				value: "refuse",
-				label: "Refuse",
-				description:
-					"Never take over: a call whose background route is unavailable fails, and the agent's own takeover, raise, activating open, desktop input and macOS menus (context menus, popup and menu buttons; they take your keyboard while open) are refused too",
-			},
-		],
 	},
 });
 
@@ -1151,7 +1038,7 @@ export const cfgImagesQuestionRouting = register({
 export const cfgCheckpointEnabled = register({
 	id: "checkpoint.enabled",
 	type: "boolean",
-	default: false,
+	default: true,
 	ui: {
 		tab: "tools",
 		group: "Available Tools",
@@ -1203,13 +1090,7 @@ export const cfgGitlabEnabled = register({
 	id: "gitlab.enabled",
 	type: "boolean",
 	default: false,
-	ui: {
-		tab: "tools",
-		group: "Available Tools",
-		label: "GitLab CLI",
-		description:
-			"Enable the gitlab tool (op-based dispatch for project, file, issue, merge request, discussion, search, checkout, push, and CI pipeline workflows)",
-	},
+	// No settings-panel toggle: the gitlab tool is never offered (tools/registry.ts).
 });
 
 export const cfgGithubCacheEnabled = register({
@@ -1596,7 +1477,5 @@ export const cfgBuiltinToolGates = combine({
 /** Settings that add or remove the built-in tools they gate (`AgentSession.reconcileBuiltinTools`). */
 export const cfgSessionToolGates = combine({
 	builtins: cfgBuiltinToolGates,
-	generateImage: cfgGenerateImageEnabled,
-	speechgen: cfgSpeechgenEnabled,
 	toolCommands: cfgToolsCommands,
 });
