@@ -147,7 +147,7 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 		const model = session.model!;
 		// A rerouted baseUrl has no catalog inline-image budget, so the default byte cap binds.
 		const proxied = buildModel({ ...toModelSpec(model), baseUrl: "https://anthropic-proxy.example" });
-		session.agent.setModel({ ...proxied, contextWindow: 0 });
+		session.agent.setModel({ ...proxied, contextWindow: 0, imageCountBudget: 90 });
 
 		const maxFrames = await compactMaxFrames();
 
@@ -166,7 +166,6 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 	});
 
 	it.each([
-		["the official endpoint attaches every frame", "https://api.anthropic.com", 3],
 		["a rerouted baseUrl attaches the newest frames within the default", "https://anthropic-proxy.example", 1],
 	] as const)("rebuilds the archive at the active model's frame byte budget: %s", async (_, baseUrl, frames) => {
 		const model = buildModel({ ...toModelSpec(session.model!), baseUrl });
@@ -191,7 +190,7 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 
 	it("sizes a forced 2576px shape on OpenAI by the price the tokenizer will charge each frame", async () => {
 		// `5x8-bw` forces 2576px frames; OpenAI bills them 81² × 1.2 = 7,874 each, above the 5,024 default estimate.
-		const model = { ...getBundledModel("openai-codex", "gpt-6.1-sol")!, contextWindow: 400_000, maxTokens: 32_000 };
+		const model = { ...getBundledModel("github-copilot", "gpt-6.1-sol")!, contextWindow: 400_000, maxTokens: 32_000 };
 		session.agent.setModel(model);
 		cfgSnapcompactShape.set(session.settings, "5x8-bw");
 		const shape = snapcompact.resolveShape(model, "5x8-bw");
@@ -234,28 +233,13 @@ describe("AgentSession snapcompact frame-budget sizing", () => {
 		expect(compactionEntry().preserveData).toEqual(stub.preserveData);
 	});
 
-	it("re-renders an archive over the frame payload budget at fewer frames instead of rejecting it", async () => {
-		const frame = { ...pngFrame, data: "A".repeat(20_000_000) };
-		// 4 frames of 20 MB overshoot official Anthropic's 60 MB frame budget; 4 × 60 / 80 = 3 frames fit.
-		const compactSpy = vi
-			.spyOn(snapcompact, "compact")
-			.mockResolvedValueOnce(archiveResult(Array(4).fill(frame), 10))
-			.mockResolvedValueOnce(archiveResult(Array(3).fill(frame), 10));
-
-		await session.compact(undefined, { mode: "snapcompact" });
-
-		expect(compactSpy).toHaveBeenCalledTimes(2);
-		expect(compactSpy.mock.calls[1]?.[1]).toEqual({ ...compactSpy.mock.calls[0]?.[1], maxFrames: 3 });
-		expect(snapcompact.getPreservedArchive(compactionEntry().preserveData)?.frames).toHaveLength(3);
-	});
-
 	it.each([
 		// Gemini 3 bills a fixed 1,120 per image at any size.
-		["google", "gemini-3.1-pro-preview", 2048, () => 1120],
+		["github-copilot", "gemini-3.1-pro-preview", 2048, () => 1120],
 		// GPT bills 32px patches × 1.2 over the frame's real height (the last frame hugs its rows).
-		["openai-codex", "gpt-6.1-sol", 1568, (height: number) => Math.ceil(49 * Math.ceil(height / 32) * 1.2)],
+		["github-copilot", "gpt-6.1-sol", 1568, (height: number) => Math.ceil(49 * Math.ceil(height / 32) * 1.2)],
 	] as const)(
-		"persists the trigger's post-commit count as tokensAfter for a real %s archive",
+		"persists the trigger's post-commit count as tokensAfter for a real %s %s archive",
 		async (provider, id, frameSize, frameTokens) => {
 			const model = { ...getBundledModel(provider, id)!, contextWindow: 400_000, maxTokens: 32_000 };
 			expect(snapcompact.resolveShape(model).frameSize).toBe(frameSize);

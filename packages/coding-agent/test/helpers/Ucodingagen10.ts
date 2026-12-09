@@ -5,7 +5,6 @@ import * as path from "node:path";
 import type { StreamFn } from "@oh-my-pi/pi-agent-core";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { createMockModel, type MockResponse, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import { buildTransformedCodexRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
@@ -246,8 +245,8 @@ export function useJobManagers() {
 	};
 }
 
-export const muse = getBundledModel("muse-code", "muse-spark-1.3-contributor");
-export const luna = getBundledModel("openai-codex", "gpt-6-luna");
+export const nano = getBundledModel("github-copilot", "gpt-5.4-nano");
+export const luna = getBundledModel("github-copilot", "gpt-6-luna");
 
 type MockStreamOptions = Parameters<StreamFn>[2];
 
@@ -289,10 +288,7 @@ export function mockResponsesWire(
 			promptCacheKey: options?.promptCacheKey,
 			providerSessionState: options?.providerSessionState,
 		};
-		const body =
-			model.api === "openai-codex-responses"
-				? await buildTransformedCodexRequestBody(model as Model<"openai-codex-responses">, context, cacheOptions)
-				: buildParams(model as Model<"openai-responses">, context, cacheOptions, undefined).params;
+		const body = buildParams(model as Model<"openai-responses">, context, cacheOptions, undefined).params;
 		record({ model, context, options, key: body.prompt_cache_key, tools: body.tools, input: body.input });
 	});
 }
@@ -302,7 +298,7 @@ export async function openMockSession(dir: TempDir, authStorage: AuthStorage, op
 		cwd: dir.path(),
 		agentDir: dir.path(),
 		authStorage,
-		model: muse,
+		model: nano,
 		toolNames: [],
 		disableExtensionDiscovery: true,
 		skills: [],
@@ -358,9 +354,8 @@ function callTool(name: string, arguments_: Record<string, unknown>): MockRespon
 	return { content: [{ type: "toolCall", name, arguments: arguments_ }] };
 }
 
-export function mockPrewalkModels(registry: ModelRegistry, cwd: string, routeOnly: boolean, mode: "auto" | "explicit") {
+export function mockPrewalkModels(registry: ModelRegistry, cwd: string) {
 	const requests: Model[] = [];
-	const row = getBundledModel("openrouter", "z-ai/glm-4.7");
 	const planner = Object.assign(
 		createMockModel({
 			id: prewalkPlanner,
@@ -368,12 +363,11 @@ export function mockPrewalkModels(registry: ModelRegistry, cwd: string, routeOnl
 			handler: context => {
 				const hasTool = (name: string) => context.tools?.some(tool => tool.name === name);
 				if (!hasTool("yield")) return { content: ["label"] };
-				if (!routeOnly) requests.push(planner);
+				requests.push(planner);
 				const used = (name: string) =>
 					context.messages.some(message => message.role === "toolResult" && message.toolName === name);
-				if (used("write"))
-					return callTool("yield", { type: "result", data: mode === "explicit" ? "not handed off" : "done" });
-				if ((mode === "explicit" || hasTool("todo")) && !used("todo")) {
+				if (used("write")) return callTool("yield", { type: "result", data: "not handed off" });
+				if (!used("todo")) {
 					return callTool("todo", { op: "init", list: [{ phase: "Work", items: ["Write the file"] }] });
 				}
 				return callTool("write", { path: path.join(cwd, "out.txt"), content: "done\n" });
@@ -387,35 +381,18 @@ export function mockPrewalkModels(registry: ModelRegistry, cwd: string, routeOnl
 			reasoning: true,
 			handler: context => {
 				if (!context.tools?.some(tool => tool.name === "yield")) return { content: ["label"] };
-				if (!routeOnly) requests.push(target);
+				requests.push(target);
 				return callTool("yield", { type: "result", data: "done" });
 			},
 		}),
 		{ thinking: prewalkThinking },
 	);
 	const available = registry.getAvailable.bind(registry);
-	vi.spyOn(registry, "getAvailable").mockImplementation(kind =>
-		routeOnly
-			? [row, ...available(kind).filter(model => model.provider !== row.provider || model.id !== row.id)]
-			: [planner, target, ...available(kind)],
-	);
-	if (routeOnly) {
-		const create = sdk.createAgentSession;
-		vi.spyOn(sdk, "createAgentSession").mockImplementation(async options => {
-			const result = await create(options);
-			result.session.agent.streamFn = (model, context, streamOptions) => {
-				if (context.tools?.some(tool => tool.name === "yield")) requests.push(model);
-				const routed = model.compat as { openRouterRouting?: { only?: string[] } } | undefined;
-				const mock = routed?.openRouterRouting?.only?.[0] === "sambanova" ? target : planner;
-				return mock.stream(mock, context, streamOptions);
-			};
-			return result;
-		});
-	}
+	vi.spyOn(registry, "getAvailable").mockImplementation(kind => [planner, target, ...available(kind)]);
 	return {
 		requests,
-		targetModel: routeOnly ? row.id : target.id,
-		sourceSelector: routeOnly ? "openrouter/z-ai/glm-4.7@cerebras" : `mock/${planner.id}`,
-		targetSelector: routeOnly ? "openrouter/z-ai/glm-4.7@sambanova" : `mock/${target.id}`,
+		targetModel: target.id,
+		sourceSelector: `mock/${planner.id}`,
+		targetSelector: `mock/${target.id}`,
 	};
 }

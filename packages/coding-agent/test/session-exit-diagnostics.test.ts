@@ -88,12 +88,12 @@ describe("session exit diagnostics", () => {
 		const dir = TempDir.createSync(prefix);
 		tempDir = dir;
 		authStorage = await AuthStorage.create(path.join(dir.path(), "auth.db"));
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		return { dir, modelRegistry: new ModelRegistry(authStorage) };
 	}
 
 	function createSession(sessionManager: SessionManager, modelRegistry: ModelRegistry): Agent {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected built-in anthropic model to exist");
 		const agent = new Agent({
 			initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },

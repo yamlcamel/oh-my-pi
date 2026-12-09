@@ -13,7 +13,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 
 // Real RPC dispatch and session queues; only the external model response is scripted.
 const authStorage = await AuthStorage.create(path.join(process.cwd(), "auth.db"));
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(process.cwd(), "models.yml"));
 const started: MockResponse = { content: ["Started"] };
 // Streams until the test aborts the turn; the delay only bounds a leaked process.
@@ -57,7 +57,7 @@ const mock = createMockModel({
 });
 const agent = new Agent({
 	getApiKey: () => "test-key",
-	initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
+	initialState: { model: getBundledModel("github-copilot", "claude-sonnet-4.5")!, systemPrompt: ["Test"], tools: [] },
 	streamFn: mock.stream,
 });
 // The reviewer skill backs the queued `/skill:` row.

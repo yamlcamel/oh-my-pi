@@ -33,9 +33,9 @@ beforeAll(() => {
 	homedirSpy = spyOn(os, "homedir").mockReturnValue(homeDir.path());
 	refreshDirsFromEnv();
 	installInMemoryRelay();
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	modelRegistry = new ModelRegistry(authStorage);
-	model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+	model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 });
 
 afterEach(runDeferred);

@@ -19,14 +19,14 @@ const skill: Pick<CustomMessage, "customType" | "content" | "display" | "attribu
 	details: { name: "review", args: "describe" },
 };
 
-const h = useSessionHarness({ zai: "test-key" });
+const h = useSessionHarness({ "github-copilot": "test-key" });
 afterEach(() => vi.restoreAllMocks());
 
-/** A session on the text-only `zai/glm-5.3`, with the vision role describing images as "A red square." */
+/** A session on the text-only `github-copilot/grok-code-fast-1`, with the vision role describing images as "A red square." */
 function setup() {
 	const settings = Settings.isolated({
 		"compaction.enabled": false,
-		modelRoles: { vision: "zai/glm-5.3-flash:max", default: "zai/glm-5.3:max" },
+		modelRoles: { vision: "github-copilot/gpt-4o", default: "github-copilot/grok-code-fast-1" },
 	});
 	const descriptions = createTestImageDescriptions({
 		modelRegistry: h.registry,
@@ -35,7 +35,7 @@ function setup() {
 		description: "A red square.",
 	});
 	const { session, mock } = h.create({
-		model: getBundledModel("zai", "glm-5.3")!,
+		model: getBundledModel("github-copilot", "grok-code-fast-1")!,
 		mock: { handler: () => ({ content: ["done"] }) },
 		agent: { transformProviderContext: descriptions.transform },
 		settings,

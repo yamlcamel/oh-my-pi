@@ -284,7 +284,12 @@ describe("anthropic head caching (general API-key path)", () => {
 	});
 
 	it("skips undecoratable trailing messages so tool-control turns keep a rolling tail breakpoint", async () => {
-		const model = oauthModel("claude-fable-5-1");
+		const model = buildModel({
+			...MODEL_SPEC,
+			id: "claude-fable-5-1",
+			name: "claude-fable-5-1",
+			compat: { supportsMidConversationToolChanges: true, supportsMidConversationSystem: true },
+		});
 		const extra = tool("extra");
 		// Withdrawn `extra` stays declared through `inactiveTools`, so every other turn sends a tool control.
 		const history: Message[] = [user("hello"), { role: "developer", content: "Policy.", timestamp: 0 }];

@@ -23,7 +23,7 @@ it("applies code-driven settings to the running agent and rebuilds the prompt on
 		modelRegistry,
 		sessionManager: SessionManager.inMemory(),
 		settings,
-		model: getBundledModel("openai", "gpt-4o-mini"),
+		model: getBundledModel("github-copilot", "gpt-4o"),
 		disableExtensionDiscovery: true,
 		skills: [],
 		contextFiles: [],

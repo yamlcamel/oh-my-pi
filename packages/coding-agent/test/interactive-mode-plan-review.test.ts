@@ -41,10 +41,10 @@ import { createModeTerminal, type ModeTerminal, pressKey, renderRows } from "./h
 import { joinWelcomed, runDeferred, startHost } from "./helpers/tcodingagen21";
 
 const PLAN = "local://PLAN.md";
-const SONNET = "anthropic/claude-sonnet-4-5";
-const OPUS = "anthropic/claude-opus-4-5";
-const SONNET_ID = "claude-sonnet-4-5";
-const OPUS_ID = "claude-opus-4-5";
+const SONNET = "github-copilot/claude-sonnet-4.5";
+const OPUS = "github-copilot/claude-opus-4.5";
+const SONNET_ID = "claude-sonnet-4.5";
+const OPUS_ID = "claude-opus-4.5";
 const FAILED_FINALIZE = "Failed to finalize approved plan";
 
 /** `#approvePlan` alone passes `{ synthetic: true }`, so that flag identifies the plan-approved dispatch. */
@@ -192,7 +192,7 @@ describe("InteractiveMode plan review rendering", () => {
 		sharedTempDir = TempDir.createSync("pi-plan-review-shared-");
 		await Settings.init({ inMemory: true, cwd: sharedTempDir.path() });
 		authStorage = await AuthStorage.create(path.join(sharedTempDir.path(), "testauth.db"));
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -210,8 +210,8 @@ describe("InteractiveMode plan review rendering", () => {
 
 	beforeEach(async () => {
 		tempDir = TempDir.createSync("pi-plan-review-");
-		const model = modelRegistry.find("anthropic", SONNET_ID);
-		if (!model) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
+		const model = modelRegistry.find("github-copilot", SONNET_ID);
+		if (!model) throw new Error("Expected claude-sonnet-4.5 to exist in registry");
 		session = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),
 			sessionManager: SessionManager.create(tempDir.path(), tempDir.path()),
@@ -655,8 +655,8 @@ describe("InteractiveMode plan review rendering", () => {
 
 		expect(answered).toBe(true);
 		expect(recorder.requested[0]?.tiers).toEqual([
-			{ role: "default", provider: "anthropic", model: SONNET_ID },
-			{ role: "slow", provider: "anthropic", model: OPUS_ID },
+			{ role: "default", provider: "github-copilot", model: SONNET_ID },
+			{ role: "slow", provider: "github-copilot", model: OPUS_ID },
 		]);
 		expect(resolved).toMatchObject({ reviewId: recorder.requested[0]?.reviewId, choice: "keep", by: "extension" });
 		expect(session.model?.id).toBe(OPUS_ID);
@@ -879,7 +879,7 @@ describe("InteractiveMode plan review rendering", () => {
 		await mode.shell.stop();
 		term.dispose();
 		await session.dispose();
-		const model = modelRegistry.find("anthropic", SONNET_ID)!;
+		const model = modelRegistry.find("github-copilot", SONNET_ID)!;
 		const messageCounts: number[] = [];
 		session = new AgentSession({
 			agent: new Agent({
@@ -1285,9 +1285,9 @@ describe("InteractiveMode plan review rendering", () => {
 	});
 
 	it("measures keep-context approval against the execution model restored after plan mode", async () => {
-		await enterPlanMode({ plan: "anthropic/claude-opus-4-6" });
-		expect(session.model?.id).toBe("claude-opus-4-6");
-		const executionWindow = modelRegistry.find("anthropic", SONNET_ID)!.contextWindow!;
+		await enterPlanMode({ plan: "github-copilot/claude-opus-4.6" });
+		expect(session.model?.id).toBe("claude-opus-4.6");
+		const executionWindow = modelRegistry.find("github-copilot", SONNET_ID)!.contextWindow!;
 		const usage = contextUsage(180_000);
 		const review = pick("refine");
 
@@ -1300,9 +1300,13 @@ describe("InteractiveMode plan review rendering", () => {
 		});
 	});
 
-	/** Plan mode on opus-4-6 (1m) with tiers default=sonnet-4-5 (200k) and slow=opus-4-6, at 300k tokens. */
+	/** Plan mode on opus-5.5 (1m) with tiers default=sonnet-4.5 (200k) and slow=opus-5.5, at 300k tokens. */
 	async function openTieredPlanReview(): Promise<void> {
-		await enterPlanMode({ default: SONNET, slow: "anthropic/claude-opus-4-6", plan: "anthropic/claude-opus-4-6" });
+		await enterPlanMode({
+			default: SONNET,
+			slow: "github-copilot/claude-opus-5.5",
+			plan: "github-copilot/claude-opus-5.5",
+		});
 		contextUsage(300_000);
 		stubPrompt();
 	}
@@ -1330,7 +1334,7 @@ describe("InteractiveMode plan review rendering", () => {
 		expect(keepLabelOnSlow).toBe(
 			`Approve and keep context (~${compactNumber(300_000)} / ${compactNumber(1_000_000)})`,
 		);
-		expect(session.model?.id).toBe("claude-opus-4-6");
+		expect(session.model?.id).toBe("claude-opus-5.5");
 		expect(session.getPlanModeState()?.enabled).not.toBe(true);
 	});
 
@@ -1349,7 +1353,7 @@ describe("InteractiveMode plan review rendering", () => {
 
 		expect(answers).toEqual([false, true]);
 		expect(await recorder.resolved).toMatchObject({ choice: "keep", by: "extension" });
-		expect(session.model?.id).toBe("claude-opus-4-6");
+		expect(session.model?.id).toBe("claude-opus-5.5");
 	});
 
 	it.each([

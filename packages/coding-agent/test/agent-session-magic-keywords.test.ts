@@ -1,7 +1,7 @@
-import { beforeAll, describe, expect, it, vi } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import { Effort } from "@oh-my-pi/pi-ai";
+import { Effort, type Model } from "@oh-my-pi/pi-ai";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import * as autoThinkingClassifier from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
 import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -13,14 +13,10 @@ import { useSessionHarness } from "./helpers/agent-session-8";
 
 describe("AgentSession magic keyword settings", () => {
 	const harness = useSessionHarness();
-	beforeAll(() => {
-		harness.authStorage.keys.setRuntime("openai-codex", "test-key");
-	});
-
 	/** A session with mock tools named `toolNames` and the agent loop stubbed out. */
-	function create(toolNames: readonly string[] = ["task", "eval"], modelId = "claude-sonnet-4-5") {
+	function create(toolNames: readonly string[] = ["task", "eval"], modelId = "claude-sonnet-4.5") {
 		const created = harness.create({
-			model: getBundledModel("anthropic", modelId),
+			model: getBundledModel("github-copilot", modelId),
 			config: { thinkingLevel: Effort.High },
 			tools: toolNames.map(name => ({
 				name,
@@ -93,14 +89,8 @@ describe("AgentSession magic keyword settings", () => {
 	});
 
 	it.each([
-		["a disabled ultrathink keyword does not force", "claude-sonnet-4-5", "ultrathink the refactor", Effort.Low, 1],
-		[
-			"chillax resolves to the model floor without classifying",
-			"claude-sonnet-5-5",
-			"chillax and rename",
-			Effort.High,
-			0,
-		],
+		["a disabled ultrathink keyword does not force", "claude-sonnet-4.5", "ultrathink the refactor", Effort.Low, 1],
+		["chillax resolves to the model floor without classifying", "gpt-6-astra", "chillax and rename", Effort.High, 0],
 	] as const)("%s auto thinking", async (_label, modelId, text, classified, classifierCalls) => {
 		const { session, settings } = create([], modelId);
 		cfgMagicKeyword.ultrathink.set(settings, false);
@@ -115,16 +105,18 @@ describe("AgentSession magic keyword settings", () => {
 		expect(session.configuredThinkingLevel()).toBe(AUTO_THINKING);
 	});
 
+	const sonnet55 = getBundledModel<"anthropic-messages">("github-copilot", "claude-sonnet-5.5");
+	const perMessageEffort: Model = { ...sonnet55, compat: { ...sonnet55.compat, supportsPerMessageEffort: true } };
 	it.each([
-		["takes per-message effort", "anthropic", "claude-sonnet-5-5", Effort.Low],
-		["takes configuration updates", "openai-codex", "gpt-6-astra", Effort.Low],
-		["needs a stable effort", "anthropic", "claude-sonnet-4-5", Effort.High],
+		["takes per-message effort", perMessageEffort, Effort.Low],
+		["takes configuration updates", getBundledModel("github-copilot", "gpt-6-astra"), Effort.Low],
+		["needs a stable effort", getBundledModel("github-copilot", "claude-sonnet-4.5"), Effort.High],
 	] as const)(
 		"a chillax steer mid-turn on a model that %s sets the next request's effort",
-		async (_label, provider, id, next) => {
+		async (_label, model, next) => {
 			const { session, mock } = harness.create({
 				mock: { responses: [{ content: ["working"] }, { content: ["relaxed"] }] },
-				model: getBundledModel(provider, id),
+				model,
 				agent: { convertToLlm },
 			});
 			session.setThinkingLevel(Effort.High);

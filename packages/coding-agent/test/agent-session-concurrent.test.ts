@@ -16,7 +16,7 @@ import {
 	type AgentState,
 	type AgentTool,
 } from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage, AssistantMessageEvent, Context, Message, ToolCall } from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent, Context, Message, Model, ToolCall } from "@oh-my-pi/pi-ai";
 import {
 	accumulateToolCallArgumentsDelta,
 	finalizeToolCallArgumentsDone,
@@ -48,9 +48,10 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 
-const MODEL = getBundledModel("anthropic", "claude-sonnet-4-5")!;
-// A bundled Harmony-mitigation target, so a leak marker takes the abort_retry path.
-const CODEX = getBundledModel("openai-codex", "gpt-5.6-sol")!;
+const MODEL = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
+// A Harmony-mitigation target, so a leak marker takes the abort_retry path.
+const RESPONSES_BASE = getBundledModel<"openai-responses">("github-copilot", "gpt-5.6-sol")!;
+const HARMONY: Model = { ...RESPONSES_BASE, compat: { ...RESPONSES_BASE.compat, harmonyLeakMitigation: true } };
 const UNWRAP = "let val = result.unwrap(";
 const UNWRAP_CALL = 'let val = result.unwrap("oops")';
 const ZERO_USAGE = {
@@ -77,8 +78,7 @@ beforeAll(async () => {
 	sharedDir = path.join(os.tmpdir(), `pi-concurrent-shared-${Snowflake.next()}`);
 	fs.mkdirSync(sharedDir, { recursive: true });
 	sharedAuthStorage = await AuthStorage.create(path.join(sharedDir, "auth.db"));
-	sharedAuthStorage.keys.setRuntime("anthropic", "test-key");
-	sharedAuthStorage.keys.setRuntime("openai-codex", "test-key");
+	sharedAuthStorage.keys.setRuntime("github-copilot", "test-key");
 	sharedModelRegistry = new ModelRegistry(sharedAuthStorage, path.join(sharedDir, "models.yml"));
 });
 
@@ -797,7 +797,7 @@ describe("AgentSession TTSR resume gate", () => {
 					});
 				},
 			],
-			{ model: CODEX },
+			{ model: HARMONY },
 		);
 		let assistantStarts = 0;
 		const extensionRunner = fakeRunner("message_start", {
@@ -1094,7 +1094,7 @@ describe("AgentSession TTSR resume gate", () => {
 				},
 				finish(),
 			],
-			{ tools: [writeTool(false)], model: CODEX, Stream: SnapshotStream },
+			{ tools: [writeTool(false)], model: HARMONY, Stream: SnapshotStream },
 		);
 		const sessionManager = SessionManager.inMemory();
 		const s = start({ agent, sessionManager, ttsrManager: ttsr(rule, { interruptMode: "never" }) });

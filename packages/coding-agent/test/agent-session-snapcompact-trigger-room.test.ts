@@ -27,27 +27,17 @@ const TARGET = 0.6;
 const NO_ROOM = "could not leave room under the compaction trigger";
 const KEPT_ARCHIVE = "keeping its archive because no later summarizing compaction method is usable";
 const FILLER = "the quick brown fox jumps over the lazy dog. ";
-const CJK_FILLER = "请帮我检查这个函数为什么返回错误的结果并修复它。";
-/** Snapcompact draws with installed fonts; a host without a CJK font (a bare CI image) cannot render CJK frames. */
-const CJK_DRAWABLE = (await snapcompact.scanRenderability(CJK_FILLER)).isSafe;
 /** A 1M window less the default reserve. */
 const WINDOW_FIT = 1_000_000 - 16_384;
-const OPUS = pinnedModel("anthropic", "claude-opus-5-5", 1_000_000);
-const OPUS_200K = pinnedModel("anthropic", "claude-opus-5-5");
+const OPUS = { ...pinnedModel("github-copilot", "claude-opus-5.5", 1_000_000), imageCountBudget: 90 };
+const OPUS_200K = { ...pinnedModel("github-copilot", "claude-opus-5.5"), imageCountBudget: 90 };
 const SMALL_TRIGGER = { "compaction.thresholdTokens": 12_000 };
-// Reads an archive's text in place of its frames (catalog `snapcompact-text-archive`).
-const DEEPSEEK = pinnedModel("opencode-go", "deepseek-v4.1-flash", 1_000_000);
 
 const harness = useSnapcompactSessions();
 
 /** What the frame cap charges per frame of `model`'s shape. */
 function framePrice(model: Model): number {
 	return snapcompact.plannedFrameTokens(snapcompact.resolveShape(model));
-}
-
-/** What the frame cap charges per frame of `model`'s shape for a reader of its text: the text a frame holds. */
-function textPrice(model: Model): number {
-	return Math.ceil((snapcompact.geometry(snapcompact.resolveShape(model)).capacity * 1.15) / 4);
 }
 
 function payloadCap(model: Model): number {
@@ -155,12 +145,15 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 		const low = (await planFrames(OPUS, { "compaction.thresholdTokens": 80_000 })).frames;
 		const high = (await planFrames(OPUS, { "compaction.thresholdTokens": 160_000 })).frames;
 		const smallWindow = (
-			await planFrames(pinnedModel("anthropic", "claude-opus-5-5", 300_000), {
-				"compaction.thresholdTokens": 160_000,
-			})
+			await planFrames(
+				{ ...pinnedModel("github-copilot", "claude-opus-5.5", 300_000), imageCountBudget: 90 },
+				{
+					"compaction.thresholdTokens": 160_000,
+				},
+			)
 		).frames;
 		const perModel = await planFrames(OPUS, {
-			"compaction.modelThresholds": { "anthropic/claude-opus-5-5": "f80000" },
+			"compaction.modelThresholds": { "github-copilot/claude-opus-5.5": "f80000" },
 		});
 
 		expect(smallWindow).toBe(high);
@@ -171,18 +164,6 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 		expect(high * framePrice(OPUS)).toBeLessThanOrEqual(SHARE * 160_000);
 		// The window alone would allow the full payload cap.
 		expect(low).toBeLessThan(payloadCap(OPUS));
-	});
-
-	it("lets a large trigger plan past the default 3 MB of frames on the official endpoint", async () => {
-		// A proxy keeps the default byte cap (agent-session-snapcompact-budget); the official endpoint does not.
-		const frames = (await planFrames(OPUS, { "compaction.thresholdTokens": 600_000 })).frames;
-		const shape = snapcompact.resolveShape(OPUS);
-		expect(frames).toBeGreaterThan(
-			snapcompact.maxFramesForDataBudget(shape, snapcompact.DEFAULT_FRAME_DATA_BYTES_BUDGET),
-		);
-		// The trigger, not the 60 MB frame share, decides the official count.
-		expect(frames).toBeLessThan(payloadCap(OPUS));
-		expect(frames * framePrice(OPUS)).toBeLessThanOrEqual(SHARE * 600_000);
 	});
 
 	it("never plans the compacted context past 60% of the trigger when kept turns fill much of it", async () => {
@@ -219,7 +200,7 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 	});
 
 	it("follows the active model's trigger after a model switch", async () => {
-		const haiku = pinnedModel("anthropic", "claude-haiku-4-5");
+		const haiku = pinnedModel("github-copilot", "claude-haiku-4.5");
 		// 20% of each model's window: 200k on Opus 1M, 40k on Haiku 200k.
 		const { session } = createSession(OPUS, { "compaction.thresholdPercent": 20 });
 		const requested: number[] = [];
@@ -236,39 +217,6 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 		expect(onHaiku).toBeGreaterThan(0);
 		expect(onHaiku * framePrice(haiku)).toBeLessThanOrEqual(SHARE * 40_000);
 		expect(onOpus).toBeGreaterThan(onHaiku);
-	});
-
-	it("divides the room by a billing-verified frame price and keeps the ceiling for an unverified one", async () => {
-		// gpt-5.5's rule is billing-verified, gpt-5.4's is not; both bill a 1568px frame alike.
-		const verified = pinnedModel("openai", "gpt-5.5", 1_000_000);
-		const unverified = pinnedModel("openai", "gpt-5.4", 1_000_000);
-		const price = snapcompact.resolveShape(verified).frameTokenEstimate;
-		expect(snapcompact.resolveShape(unverified).frameTokenEstimate).toBe(price);
-		expect(price).toBe(2882);
-
-		// Room for 15 frames at 2,882 but not at 3,000, so a near-miss divisor fails too.
-		const thresholdTokens = 102_000;
-		const plan = async (model: Model): Promise<{ frames: number; room: number }> => {
-			const { frames, session } = await planFrames(model, { "compaction.thresholdTokens": thresholdTokens });
-			const fixed = fixedTokens(session, model);
-			return { frames, room: Math.min(SHARE * (thresholdTokens - fixed), TARGET * thresholdTokens - fixed) };
-		};
-		const atPrice = await plan(verified);
-		const atCeiling = await plan(unverified);
-		expect(atPrice.frames).toBe(Math.floor(atPrice.room / price));
-		expect(atCeiling.frames).toBe(Math.floor(atCeiling.room / snapcompact.FRAME_TOKEN_ESTIMATE));
-		expect(atPrice.frames).toBeGreaterThan(atCeiling.frames);
-		expect(atPrice.frames).toBeLessThan(payloadCap(verified));
-	});
-
-	it("divides the room by the text a frame holds for a reader of the archive's text", async () => {
-		// The room for two frames' worth of text; priced as images, the payload cap would decide.
-		const thresholdTokens = 40_000;
-		const { frames, session } = await planFrames(DEEPSEEK, { "compaction.thresholdTokens": thresholdTokens });
-		const fixed = fixedTokens(session, DEEPSEEK);
-		const room = Math.min(SHARE * (thresholdTokens - fixed), TARGET * thresholdTokens - fixed);
-		expect(frames).toBe(Math.floor(room / textPrice(DEEPSEEK)));
-		expect(frames).toBeLessThan(Math.min(Math.floor(room / framePrice(DEEPSEEK)), payloadCap(DEEPSEEK)));
 	});
 
 	it("commits a manual archive with no room under the trigger, but hands an automatic one to the next method", async () => {
@@ -396,36 +344,6 @@ describe("snapcompact archive sized by the compaction trigger", () => {
 		expect(latestArchive(session)?.frames.length).toBe(last);
 		expectInTargetBand(session);
 	});
-
-	it.each(
-		[
-			{ name: "English", filler: undefined },
-			// CJK tokenizes at several times the chars-per-token estimate, so the cut-back measures the text per frame:
-			// priced at ~4 chars a token the overshoot would cut a 30-frame render to one.
-			{ name: "CJK", filler: CJK_FILLER.repeat(40) },
-		].filter(row => CJK_DRAWABLE || row.filler === undefined),
-	)(
-		"cuts a reader of the archive's text back toward 60% by the text each frame holds when a render overshoots: $name",
-		async ({ filler }) => {
-			const { session } = createSession(DEEPSEEK, { "compaction.thresholdTokens": 100_000 }, 500, false, filler);
-			const compact = snapcompact.compact;
-			const calls: number[] = [];
-			vi.spyOn(snapcompact, "compact").mockImplementation((preparation, options) => {
-				calls.push(options?.maxFrames ?? -1);
-				return compact(preparation, calls.length === 1 ? { ...options, maxFrames: 30 } : options);
-			});
-
-			await session.compact(undefined, { mode: "snapcompact" });
-
-			// Measured as the text it reads, the overshoot is cut back under the target...
-			expect(calls.length).toBeGreaterThanOrEqual(2);
-			expect(compactions(session).at(-1)?.tokensAfter).toBeLessThanOrEqual(TARGET * 100_000);
-			// ...at the text each frame holds, so it keeps the frames the plan fit, not one.
-			const [planned = 0] = calls;
-			expect(planned).toBeGreaterThan(1);
-			expect(latestArchive(session)?.frames.length).toBeGreaterThanOrEqual(planned);
-		},
-	);
 
 	it("lands a real archive under the target, priced as the trigger counts it", async () => {
 		const { session } = createSession(OPUS, { "compaction.thresholdTokens": 100_000 }, 500);

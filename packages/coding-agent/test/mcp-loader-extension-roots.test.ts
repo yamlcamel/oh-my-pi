@@ -32,10 +32,8 @@ test("discovers MCP servers from session-provided extension roots", async () => 
 			tools: [],
 			errors: new Map(),
 			connectedServers: Object.keys(configs),
-			exaApiKeys: [],
 		}));
 		const result = await discoverAndLoadMCPTools(project, {
-			filterExa: false,
 			extensionRoots: { explicit: [extension], mode: "explicit-only", configured: [], configuredLevel: "user" },
 		});
 		expect(result.connectedServers).toEqual(["extensionserver"]);

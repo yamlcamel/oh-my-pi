@@ -129,7 +129,6 @@ import {
 	type ProcessResponsesStreamOptions,
 	withStainlessTimeout,
 } from "./openai-shared";
-import { readOpenRouterGenerationError } from "./openrouter-generation";
 import {
 	OPENAI_RESPONSES_PROVIDER_SESSION_STATE_PREFIX,
 	resetOpenAIResponsesChainState,
@@ -1293,54 +1292,6 @@ const streamOpenAIResponsesOnce = (
 						);
 					}
 
-					// OpenRouter's Responses translation can hide a native failure behind
-					// "completed". Consult metadata only for stops with no progress the
-					// caller could act on: no visible output, no provider-hosted tool
-					// items, and (when a reasoning item is present) no billed reasoning
-					// tokens. An encrypted reasoning item with neither reasoning text
-					// nor reasoning tokens is not replayable progress and must not
-					// suppress the probe.
-					// Gate on the cheap flags first so ordinary non-OpenRouter
-					// completions never run the output scans below.
-					if (
-						model.compat.isOpenRouterHost &&
-						output.stopReason === "stop" &&
-						!output.stopDetails &&
-						output.responseId
-					) {
-						const hasVisibleOutput = output.content.some(block =>
-							block.type === "thinking" ? false : block.type === "text" ? block.text.trim().length > 0 : true,
-						);
-						const hasNonReasoningOutputItem = nativeOutputItems.some(
-							item => item.type !== "reasoning" && item.type !== "thinking",
-						);
-						const hasReasoningOutputItem = nativeOutputItems.some(
-							item => item.type === "reasoning" || item.type === "thinking",
-						);
-						if (
-							!hasVisibleOutput &&
-							!hasNonReasoningOutputItem &&
-							(!hasReasoningOutputItem || (output.usage.reasoningTokens ?? 0) === 0)
-						) {
-							const nativeError = await readOpenRouterGenerationError({
-								baseUrl: resolvedBaseUrl,
-								headers,
-								responseId: output.responseId,
-								outputTokens: output.usage.output,
-								reasoningTokens: output.usage.reasoningTokens,
-								fetch: options?.fetch,
-								signal: requestSignal,
-							});
-							if (abortTracker.wasCallerAbort()) throw new AIError.AbortError();
-							if (nativeError) {
-								throw new AIError.ProviderResponseError(nativeError, {
-									provider: model.provider,
-									kind: "output",
-								});
-							}
-						}
-					}
-
 					assertStreamSucceeded(output, model.provider, "runtime");
 					forwardAttemptEvents();
 					break;
@@ -1967,9 +1918,7 @@ function minimizedResponsesEffort(
  * runtime path only consumes that metadata.
  * @internal Exported for tests.
  */
-export function supportsFreeformApplyPatch(
-	model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
-): boolean {
+export function supportsFreeformApplyPatch(model: Model<"openai-responses">): boolean {
 	return model.applyPatchToolType === "freeform";
 }
 
@@ -1977,9 +1926,7 @@ export function supportsFreeformApplyPatch(
  * Tool-name rule for the model's host (`compat.toolNamePrefix` plus the catalog
  * name-length limit), or undefined when the host takes names unchanged.
  */
-function responsesToolNaming(
-	model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
-): ResponsesToolNaming | undefined {
+function responsesToolNaming(model: Model<"openai-responses">): ResponsesToolNaming | undefined {
 	const prefix = model.compat.toolNamePrefix;
 	if (!prefix) return undefined;
 	const maxLength = resolveCatalogPolicy(model).toolCallNameMaxLength;
@@ -2031,7 +1978,7 @@ export function mapOpenAIResponsesToolChoiceForTools(
 export function convertTools(
 	tools: Tool[],
 	strictMode: boolean,
-	model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
+	model: Model<"openai-responses">,
 	onQuarantine: (toolName: string, schemaPath: string) => void = (toolName, schemaPath) =>
 		logger.warn(
 			`Tool "${toolName}" omitted from the openai-responses request: its parameter schema is invalid for this provider at ${schemaPath} (an enum/const value cannot match its declared type). Other tools are unaffected.`,

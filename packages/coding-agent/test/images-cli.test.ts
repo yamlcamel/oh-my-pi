@@ -271,46 +271,6 @@ describe("images purge", () => {
 		expect(output()).toContain("dry-run; pass --apply to delete");
 	});
 
-	test("--apply performs daemon and provider-native deletion when matching credentials resolve", async () => {
-		const credential = "openai-native-delete-secret";
-		writeProviderFile(credential);
-		routes.set("/purge", () => purgeResponse({ purgedBlobs: 1, reclaimedBytes: 321, attempted: 1, deleted: 1 }));
-		const providerRequests: Array<{ url: string; method?: string; authorization: string | null }> = [];
-		const providerFetch: FetchImpl = async (input, init) => {
-			providerRequests.push({
-				url: String(input),
-				method: init?.method,
-				authorization: new Headers(init?.headers).get("authorization"),
-			});
-			return Response.json({ deleted: true });
-		};
-
-		const result = await run(
-			"purge",
-			{ apply: true, all: true, json: true },
-			dependencies({ openAuthStorage: authWith(credential), fetch: providerFetch }),
-		);
-
-		expect(result).toMatchObject({
-			action: "purge",
-			exitCode: 0,
-			applied: true,
-			providerFiles: { selected: 1, deleted: 1, skippedAuth: 0 },
-		});
-		expect(requests.at(-1)?.body).toEqual({ apply: true, all: true, expiredOnly: false });
-		expect(providerRequests).toEqual([
-			{
-				url: "https://api.openai.com/v1/files/file-test-1",
-				method: "DELETE",
-				authorization: `Bearer ${credential}`,
-			},
-		]);
-		expect(providerFileEntries()).toBe(0);
-		expect(JSON.parse(output())).toEqual(result);
-		expect(output()).not.toContain(credential);
-		expect(stderr).toEqual([]);
-	});
-
 	test("keeps provider-file metadata and fails safely when the matching credential is unavailable", async () => {
 		writeProviderFile("unavailable-secret");
 		routes.set("/purge", () => purgeResponse());

@@ -5,8 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Agent, type AgentOptions, type StreamFn } from "@oh-my-pi/pi-agent-core";
-import type { Context, FetchImpl, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
-import { streamSimple } from "@oh-my-pi/pi-ai";
+import type { Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { resolveApiKeyOnce } from "@oh-my-pi/pi-ai/auth-retry";
 import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -17,10 +16,7 @@ import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AgentSessionConfig } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import {
-	cfgProvidersOpenaiResponsesWebsockets,
-	cfgProvidersOpenaiWebsockets,
-} from "@oh-my-pi/pi-coding-agent/session/settings";
+import { cfgProvidersOpenaiResponsesWebsockets } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { endpoint as responsesEndpoint } from "../../ai/test/fixtures/openai-responses-server";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
@@ -49,13 +45,13 @@ describe("AgentSession advisor provider-options parity", () => {
 
 	beforeAll(() => {
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		// Isolated discovery cache keeps the bundled catalog authoritative.
 		cacheDir = TempDir.createSync("pi-advisor-parity-cache-");
 		modelRegistry = new ModelRegistry(authStorage, cacheDir.join("models.yml"), {
 			cacheDbPath: cacheDir.join("models.db"),
 		});
-		model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 	});
 
 	afterAll(() => {
@@ -103,7 +99,7 @@ describe("AgentSession advisor provider-options parity", () => {
 			advisorStreamFn: capture,
 			...options.config,
 		});
-		session.settings.setModelRole("advisor", options.role ?? "anthropic/claude-sonnet-4-5");
+		session.settings.setModelRole("advisor", options.role ?? "github-copilot/claude-sonnet-4.5");
 		options.beforeEnable?.(session);
 		expect(session.setAdvisorEnabled(true)).toBe(true);
 		const advisor = session.getAdvisorAgent();
@@ -121,8 +117,6 @@ describe("AgentSession advisor provider-options parity", () => {
 				transformProviderContext: async <T>(context: T): Promise<T> => context,
 			},
 		});
-		// A live Codex global opt-in must not opt this Anthropic advisor into WebSockets.
-		cfgProvidersOpenaiWebsockets.set(session.settings, "on");
 		await advisor.prompt("ping").catch(() => {});
 
 		const opts = captured[0]!;
@@ -163,12 +157,12 @@ describe("AgentSession advisor provider-options parity", () => {
 		expect(mainRequests).toHaveLength(0);
 	});
 
-	it.each([true, false])("uses the model's WS veto %s on a real advisor request", async preferWebsockets => {
+	it.each([false])("uses the model's WS veto %s on a real advisor request", async preferWebsockets => {
 		const fixture = responsesEndpoint();
-		const advisorModel = getBundledModel("openai", "gpt-5.4");
+		const advisorModel = getBundledModel("github-copilot", "gpt-5.4-nano");
 		const baseUrl = `${fixture.server.url.origin}/v1`;
-		authStorage.keys.setRuntime("openai", "test-key");
-		modelRegistry.registerProvider("openai", {
+		authStorage.keys.setRuntime("responses-host", "test-key");
+		modelRegistry.registerProvider("responses-host", {
 			api: "openai-responses",
 			apiKey: "test-key",
 			baseUrl,
@@ -177,43 +171,16 @@ describe("AgentSession advisor provider-options parity", () => {
 		try {
 			const { advisor } = startAdvisor({
 				config: { advisorStreamFn: undefined },
-				role: `openai/${advisorModel.id}`,
+				role: `responses-host/${advisorModel.id}`,
 				beforeEnable: s => cfgProvidersOpenaiResponsesWebsockets.set(s.settings, true),
 			});
 			await advisor.prompt("ping");
 			expect(fixture.requests).toHaveLength(preferWebsockets ? 1 : 0);
 			expect(fixture.httpRequests).toHaveLength(preferWebsockets ? 0 : 1);
 		} finally {
-			modelRegistry.unregisterProvider("openai");
+			modelRegistry.unregisterProvider("responses-host");
 			await fixture.server.stop(true);
 		}
-	});
-
-	it("caps Codex SSE attempts inside each advisor-level retry", async () => {
-		authStorage.keys.setRuntime("openai-codex", "test-key");
-		const captured: Array<{ model: Model; opts: SimpleStreamOptions | undefined }> = [];
-		let requestCount = 0;
-		const fetchMock: FetchImpl = async () => {
-			requestCount += 1;
-			throw new TypeError("The socket connection was closed unexpectedly");
-		};
-		const { advisor } = startAdvisor({
-			config: {
-				advisorStreamFn: (requestModel, context, opts) => {
-					captured.push({ model: requestModel, opts });
-					return streamSimple(requestModel, context, { ...opts, preferWebsockets: false, fetch: fetchMock });
-				},
-			},
-			role: "openai-codex/gpt-5.6-sol",
-			beforeEnable: s => cfgProvidersOpenaiWebsockets.set(s.settings, "on"),
-		});
-		await advisor.prompt("ping").catch(() => {});
-
-		expect(captured[0]?.model.api).toBe("openai-codex-responses");
-		expect(captured[0]?.opts?.codexSseMaxAttempts).toBe(1);
-		expect(captured[0]?.opts?.preferWebsockets).toBe(true);
-		expect(requestCount).toBe(1);
-		expect(advisor.state.error).toContain("socket connection was closed unexpectedly");
 	});
 
 	it("reuses the main agent's providerPromptCacheKey unchanged so tan/shared sessions stay on the parent shard", () => {
@@ -257,7 +224,7 @@ describe("AgentSession advisor provider-options parity", () => {
 		const pooledStorage = createInMemoryAuthStorage();
 		try {
 			await pooledStorage.credentials.set(
-				"anthropic",
+				"cursor",
 				["a", "b", "c"].map(suffix => ({
 					type: "oauth" as const,
 					access: `access-${suffix}`,
@@ -268,10 +235,11 @@ describe("AgentSession advisor provider-options parity", () => {
 					orgId: `org-${suffix}`,
 				})),
 			);
-			pooledStorage.keys.setRuntime("anthropic", "runtime-key");
+			pooledStorage.keys.setRuntime("cursor", "runtime-key");
+			pooledStorage.keys.setRuntime("github-copilot", "runtime-key");
 			const accountPoolScope = new SessionAccountPoolScope(
 				pooledStorage,
-				{ anthropic: ["email:c@example.com|org:org-c"] },
+				{ cursor: ["account:account-c"] },
 				sessionManager.getSessionId(),
 			);
 			const registry = new ModelRegistry(pooledStorage, tempDir.join("models.yml"), {
@@ -285,12 +253,14 @@ describe("AgentSession advisor provider-options parity", () => {
 				},
 			});
 			const ids = [advisor.sessionId!, mainAgent.sessionId!];
-			expect(await resolveApiKeyOnce(await advisor.getApiKey!(model))).toBe("access-c");
-			for (const id of ids) expect(await pooledStorage.keys.get("anthropic", id)).toBe("access-c");
+			expect(await resolveApiKeyOnce(await advisor.getApiKey!(getBundledModel("cursor", "gpt-5.5")))).toBe(
+				"access-c",
+			);
+			for (const id of ids) expect(await pooledStorage.keys.get("cursor", id)).toBe("access-c");
 
 			// Dispose lifts the pool from every provider session id the session restricted.
 			await session.dispose();
-			for (const id of ids) expect(await pooledStorage.keys.get("anthropic", id)).toBe("runtime-key");
+			for (const id of ids) expect(await pooledStorage.keys.get("cursor", id)).toBe("runtime-key");
 		} finally {
 			await session.dispose();
 			pooledStorage.close();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Agent, type AgentEvent, validateAgentToolArguments } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { convertTools } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { Model, Tool, ToolCall } from "@oh-my-pi/pi-ai/types";
 import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -41,22 +41,22 @@ function validateArgs(tool: YieldTool, args: Record<string, unknown>): unknown {
 	return validateToolArguments(toDefinition(tool), { type: "toolCall", id: "call", name: tool.name, arguments: args });
 }
 
-function toCodex(tool: YieldTool) {
-	const model: Model<"openai-codex-responses"> = buildModel({
+function toResponses(tool: YieldTool) {
+	const model: Model<"openai-responses"> = buildModel({
 		id: "gpt-5.1-codex",
 		name: "GPT-5.1 Codex",
-		api: "openai-codex-responses",
-		provider: "openai-codex",
-		baseUrl: "https://api.openai.com/v1",
+		api: "openai-responses",
+		provider: "github-copilot",
+		baseUrl: "https://api.githubcopilot.com",
 		reasoning: true,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 272000,
 		maxTokens: 128000,
 	});
-	const [converted] = convertOpenAICodexResponsesTools([toDefinition(tool)], model);
-	if (converted.type !== "function") throw new Error("expected a function tool payload");
-	return converted;
+	const [converted] = convertTools([toDefinition(tool)], true, model);
+	if (converted?.type !== "function" || !converted.parameters) throw new Error("expected a function tool payload");
+	return { ...converted, parameters: converted.parameters };
 }
 
 /** Runs the three retryable schema failures, checking the dwindling-retry hint on each. */
@@ -628,7 +628,7 @@ describe("YieldTool", () => {
 			expect(validateArgs(tool, { type: "summary" })).toEqual({ type: "summary" });
 		});
 
-		it("expands strict, Codex-valid section variants with nullable optional arguments", () => {
+		it("expands strict, Responses-valid section variants with nullable optional arguments", () => {
 			const tool = makeTool(REVIEW_SCHEMA);
 			expect(tool.strict).toBe(true);
 			for (const args of [
@@ -639,7 +639,7 @@ describe("YieldTool", () => {
 				expect(validateArgs(tool, args)).toMatchObject(args);
 			}
 
-			const converted = toCodex(tool);
+			const converted = toResponses(tool);
 			expect(converted.strict).toBe(true);
 			expect(converted.parameters.type).toBe("object");
 			for (const combinator of COMBINATORS) expect(converted.parameters[combinator]).toBeUndefined();
@@ -649,28 +649,6 @@ describe("YieldTool", () => {
 				const variants = Array.isArray(prop.anyOf) ? prop.anyOf.map(toRecord) : [];
 				expect(variants.some(variant => variant.type === "null")).toBe(true);
 			}
-		});
-
-		it("emits no itemless arrays to Codex for an output schema array without items", () => {
-			const tool = makeTool({
-				type: "object",
-				properties: { listeners: { type: "array" } },
-				required: ["listeners"],
-				additionalProperties: false,
-			});
-			const converted = toCodex(tool);
-			expect(converted.strict).toBeUndefined();
-			const itemless: unknown[] = [];
-			const visit = (node: unknown): void => {
-				if (Array.isArray(node)) return node.forEach(visit);
-				if (node === null || typeof node !== "object") return;
-				const record = node as Record<string, unknown>;
-				const isArray = record.type === "array" || (Array.isArray(record.type) && record.type.includes("array"));
-				if (isArray && !Object.hasOwn(record, "items")) itemless.push(record);
-				Object.values(record).forEach(visit);
-			};
-			visit(converted.parameters);
-			expect(itemless).toEqual([]);
 		});
 
 		it("normalizes object/null type arrays into strict-compatible data variants", () => {

@@ -20,6 +20,7 @@ const model = testModel({
 	provider: "anthropic",
 	baseUrl: "https://api.anthropic.com",
 	reasoning: true,
+	compat: { supportsThinkingBindingControls: true },
 });
 
 const context: Context = {

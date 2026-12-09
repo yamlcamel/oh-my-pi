@@ -309,7 +309,7 @@ export function removeDsmlToolMarkupLeak(message: AssistantMessage): boolean {
 		} else {
 			thinkingChanged = true;
 			const signature = block.thinkingSignature;
-			const completionsTurn = message.api === "openai-completions" || message.api === "openrouter";
+			const completionsTurn = message.api === "openai-completions";
 			const replayState =
 				completionsTurn && (isReasoningField(signature) || parseReasoningDetailsSignature(signature) !== undefined);
 			if ((!signature || replayState) && stripped.trim().length > 0) {

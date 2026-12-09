@@ -93,6 +93,7 @@ describe("advisor tool-call loop guard", () => {
 		tempDir = TempDir.createSync("pi-advisor-tool-call-loop-guard-");
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 	});
 
 	afterEach(async () => {

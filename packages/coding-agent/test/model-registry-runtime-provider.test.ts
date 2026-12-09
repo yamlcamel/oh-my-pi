@@ -113,8 +113,8 @@ describe("ModelRegistry runtime provider registration", () => {
 		target.getAll().filter(model => model.provider === provider);
 	const ids = (provider: string) => getProviderModels(registry, provider).map(model => model.id);
 	const firstAnthropic = () => {
-		const model = registry.getAll().find(candidate => candidate.provider === "anthropic");
-		if (!model) throw new Error("Expected bundled anthropic model");
+		const model = registry.getAll().find(candidate => candidate.provider === "github-copilot");
+		if (!model) throw new Error("Expected bundled github-copilot model");
 		return model;
 	};
 
@@ -148,15 +148,8 @@ describe("ModelRegistry runtime provider registration", () => {
 		throw new Error(errorMessage);
 	}
 
-	test("does not discover ClinePass without credentials", async () => {
-		vi.spyOn(authStorage.keys, "peek").mockResolvedValue(undefined);
-		await registry.refresh("online");
-		expect(fetchRequests).not.toContain("https://api.cline.bot/api/v1/ai/cline/recommended-models");
-		expect(registry.find("cline-pass", "kimi-k3")).toBeDefined();
-	});
-
 	test("validates provider config before mutating custom API state", () => {
-		const anthropicCount = getProviderModels(registry, "anthropic").length;
+		const anthropicCount = getProviderModels(registry, "github-copilot").length;
 		const invalid: ProviderConfigInput = {
 			api: "custom-atomic-api",
 			apiKey: "RUNTIME_KEY",
@@ -167,7 +160,7 @@ describe("ModelRegistry runtime provider registration", () => {
 			'Provider atomic-provider: "baseUrl" is required when defining custom models.',
 		);
 		expect(getCustomApi("custom-atomic-api")).toBeUndefined();
-		expect(getProviderModels(registry, "anthropic")).toHaveLength(anthropicCount);
+		expect(getProviderModels(registry, "github-copilot")).toHaveLength(anthropicCount);
 	});
 
 	test("runtime models, their fields, API keys and custom APIs survive offline and online refresh", async () => {
@@ -247,25 +240,6 @@ describe("ModelRegistry runtime provider registration", () => {
 		}
 	});
 
-	test("runtime reroutes and saved transport overrides rebuild OpenAI's inferred computer capability", async () => {
-		const proxyBaseUrl = "https://runtime-proxy.example.com/v1";
-		const computerUse = () => registry.find("openai", "gpt-5.4")?.supportsComputerUse;
-		expect(computerUse()).toBe(true);
-		register("openai", { baseUrl: proxyBaseUrl });
-		await acrossRefresh("openai", () => expect(computerUse()).toBe(false));
-		registry.clearSourceRegistrations("ext://runtime");
-		expect(computerUse()).toBe(true);
-
-		// config.models re-registration after a saved transport override keeps the proxy URL.
-		register("openai", { baseUrl: proxyBaseUrl });
-		register(
-			"openai",
-			runtime({ baseUrl: "https://api.openai.com/v1", api: "openai-responses", models: [spec("gpt-5.4")] }),
-		);
-		expect(registry.find("openai", "gpt-5.4")).toMatchObject({ baseUrl: proxyBaseUrl, supportsComputerUse: false });
-		expect(registry.find("openai", "gpt-5.4")?.supportsComputerUseConfig).toBeUndefined();
-	});
-
 	test("fixed runtime models use provider transport across refresh until an ordinary registration restores per-model URLs", async () => {
 		const gatewayUrl = "https://gateway.example.com/v1";
 		const modelUrl = "https://model.example/v1";
@@ -330,11 +304,11 @@ describe("ModelRegistry runtime provider registration", () => {
 		],
 		["authHeader", { apiKey: "RUNTIME_AUTH_KEY", authHeader: true }, "Authorization", "Bearer RUNTIME_AUTH_KEY"],
 	])("%s-only overrides apply to existing provider models across refresh", async (_, config, header, value) => {
-		expect(getProviderModels(registry, "anthropic").length).toBeGreaterThan(1);
-		register("anthropic", config);
-		await acrossRefresh("anthropic", () => expectHeader("anthropic", header, value));
+		expect(getProviderModels(registry, "github-copilot").length).toBeGreaterThan(1);
+		register("github-copilot", config);
+		await acrossRefresh("github-copilot", () => expectHeader("github-copilot", header, value));
 		registry.clearSourceRegistrations("ext://runtime");
-		await expectHeader("anthropic", header, undefined);
+		await expectHeader("github-copilot", header, undefined);
 	});
 
 	test("registerProvider keeps runtime header objects live for request-time reads", async () => {
@@ -354,15 +328,15 @@ describe("ModelRegistry runtime provider registration", () => {
 
 	test("registerProvider applies remoteCompaction-only overrides to existing provider models across refresh", async () => {
 		const endpoint = "https://runtime.example.com/v1/compact";
-		expect(getProviderModels(registry, "anthropic").length).toBeGreaterThan(1);
-		register("anthropic", { remoteCompaction: { enabled: false, endpoint } });
-		await acrossRefresh("anthropic", () => {
-			for (const model of getProviderModels(registry, "anthropic")) {
+		expect(getProviderModels(registry, "github-copilot").length).toBeGreaterThan(1);
+		register("github-copilot", { remoteCompaction: { enabled: false, endpoint } });
+		await acrossRefresh("github-copilot", () => {
+			for (const model of getProviderModels(registry, "github-copilot")) {
 				expect(model.remoteCompaction).toMatchObject({ enabled: false, endpoint });
 			}
 		});
 		registry.clearSourceRegistrations("ext://runtime");
-		for (const model of getProviderModels(registry, "anthropic")) {
+		for (const model of getProviderModels(registry, "github-copilot")) {
 			expect(model.remoteCompaction?.endpoint).not.toBe(endpoint);
 		}
 	});
@@ -506,59 +480,18 @@ describe("ModelRegistry runtime provider registration", () => {
 		const overrideRegistry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: catalogFetch });
 		const runtimeFetch = vi.fn(async () => [spec("runtime-anthropic-model")]);
 		register(
-			"anthropic",
+			"github-copilot",
 			{ baseUrl: runtimeUrl, api: "anthropic-messages", fetchDynamicModels: runtimeFetch },
 			undefined,
 			overrideRegistry,
 		);
 
-		await overrideRegistry.refreshProvider("anthropic", "online");
+		await overrideRegistry.refreshProvider("github-copilot", "online");
 		expect(runtimeFetch).toHaveBeenCalledTimes(1);
 		expect(catalogFetch).not.toHaveBeenCalled();
-		expect(getProviderModels(overrideRegistry, "anthropic").map(model => model.id)).toEqual([
+		expect(getProviderModels(overrideRegistry, "github-copilot").map(model => model.id)).toEqual([
 			"runtime-anthropic-model",
 		]);
-	});
-
-	test("refreshProvider aborts and retries inherited shared-catalog fetches", async () => {
-		vi.useFakeTimers();
-		// Pin the keyless premise: a host ANTHROPIC_API_KEY adds an endpoint fetch whose deadline timer
-		// arms after the last advanceTimersByTime, hanging the refresh.
-		vi.spyOn(authStorage.keys, "peek").mockResolvedValue(undefined);
-		let catalogFetches = 0;
-		let abortedFetches = 0;
-		const stalledFetch: FetchImpl = (_input, init) => {
-			catalogFetches++;
-			const { promise, reject } = Promise.withResolvers<Response>();
-			const signal = init?.signal;
-			if (!signal) {
-				reject(new Error("catalog fetch did not receive an abort signal"));
-				return promise;
-			}
-			const onAbort = () => {
-				abortedFetches++;
-				reject(signal.reason);
-			};
-			if (signal.aborted) onAbort();
-			else signal.addEventListener("abort", onAbort, { once: true });
-			return promise;
-		};
-		const stalledRegistry = new ModelRegistry(authStorage, modelsJsonPath, { fetch: stalledFetch });
-
-		const firstRefresh = stalledRegistry.refreshProvider("anthropic", "online");
-		await drainMicrotasksUntil(() => catalogFetches === 1, "first shared-catalog fetch did not start");
-		vi.advanceTimersByTime(9_999);
-		await Promise.resolve();
-		expect(abortedFetches).toBe(0);
-		vi.advanceTimersByTime(1);
-		await firstRefresh;
-		expect(abortedFetches).toBe(1);
-
-		const secondRefresh = stalledRegistry.refreshProvider("anthropic", "online");
-		await drainMicrotasksUntil(() => catalogFetches === 2, "second shared-catalog fetch did not start");
-		vi.advanceTimersByTime(10_000);
-		await secondRefresh;
-		expect([abortedFetches, catalogFetches]).toEqual([2, 2]);
 	});
 
 	test("refreshRuntimeProviders times out extension fetchDynamicModels that never resolves", async () => {
@@ -602,22 +535,22 @@ describe("ModelRegistry runtime provider registration", () => {
 		});
 	});
 
-	test.each([
-		["runtime-codex", "gpt-5.6-sol"],
-		["openai-codex", "gpt-5.4"],
-	])("%s/%s keeps an extension WebSocket opt-out across refresh", async (provider, id) => {
-		register(
-			provider,
-			runtime({
-				baseUrl: "https://chatgpt.com/backend-api/codex",
-				api: "openai-codex-responses",
-				models: [spec(id, { preferWebsockets: false })],
-			}),
-		);
-		expect(registry.find(provider, id)?.preferWebsockets).toBe(false);
-		await registry.refresh("offline");
-		expect(registry.find(provider, id)?.preferWebsockets).toBe(false);
-	});
+	test.each([["runtime-responses", "gpt-5.6-sol"]])(
+		"%s/%s keeps an extension WebSocket opt-out across refresh",
+		async (provider, id) => {
+			register(
+				provider,
+				runtime({
+					baseUrl: "https://example.invalid/v1",
+					api: "openai-responses",
+					models: [spec(id, { preferWebsockets: false })],
+				}),
+			);
+			expect(registry.find(provider, id)?.preferWebsockets).toBe(false);
+			await registry.refresh("offline");
+			expect(registry.find(provider, id)?.preferWebsockets).toBe(false);
+		},
+	);
 
 	test("headers-only runtime override preserves existing baseUrl across refresh", async () => {
 		const overrideBaseUrl = "https://runtime-baseurl.example.com/v1";
@@ -640,43 +573,23 @@ describe("ModelRegistry runtime provider registration", () => {
 		const modelId = firstAnthropic().id;
 		const header = "X-Shared-Provider-Model-Header";
 		const configured = withConfig({
-			anthropic: { modelOverrides: { [modelId]: { headers: { [header]: "config-header" } } } },
+			"github-copilot": { modelOverrides: { [modelId]: { headers: { [header]: "config-header" } } } },
 		});
 		const expectConfigHeader = async () => {
-			const model = configured.find("anthropic", modelId);
+			const model = configured.find("github-copilot", modelId);
 			expect(model && (await configured.resolveModelHeaders(model))?.[header]).toBe("config-header");
 		};
 		await expectConfigHeader();
 
-		register("anthropic", { headers: { [header]: "runtime-header" } }, undefined, configured);
+		register("github-copilot", { headers: { [header]: "runtime-header" } }, undefined, configured);
 		await acrossRefresh(
-			"anthropic",
-			() => expectHeader("anthropic", header, "runtime-header", configured),
+			"github-copilot",
+			() => expectHeader("github-copilot", header, "runtime-header", configured),
 			configured,
 		);
 
 		configured.clearSourceRegistrations("ext://runtime");
 		await expectConfigHeader();
-	});
-
-	test("runtime-registered models inherit configured provider guardrails", () => {
-		const guardrails = {
-			guardrailIdentifier: "arn:aws:bedrock:eu-west-2:123456789012:guardrail/abcd1234",
-			guardrailVersion: "1",
-			guardrailTrace: "enabled",
-		};
-		const configured = withConfig({ "amazon-bedrock": guardrails });
-		register(
-			"amazon-bedrock",
-			runtime({
-				baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
-				api: "bedrock-converse-stream",
-				models: [spec("runtime-bedrock-model")],
-			}),
-			undefined,
-			configured,
-		);
-		expect(configured.find("amazon-bedrock", "runtime-bedrock-model")).toMatchObject(guardrails);
 	});
 
 	test("re-registering a provider replaces overlays and keeps transport overrides stable", async () => {
@@ -706,11 +619,11 @@ describe("ModelRegistry runtime provider registration", () => {
 		await expectTransport(provider, "model-b", sourceBUrl, header, undefined);
 
 		// A transport-only handoff clears the previous source's headers immediately.
-		register("anthropic", { headers: { "X-Source-A-Header": "from-source-a" } }, "ext://a");
-		await expectHeader("anthropic", "X-Source-A-Header", "from-source-a");
-		register("anthropic", { headers: { "X-Source-B-Header": "from-source-b" } }, "ext://b");
-		await acrossRefresh("anthropic", () => expectHeader("anthropic", "X-Source-A-Header", undefined));
-		await expectHeader("anthropic", "X-Source-B-Header", "from-source-b");
+		register("github-copilot", { headers: { "X-Source-A-Header": "from-source-a" } }, "ext://a");
+		await expectHeader("github-copilot", "X-Source-A-Header", "from-source-a");
+		register("github-copilot", { headers: { "X-Source-B-Header": "from-source-b" } }, "ext://b");
+		await acrossRefresh("github-copilot", () => expectHeader("github-copilot", "X-Source-A-Header", undefined));
+		await expectHeader("github-copilot", "X-Source-B-Header", "from-source-b");
 	});
 
 	test("clearSourceRegistrations and syncExtensionSources remove source-scoped API and OAuth providers", () => {
@@ -766,12 +679,14 @@ describe("ModelRegistry runtime provider registration", () => {
 
 	test("a provider lookup reflects another provider's catalog modifier once its OAuth login lands", async () => {
 		const gated: ModifyModels = models =>
-			models.map(model => (model.provider === "anthropic" ? { ...model, name: `${model.name} (gated)` } : model));
+			models.map(model =>
+				model.provider === "github-copilot" ? { ...model, name: `${model.name} (gated)` } : model,
+			);
 		register("gated-provider", oauthConfig("gated-provider", gated), "ext://oauth");
 		const mirror = new ModelRegistry(authStorage, modelsJsonPath, { owner: registry });
 		const { snapshot, unsubscribe } = registry.subscribeMirror(batch => mirror.applyMirrorBatch(batch));
 		mirror.applyMirrorBatch(snapshot);
-		const names = (catalog: ModelRegistry) => catalog.getProviderModels("anthropic").map(model => model.name);
+		const names = (catalog: ModelRegistry) => catalog.getProviderModels("github-copilot").map(model => model.name);
 
 		// Without credentials the hook cannot run.
 		const before = names(registry);
@@ -851,7 +766,7 @@ describe("ModelRegistry runtime provider registration", () => {
 		await project(provider, models =>
 			models.map(model => (model.provider === provider ? { ...model, id: "@smol" } : model)),
 		);
-		const settings = Settings.isolated({ modelRoles: { smol: "openai/gpt-4o" } });
+		const settings = Settings.isolated({ modelRoles: { smol: "github-copilot/gpt-4o" } });
 		const all = vi.spyOn(registry, "getAll");
 		const result = resolveCliModel({ cliModel: "@smol", settings, modelRegistry: registry });
 		expect(result.selector).toBe(`${provider}/@smol`);
@@ -877,7 +792,7 @@ describe("ModelRegistry runtime provider registration", () => {
 		let projectedName = "registration";
 		await project("changing-provider", models =>
 			models.map(model =>
-				model.provider === "changing-provider" || (model.provider === "anthropic" && model.id === anthropicId)
+				model.provider === "changing-provider" || (model.provider === "github-copilot" && model.id === anthropicId)
 					? { ...model, name: projectedName }
 					: model,
 			),
@@ -885,7 +800,7 @@ describe("ModelRegistry runtime provider registration", () => {
 
 		const refreshPromise = registry.refresh("offline");
 		projectedName = "anthropic lookup";
-		expect(registry.find("anthropic", anthropicId)?.name).toBe("anthropic lookup");
+		expect(registry.find("github-copilot", anthropicId)?.name).toBe("anthropic lookup");
 		// The first lookup ran the hook on both providers, but only its anthropic row was requested.
 		projectedName = "changing-provider lookup";
 		expect(registry.find("changing-provider", "runtime-model")?.name).toBe("changing-provider lookup");
@@ -898,7 +813,7 @@ describe("ModelRegistry runtime provider registration", () => {
 			models.filter(
 				model =>
 					model.provider !== "later-provider" &&
-					(model.provider !== "anthropic" || model.baseUrl !== proxyBaseUrl),
+					(model.provider !== "github-copilot" || model.baseUrl !== proxyBaseUrl),
 			),
 		);
 		register(
@@ -906,9 +821,9 @@ describe("ModelRegistry runtime provider registration", () => {
 			runtime({ api: "custom-later-api", baseUrl: "https://example.invalid/", streamSimple, models: [baseModel] }),
 		);
 		expect(ids("later-provider")).toEqual([]);
-		expect(ids("anthropic").length).toBeGreaterThan(0);
-		register("anthropic", { baseUrl: proxyBaseUrl });
-		expect(ids("anthropic")).toEqual([]);
+		expect(ids("github-copilot").length).toBeGreaterThan(0);
+		register("github-copilot", { baseUrl: proxyBaseUrl });
+		expect(ids("github-copilot")).toEqual([]);
 	});
 
 	test("online discovery reapplies modifiers to an unprojected full catalog", async () => {
@@ -940,7 +855,7 @@ describe("ModelRegistry runtime provider registration", () => {
 			warn.mock.calls.filter(([message]) => String(message).includes("extension model projection failed"));
 		const target = registry.getAll()[0]!;
 		const snapshot = structuredClone(target);
-		const anthropicCount = ids("anthropic").length;
+		const anthropicCount = ids("github-copilot").length;
 		expect(anthropicCount).toBeGreaterThan(0);
 
 		// Corrupts a record and its nested cost, wipes the array, then fails; none of it may reach
@@ -953,7 +868,7 @@ describe("ModelRegistry runtime provider registration", () => {
 		});
 		for (let pass = 0; pass < 2; pass++) {
 			expect(registry.find(target.provider, target.id)).toEqual(snapshot);
-			expect(ids("anthropic")).toHaveLength(anthropicCount);
+			expect(ids("github-copilot")).toHaveLength(anthropicCount);
 			expect(ids("mutating-provider")).toEqual(["runtime-model"]);
 			expect(warnings()).toHaveLength(1);
 			expect(warnings()[0]?.[1]).toMatchObject({ provider: "mutating-provider", error: "mutated then failed" });

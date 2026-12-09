@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { AssistantMessage, Message, Model, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getBundledModel, getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
 import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 import {
@@ -436,8 +436,6 @@ describe("shape resolution", () => {
 		expect(resolveShape({ api: "anthropic-messages" })).toEqual(SHAPES.anthropic);
 		expect(resolveShape({ api: "anthropic-messages" }, "auto")).toEqual(SHAPES.anthropic);
 		expect(resolveShape({ api: "openai-responses" })).toEqual(SHAPES.openai);
-		expect(resolveShape({ api: "azure-openai-responses" })).toEqual(SHAPES.openai);
-		expect(resolveShape({ api: "google-generative-ai" })).toEqual(SHAPES.google);
 		expect(resolveShape(undefined)).toEqual(resolveShape({ api: "some-future-api" }));
 		// Opus below 4.7 and older Sonnet downscale: 1568px family geometry under the standard 1,568-token cap
 		// (39²); only Sonnet 4.6 was billing-verified.
@@ -448,11 +446,6 @@ describe("shape resolution", () => {
 		// Kimi models resolve to 8on22-bw; GLM keeps 8on16-bw; unmeasured ids keep the API family default.
 		expect(resolveShape(compat("moonshotai/kimi-k2.6"))).toEqual(resolveShape(compat("x"), "8on22-bw"));
 		expect(resolveShape(compat("z-ai/glm-4.6v"))).toEqual(resolveShape(compat("x"), "8on16-bw"));
-		// A GLM row the taxonomy leaves unclassified, on Bedrock's Anthropic-family wire: the residue
-		// rule keeps GLM's grid instead of the wire's `11on16-bw`.
-		const bedrockGlm = getBundledModel("amazon-bedrock", "global.zai.glm-5.3");
-		expect(bedrockGlm.identity?.class).toBe("unknown");
-		expect(resolveShape(bedrockGlm)).toEqual(resolveShape(bedrockGlm, "8on16-bw"));
 		expect(resolveShape(compat("qwen/qwen3-vl"))).toEqual(SHAPES.openai);
 		expect(idealShapeVariant("qwen/qwen3-vl")).toBeUndefined();
 	});
@@ -472,15 +465,6 @@ describe("shape resolution", () => {
 		expect(resolveShape({ ...gemini, snapcompactShape: { variant: "11on16-bw" } }, "8on22-bw").cellWidth).toBe(8);
 	});
 
-	it("draws every Gemini 4 line in 8on22-bw at 2048px, Devin's raw effort uids included", () => {
-		const gemini4 = { cellWidth: 8, cellHeight: 22, frameSize: 2048 };
-		expect(resolveShape(getBundledModel("openrouter", "google/gemini-4-neon"))).toMatchObject(gemini4);
-		// Devin lists effort uids as standalone rows; they must not fall back to the grid's own 1568px.
-		for (const id of ["gemini-4-carbon", "gemini-4-hydrogen-xhigh", "gemini-4-neon"]) {
-			expect(resolveShape({ api: "devin-agent", provider: "devin", id })).toMatchObject(gemini4);
-		}
-	});
-
 	it("renders frames no wider than the host's image edge", async () => {
 		const shape = resolveShape(cursor("claude-opus-5-high"));
 		const [frame] = await renderMany("cursor ".repeat(2000), { shape, maxFrames: 1 });
@@ -497,8 +481,6 @@ describe("shape resolution", () => {
 		// Grok 4.5 matches Sol's price only through the unverified OpenAI-wire fallback; Grok 4.7's own rule is verified.
 		[{ api: "openai-responses", provider: "xai", id: "grok-4.5" }, undefined, FRAME_TOKEN_ESTIMATE],
 		[{ api: "openai-responses", provider: "xai", id: "grok-4.7" }, undefined, 2442],
-		// DeepSeek V4.1 Flash via OpenRouter: its own verified rule, not the Anthropic-wire fallback's 3,136.
-		[getBundledModel("openrouter", "deepseek/deepseek-v4.1-flash-1017"), undefined, 994],
 		[anthropic("claude-opus-4-6"), undefined, FRAME_TOKEN_ESTIMATE],
 		// A forced 2576px shape bills above the ceiling, verified or not.
 		[{ api: "openai-codex-responses", id: "gpt-6.1-sol" }, "5x8-bw", gpt2576],
@@ -987,8 +969,7 @@ describe("compact", () => {
 describe("frame data budget", () => {
 	const budget = DEFAULT_FRAME_DATA_BYTES_BUDGET;
 	const highResFrames = Math.floor(budget / FRAME_DATA_BYTES_ESTIMATE);
-	const opus = getBundledModel("anthropic", "claude-opus-5-5");
-	const sol = getBundledModel("openai-codex", "gpt-6.1-sol");
+	const copilot = getBundledModel("github-copilot", "claude-haiku-4.5");
 
 	it("gives the default 1568px shapes more of the same byte budget", () => {
 		const codex = { api: "openai-codex-responses", id: "gpt-6-astra" } as const;
@@ -1005,65 +986,28 @@ describe("frame data budget", () => {
 	});
 
 	it("gives frames half the deployment's inline-image budget, and the default elsewhere", () => {
-		const throughProxy = (model: Model) => buildModel({ ...toModelSpec(model), baseUrl: "https://proxy.example/v1" });
-		expect(frameDataBytesBudget(opus)).toBe(60_000_000);
-		expect(frameDataBytesBudget(sol)).toBe(12_000_000);
-		// A rerouted baseUrl has its own body limit; so does a host without a budget rule.
-		expect(frameDataBytesBudget(throughProxy(opus))).toBe(budget);
-		expect(frameDataBytesBudget(throughProxy(sol))).toBe(budget);
-		expect(frameDataBytesBudget(getBundledModel("openrouter", "anthropic/claude-opus-5.5"))).toBe(budget);
 		expect(frameDataBytesBudget(undefined)).toBe(budget);
 		// Factory Droid's own hosts carry a smaller budget; a custom gateway in front of Factory keeps the default.
-		const haiku = toModelSpec(getBundledModel("anthropic", "claude-haiku-4-5"));
+		const haiku = toModelSpec(copilot);
 		const factory = (baseUrl: string) =>
 			buildModel({ ...haiku, api: "factory-droid-agent", provider: "factory-droid", baseUrl });
 		expect(frameDataBytesBudget(factory("https://api.factory.ai/api/llm/a"))).toBeLessThan(budget);
 		expect(frameDataBytesBudget(factory("https://factory-gateway.example/api/llm/a"))).toBe(budget);
-		// Opus's 1932px frames: 17 under the default, 352 under Anthropic's share.
-		expect(maxFramesForDataBudget(resolveShape(opus), budget)).toBe(17);
-		expect(maxFramesForDataBudget(resolveShape(opus), frameDataBytesBudget(opus))).toBe(352);
-	});
-
-	it.each([
-		["ANTHROPIC_BASE_URL", { ANTHROPIC_BASE_URL: "https://anthropic-proxy.example/v1" }],
-		["FOUNDRY_BASE_URL", { CLAUDE_CODE_USE_FOUNDRY: "1", FOUNDRY_BASE_URL: "https://foundry-proxy.example" }],
-	] as const)("a %s reroute gives official Anthropic models the proxy's 3 MB budget and 90 images", (_, reroute) => {
-		const official = {
-			ANTHROPIC_BASE_URL: undefined,
-			CLAUDE_CODE_USE_FOUNDRY: undefined,
-			FOUNDRY_BASE_URL: undefined,
-		};
-		withEnv(official, () => {
-			expect(frameDataBytesBudget(opus)).toBe(60_000_000);
-			expect(providerImageBudget(opus)).toBe(600);
-		});
-		withEnv({ ...official, ...reroute }, () => {
-			expect(frameDataBytesBudget(opus)).toBe(budget);
-			expect(providerImageBudget(opus)).toBe(90);
-			// Anthropic's env reroute leaves the Codex backend official.
-			expect(frameDataBytesBudget(sol)).toBe(12_000_000);
-			expect(providerImageBudget(sol)).toBe(2000);
-		});
 	});
 
 	it("caps images at the deployment's budget and unknown hosts at the safe floor", () => {
-		const ramp = buildModel({ ...toModelSpec(opus), provider: "ramp" });
+		const ramp = buildModel({ ...toModelSpec(copilot), provider: "ramp", baseUrl: "https://ramp.example/v1" });
 		expect(providerImageBudget(ramp)).toBe(DEFAULT_PROVIDER_IMAGE_BUDGET);
 		expect(providerImageBudget(undefined)).toBe(DEFAULT_PROVIDER_IMAGE_BUDGET);
 		expect(providerFrameBudget(ramp)).toBe(DEFAULT_PROVIDER_IMAGE_BUDGET);
-		// The frame cap never exceeds the default frame count, even under a 600-image budget.
-		expect(providerFrameBudget(opus)).toBe(MAX_FRAMES_DEFAULT);
-		// The strictest Anthropic budget (200k-window models) still holds a full default archive.
-		const haiku = getBundledModel("anthropic", "claude-haiku-4-5");
-		expect(MAX_FRAMES_DEFAULT).toBeLessThanOrEqual(providerImageBudget(haiku));
 	});
 
 	it("applies the configured fallback only to hosts no rule budgets", () => {
-		const ramp = buildModel({ ...toModelSpec(opus), provider: "ramp" });
+		const ramp = buildModel({ ...toModelSpec(copilot), provider: "ramp", baseUrl: "https://ramp.example/v1" });
 		try {
 			setFallbackProviderImageBudget(50);
 			expect(providerImageBudget(ramp)).toBe(50);
-			expect(providerImageBudget(opus)).not.toBe(50);
+			expect(providerImageBudget(getBundledModels("cursor")[0])).not.toBe(50);
 			setFallbackProviderImageBudget("off");
 			expect(providerImageBudget(ramp)).toBe(Number.POSITIVE_INFINITY);
 			expect(providerFrameBudget(ramp)).toBe(MAX_FRAMES_DEFAULT);

@@ -54,7 +54,7 @@ describe("InteractiveMode prompt-template autocomplete (#2462)", () => {
 				process.env.HOME = dir;
 				vi.spyOn(os, "homedir").mockReturnValue(dir);
 				cfgStartupQuiet.set(Settings.instance, true);
-				authStorage.keys.setRuntime("anthropic", "test-key");
+				authStorage.keys.setRuntime("github-copilot", "test-key");
 			},
 			session: () => ({ promptTemplates }),
 		});
@@ -82,10 +82,10 @@ describe("InteractiveMode prompt-template autocomplete (#2462)", () => {
 		await mode.refreshSlashCommandState(dir);
 		const describeSwitch = async () =>
 			(await items(slot.current, "/switch")).find(item => item.value === "switch")?.description;
-		expect(await describeSwitch()).toBe(`Model: anthropic/${model.id}`);
+		expect(await describeSwitch()).toBe(`Model: github-copilot/${model.id}`);
 
-		await session.setModelTemporary(modelRegistry.find("anthropic", "claude-opus-4-5")!);
-		expect(await describeSwitch()).toBe("Model: anthropic/claude-opus-4-5");
+		await session.setModelTemporary(modelRegistry.find("github-copilot", "claude-opus-4.5")!);
+		expect(await describeSwitch()).toBe("Model: github-copilot/claude-opus-4.5");
 	});
 
 	it("normalizes file-command hints before autocomplete renders them", async () => {

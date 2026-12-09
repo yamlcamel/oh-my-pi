@@ -3,7 +3,6 @@ import { type Api, Effort, type Model, type ModelSpec } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { DEFAULT_MODEL_PER_PROVIDER } from "@oh-my-pi/pi-catalog/provider-models";
 import type { ThinkingConfig } from "@oh-my-pi/pi-catalog/types";
 import { logger } from "@oh-my-pi/pi-utils";
 import { parseModelString } from "@oh-my-pi/pi-coding-agent/config/model-selector";
@@ -13,7 +12,6 @@ import {
 	filterAvailableModelsByEnabledPatterns,
 	type ModelLookupRegistry,
 	parseModelPattern,
-	pickDefaultAvailableModel,
 	resolveAgentAdvisorRolePattern,
 	resolveAgentAdvisorSelection,
 	resolveAgentModelPatterns,
@@ -111,15 +109,8 @@ const QWEN_ID = "qwen/qwen3-coder:exacto";
 const QWEN = `openrouter/${QWEN_ID}`;
 const GLM_CEREBRAS = "openrouter/z-ai/glm-4.7@cerebras";
 const RUNTIME = "runtime-provider/runtime-model";
-const PROFILE_ARN = "arn:aws:bedrock:us-east-2:1234567890:application-inference-profile/company-opus-48";
 
 const opus = (provider: string, id: string) => mk(provider, id, think("budget", [...MIN_HIGH, Effort.XHigh]));
-const bedrock = (spec: Partial<ModelSpec<Api>> = {}) =>
-	mk("amazon-bedrock", DEFAULT_MODEL_PER_PROVIDER["amazon-bedrock"], {
-		api: "bedrock-converse-stream",
-		reasoning: true,
-		...spec,
-	});
 const route = (model: Model<Api> | undefined) => model && formatModelStringWithRouting(model);
 const lookup = (models: Model<Api>[]): ModelLookupRegistry => ({ getAvailable: () => models });
 const registryOf = (all: Model<Api>[], available = all) => ({ getAll: () => all, getAvailable: () => available });
@@ -130,60 +121,6 @@ const literalIds =
 	(...ids: string[]) =>
 	(provider: string | undefined, id: string) =>
 		ids.includes(provider === undefined ? id : `${provider}/${id}`);
-
-describe("pickDefaultAvailableModel", () => {
-	const anthropicDefault = opus("anthropic", DEFAULT_MODEL_PER_PROVIDER.anthropic);
-
-	test("does not auto-select Apple Foundation Models but retains explicit selection", () => {
-		const apple = mk("apple", "on-device", {
-			api: "apple-foundation-models",
-			baseUrl: "local://apple-foundation-models",
-		});
-		expect(pickDefaultAvailableModel([apple])).toBeUndefined();
-		expect(pickDefaultAvailableModel([apple, anthropicDefault])).toBe(anthropicDefault);
-		expect(pickDefaultAvailableModel([apple, anthropicDefault], () => true)).toBe(anthropicDefault);
-		expect(parseModelPattern("apple/on-device", [apple]).model).toBe(apple);
-	});
-
-	test("prefers Codex OAuth for the shared GPT default but keeps earlier provider defaults ahead", () => {
-		expect(route(pickDefaultAvailableModel(gpt55Models))).toBe("openai-codex/gpt-5.5");
-		expect(pickDefaultAvailableModel([anthropicDefault, ...gpt55Models])).toBe(anthropicDefault);
-	});
-
-	test("uses the Zhipu Coding Plan login-validated model before newer z.ai defaults", () => {
-		const zhipu = (id: string) => mk("zhipu-coding-plan", id, { api: "openai-completions", reasoning: true });
-		const models = [zhipu("glm-5.1"), zhipu("glm-5.2"), mk("zai", "glm-5.2", { reasoning: true })];
-		expect(route(pickDefaultAvailableModel(models))).toBe("zhipu-coding-plan/glm-5.1");
-	});
-
-	test("prefers SuperGrok over paid xAI when both defaults are present", () => {
-		const paid = getBundledModel("xai", DEFAULT_MODEL_PER_PROVIDER.xai);
-		const oauth = getBundledModel("xai-oauth", DEFAULT_MODEL_PER_PROVIDER["xai-oauth"]);
-		if (!paid || !oauth) throw new Error("Expected bundled xAI provider defaults");
-		expect(pickDefaultAvailableModel([paid, oauth])?.provider).toBe("xai-oauth");
-		expect(pickDefaultAvailableModel([paid])?.provider).toBe("xai");
-	});
-
-	test("prefers a concretely-authed provider over a sentinel-only ambient provider (issue #9967)", () => {
-		// A stray ~/.aws profile makes Bedrock ambiently available ahead of a real Anthropic login.
-		const models = [bedrock(), anthropicDefault];
-		expect(pickDefaultAvailableModel(models)?.provider).toBe("amazon-bedrock");
-		expect(pickDefaultAvailableModel(models, provider => provider === "anthropic")).toBe(anthropicDefault);
-		// The sentinel-only provider still wins when it is the only option.
-		expect(pickDefaultAvailableModel([bedrock()], () => false)?.provider).toBe("amazon-bedrock");
-	});
-
-	test("checks concrete auth once per provider", () => {
-		const checked: string[] = [];
-		const models = [bedrock(), bedrock({ id: "us.anthropic.claude-sonnet-4-6" }), anthropicDefault];
-		const picked = pickDefaultAvailableModel(models, provider => {
-			checked.push(provider);
-			return provider === "anthropic";
-		});
-		expect(picked).toBe(anthropicDefault);
-		expect(checked).toEqual(["amazon-bedrock", "anthropic"]);
-	});
-});
 
 describe("parseModelPattern", () => {
 	test.each<[string, Model<Api>[], string | undefined, Level]>([
@@ -251,33 +188,33 @@ describe("parseModelPattern", () => {
 	});
 
 	describe("provider-qualified selectors never shadow onto another provider's raw ids", () => {
-		const anthropicOpus5 = opus("anthropic", "claude-opus-5");
-		const openRouterOpus5 = opus("openrouter", "anthropic/claude-opus-5");
-		// First-party ids spell revisions with dashes; aggregator flat ids use dots.
-		const anthropicFable = opus("anthropic", "claude-fable-5-1");
-		const openRouterFable = opus("openrouter", "anthropic/claude-fable-5.1");
+		const copilotOpus = opus("github-copilot", "claude-opus-4.5");
+		const aggregatorOpus = opus("cursor", "github-copilot/claude-opus-4.5");
+		// A dashed revision spelling and a vendor-prefixed dotted id name the same model.
+		const copilotFable = opus("github-copilot", "claude-fable-5-1");
+		const aggregatorFable = opus("cursor", "github-copilot/claude-fable-5.1");
 		// A models.yml provider carries no bundled catalog, so its literal slash id is never locked out.
-		const proxyOpus5 = opus("my-proxy", "anthropic/claude-opus-5");
-		const openRouterGemini = mk("openrouter", "google/gemini-openrouter-only");
+		const proxyOpus = opus("my-proxy", "github-copilot/claude-opus-4.5");
+		const openRouterGemini = mk("openrouter", "cursor/gemini-openrouter-only");
 
 		test.each<[string, Model<Api>[], string | undefined]>([
-			// Bundled anthropic carries the id but is absent (disabled, no creds): fail closed, case-insensitively.
-			["anthropic/claude-opus-5", [openRouterOpus5], undefined],
-			["Anthropic/Claude-Opus-5", [openRouterOpus5], undefined],
-			["anthropic/claude-opus-5", [anthropicOpus5, openRouterOpus5], "anthropic/claude-opus-5"],
-			["openrouter/anthropic/claude-opus-5", [openRouterOpus5], "openrouter/anthropic/claude-opus-5"],
-			["anthropic/claude-fable-5.1", [openRouterFable], undefined],
+			// A bundled catalog provider is absent (disabled, no creds): fail closed, case-insensitively.
+			["github-copilot/claude-opus-4.5", [aggregatorOpus], undefined],
+			["GitHub-Copilot/Claude-Opus-4.5", [aggregatorOpus], undefined],
+			["github-copilot/claude-opus-4.5", [copilotOpus, aggregatorOpus], "github-copilot/claude-opus-4.5"],
+			["cursor/github-copilot/claude-opus-4.5", [aggregatorOpus], "cursor/github-copilot/claude-opus-4.5"],
+			["github-copilot/claude-fable-5.1", [aggregatorFable], undefined],
 			[
-				"openrouter/anthropic/claude-fable-5-1",
-				[anthropicFable, openRouterFable],
-				"openrouter/anthropic/claude-fable-5.1",
+				"cursor/github-copilot/claude-fable-5-1",
+				[copilotFable, aggregatorFable],
+				"cursor/github-copilot/claude-fable-5.1",
 			],
-			["anthropic/claude-opus-5", [proxyOpus5], "my-proxy/anthropic/claude-opus-5"],
-			["my-proxy/anthropic/claude-opus-5", [proxyOpus5], "my-proxy/anthropic/claude-opus-5"],
-			// A catalog provider missing from the pool, even one with no bundled rows, still locks its prefix.
-			["google/gemini-openrouter", [openRouterGemini], undefined],
-			["google/gemini-openrouter-only", [openRouterGemini], "openrouter/google/gemini-openrouter-only"],
-			["ollama/llama3", [mk("custom-gateway", "ollama/llama3-latest")], undefined],
+			["github-copilot/claude-opus-4.5", [proxyOpus], "my-proxy/github-copilot/claude-opus-4.5"],
+			["my-proxy/github-copilot/claude-opus-4.5", [proxyOpus], "my-proxy/github-copilot/claude-opus-4.5"],
+			// A catalog provider missing from the pool still locks its prefix.
+			["cursor/gemini-openrouter", [openRouterGemini], undefined],
+			["cursor/gemini-openrouter-only", [openRouterGemini], "openrouter/cursor/gemini-openrouter-only"],
+			["local/llama3", [mk("custom-gateway", "local/llama3-latest")], undefined],
 			// @slug on a non-aggregator model is never silent routing.
 			["gpt-4o@cerebras", allModels, undefined],
 		])("%s", (pattern, models, expected) => {
@@ -285,18 +222,18 @@ describe("parseModelPattern", () => {
 		});
 
 		test("the dotted revision spelling resolves to the first-party provider", () => {
-			const result = parseModelPattern("anthropic/claude-fable-5.1:high", [openRouterFable, anthropicFable]);
-			expect(result.model).toBe(anthropicFable);
+			const result = parseModelPattern("github-copilot/claude-fable-5.1:high", [aggregatorFable, copilotFable]);
+			expect(result.model).toBe(copilotFable);
 			expect(result.thinkingLevel).toBe(Effort.High);
 		});
 
 		test("resolveModelFromString and resolveCliModel apply the same lock", () => {
-			expect(resolveModelFromString("anthropic/claude-opus-5", [openRouterOpus5])).toBeUndefined();
-			const locked = cli("anthropic/claude-opus-5", { modelRegistry: registryOf([openRouterOpus5], []) });
+			expect(resolveModelFromString("github-copilot/claude-opus-4.5", [aggregatorOpus])).toBeUndefined();
+			const locked = cli("github-copilot/claude-opus-4.5", { modelRegistry: registryOf([aggregatorOpus], []) });
 			expect(locked.model).toBeUndefined();
 			expect(locked.error).toBeTruthy();
-			const proxied = cli("anthropic/claude-opus-5", { modelRegistry: registryOf([proxyOpus5]) });
-			expect(proxied).toMatchObject({ model: proxyOpus5, error: undefined });
+			const proxied = cli("github-copilot/claude-opus-4.5", { modelRegistry: registryOf([proxyOpus]) });
+			expect(proxied).toMatchObject({ model: proxyOpus, error: undefined });
 		});
 
 		test("a registry provider with no models yet still locks its prefix", () => {
@@ -338,6 +275,7 @@ describe("role priorities and chains", () => {
 	const rc = (provider: string, id: string) => mk(provider, id, { api: "openai-completions" });
 	const exa = rc("web", "exa");
 	const parallel = rc("web", "parallel");
+	const hosted = rc("web", "hosted");
 	const chainOf = (role: string, settings: Settings, models: Model<Api>[]) =>
 		resolveRoleChain(role, settings, models).map(candidate => [route(candidate.model), candidate.explicit]);
 
@@ -360,29 +298,28 @@ describe("role priorities and chains", () => {
 	});
 
 	test("appends non-explicit web defaults after a configured primary", () => {
-		expect(chainOf("web", roles({ web: "web/exa" }), [exa, parallel, rc("web", "searxng")])).toEqual([
+		expect(chainOf("web", roles({ web: "web/exa" }), [exa, parallel, hosted])).toEqual([
 			["web/exa", true],
-			["web/parallel", false],
-			["web/searxng", false],
+			["web/hosted", false],
 		]);
 	});
 
 	test.each<[Roles, Model<Api>[], (string | undefined)[]]>([
-		[{ web: "web/exa-pro" }, [exa, parallel], ["web/exa-pro", undefined]],
+		[{ web: "web/exa-pro" }, [exa, hosted], ["web/exa-pro"]],
 		[{ web: "web/exa" }, [exa], [undefined]],
 		[{ web: "web/exa-pro,web/exa" }, [exa], ["web/exa-pro"]],
 		[{ web: "missing,web/exa-pro,web/exa" }, [exa], ["web/exa-pro"]],
-		[{ web: "@search", search: "web/exa-pro" }, [parallel], ["web/exa-pro"]],
+		[{ web: "@search", search: "web/exa-pro" }, [hosted], ["web/exa-pro"]],
 	])("marks only the candidate replacing an unresolved configured selector (%j)", (modelRoles, models, expected) => {
 		expect(resolveRoleChain("web", roles(modelRoles), models).map(candidate => candidate.replaces)).toEqual(expected);
 	});
 
 	test("a default primary is explicit when a fallback names it or the role key is present but empty", () => {
 		for (const settings of [
-			Settings.isolated({ "retry.fallbackChains": { web: ["web/parallel"] } }),
+			Settings.isolated({ "retry.fallbackChains": { web: ["web/hosted"] } }),
 			roles({ web: "" }),
 		]) {
-			expect(chainOf("web", settings, [parallel])).toEqual([["web/parallel", true]]);
+			expect(chainOf("web", settings, [hosted])).toEqual([["web/hosted", true]]);
 		}
 	});
 
@@ -416,8 +353,9 @@ describe("role priorities and chains", () => {
 		const defaultModel = rc("local", "default-model");
 		const settings = roles({ default: "local/default-model", tiny: "local/tiny-model" });
 		expect(resolveRoleChain("memory", settings, [defaultModel, tiny])[0]?.model).toBe(tiny);
-		const image = rc("openai", "gpt-image-2");
-		expect(resolveRoleChain("image", settings, [defaultModel, image])[0]?.model).toBe(image);
+		expect(resolveRoleChain("image", settings, [defaultModel]).map(candidate => candidate.model)).not.toContain(
+			defaultModel,
+		);
 	});
 });
 
@@ -738,34 +676,12 @@ describe("resolveSessionModelSelector", () => {
 	});
 
 	test("restores a tiny-kind model but not a web-search runner as the session chat model", () => {
-		// web/exa is kind `search` on api `web-search`: mapOptionsForApi throws on that api at the next turn.
-		const exa = getBundledModel("web", "exa");
-		if (!exa) throw new Error("web/exa is missing from the bundled catalog");
-		expect(restore([exa], "web/exa")).toBeUndefined();
+		// web/hosted is kind `search` on api `web-search`: mapOptionsForApi throws on that api at the next turn.
+		const hosted = getBundledModel("web", "hosted");
+		if (!hosted) throw new Error("web/hosted is missing from the bundled catalog");
+		expect(restore([hosted], "web/hosted")).toBeUndefined();
 		const tiny = { ...glm47, kind: "tiny" as const };
 		expect(restore([tiny], `openrouter/${tiny.id}`)?.model.id).toBe(tiny.id);
-	});
-
-	test("restores the wire model and pin separately for an OpenRouter colon variant", async () => {
-		const auth = await AuthStorage.create(":memory:");
-		try {
-			auth.keys.setRuntime("openrouter", "test-key");
-			const registry = new ModelRegistry(auth, undefined, {
-				settings: Settings.isolated(),
-				ignoreLocalModelConfig: true,
-				cacheDbPath: ":memory:",
-			});
-			const selected = parseModelPattern(
-				"openrouter/qwen/qwen3-coder@cerebras:exacto",
-				registry.getProviderModels("openrouter"),
-			);
-			const restored = resolveSessionModelSelector(registry, `${route(selected.model)}:high`);
-			expect(restored?.model.id).toBe(QWEN_ID);
-			expect(restored?.model.compat).toMatchObject(CEREBRAS);
-			expect(restored?.thinkingLevel).toBe(Effort.High);
-		} finally {
-			auth.close();
-		}
 	});
 
 	test("preserves configured gateway caching and order when restoring the same pin", () => {
@@ -917,43 +833,6 @@ describe("resolveCliModel", () => {
 		const zai = mk("zai", "glm-5");
 		const result = cli("zai/glm-5", { modelRegistry: registryOf([mk("vercel-ai-gateway", "zai/glm-5"), zai]) });
 		expect(result).toMatchObject({ model: zai, error: undefined });
-	});
-
-	test("accepts Bedrock inference profile ARNs and preserves thinking suffixes", () => {
-		const modelRegistry = registryOf([bedrock()]);
-		const base = cli(PROFILE_ARN, { cliProvider: "amazon-bedrock", modelRegistry });
-		expect(base).toMatchObject({ error: undefined, thinkingLevel: undefined });
-		expect(base.model).toMatchObject({
-			provider: "amazon-bedrock",
-			api: "bedrock-converse-stream",
-			id: PROFILE_ARN,
-			name: "Bedrock inference profile",
-			reasoning: false,
-			thinking: undefined,
-			contextWindow: null,
-			maxTokens: null,
-		});
-		expect(cli(`${PROFILE_ARN}:off`, { cliProvider: "amazon-bedrock", modelRegistry })).toMatchObject({
-			error: undefined,
-			model: { id: PROFILE_ARN },
-			thinkingLevel: "off",
-		});
-	});
-
-	test("an ARN model inherits provider-scoped overrides but not the template's prompt-cache checkpoints", () => {
-		const overrides = {
-			transport: "pi-native",
-			headers: { "X-Custom-Header": "custom-value" },
-			guardrailIdentifier: "arn:aws:bedrock:eu-west-2:123456789012:guardrail/abcd1234",
-			guardrailVersion: "1",
-			guardrailTrace: "enabled",
-		} as const;
-		const template = bedrock(overrides);
-		const result = cli(PROFILE_ARN, { cliProvider: "amazon-bedrock", modelRegistry: registryOf([template]) });
-		expect(result).toMatchObject({ error: undefined, model: { id: PROFILE_ARN, ...overrides } });
-		// The template's Opus-4.8 id derives explicit checkpoints; the synthesized ARN model must not borrow them.
-		expect(template.compat).toMatchObject({ promptCacheMode: "explicit" });
-		expect(result.model?.compat).toMatchObject({ promptCacheMode: "none" });
 	});
 
 	describe("configured roles", () => {
@@ -1238,16 +1117,6 @@ describe("provider routing selector (@upstream)", () => {
 		expect(openRouterOnly(result.model)).toBeUndefined();
 	});
 
-	test("resolves a Vertex id written without the catalog's declared @revision only", () => {
-		expect(parseModelPattern("google-vertex/claude-opus-4-8", [opus48]).model).toBe(opus48);
-		// `@bar` is part of a literal id, not a declared revision.
-		expect(parseModelPattern("google-vertex/foo", [vertex("foo@bar")]).model).toBeUndefined();
-		// Other providers declare no revision suffix.
-		expect(
-			parseModelPattern("custom/claude-opus-4-8", [vertex("claude-opus-4-8@default", "custom")]).model,
-		).toBeUndefined();
-	});
-
 	test("unpinning respects the policy provider, catalog order and live rule changes on the same pool", () => {
 		const provider = "test-revision-suffix";
 		const pool = ["FOO@PIN", "foo@pin"].map(id => ({ ...sonnet, provider: "gateway", providerType: provider, id }));
@@ -1421,20 +1290,6 @@ describe("filterAvailableModelsByEnabledPatterns", () => {
 		expect(resolved.model?.id).toBe("claude-opus-4-8@default");
 		expect(resolved.warning).toContain('Invalid thinking level "bogus"');
 	});
-
-	test("keeps synthetic Bedrock inference profiles in allow-lists and provider-wide scopes", async () => {
-		const template = bedrock();
-		const synthetic = (models: Model<Api>[]) => models.map(model => [route(model), model.reasoning]);
-		const expected = [[`amazon-bedrock/${PROFILE_ARN}`, false]];
-		expect(synthetic(filter([template], [`amazon-bedrock/${PROFILE_ARN}`]))).toEqual(expected);
-		const enabled = Settings.isolated({ enabledModels: [PROFILE_ARN] });
-		expect(synthetic(await resolveAllowedModels(lookup([template]), enabled))).toEqual(expected);
-		// A provider-wide scope resolves unlisted profiles and strips a :max thinking suffix.
-		const scope = filter([template], ["amazon-bedrock/*"]);
-		expect(resolveModelRoleValue(`amazon-bedrock/${PROFILE_ARN}`, scope).model?.id).toBe(PROFILE_ARN);
-		const haiku = "arn:aws:bedrock:us-east-2:123456789012:inference-profile/global.anthropic.claude-haiku-5-5";
-		expect(resolveModelRoleValue(`amazon-bedrock/${haiku}:max`, scope).model?.id).toBe(haiku);
-	});
 });
 
 describe("effort-tier variant aliases", () => {
@@ -1523,20 +1378,6 @@ describe("Devin selector parity", () => {
 			[Effort.High]: "claude-mythos-9-high",
 		}),
 	];
-
-	test("bare retired tier ids, native aliases and dotted spellings resolve to the logical id", () => {
-		expect(route(parseModelPattern("claude-opus-5-xhigh", devinModels).model)).toBe("devin/claude-opus-5");
-		// Provider-scoped native aliases beat fuzzy id matches.
-		expect(parseModelPattern("devin/opus", devinModels).model?.id).toBe("claude-opus-5");
-		expect(parseModelPattern("devin/swe", devinModels).model?.id).toBe("swe-1-7-lightning");
-		expect(parseModelPattern("devin/gemini", devinModels).model?.id).toBe("gemini-3-7-flash");
-		expect(parseModelPattern("devin/opus:high", devinModels)).toMatchObject({
-			model: { id: "claude-opus-5" },
-			thinkingLevel: Effort.High,
-		});
-		expect(parseModelPattern("devin/gemini-3.7-flash", devinModels).model?.id).toBe("gemini-3-7-flash");
-		expect(parseModelPattern("devin/swe-1.7-lightning", devinModels).model?.id).toBe("swe-1-7-lightning");
-	});
 
 	test("raw effort-route wire ids resolve to their collapsed model, provider-scoped, unless a live raw model exists", () => {
 		expect(resolveProviderModelReference("devin", "claude-mythos-9-high", devinModels)?.id).toBe("claude-mythos-9");

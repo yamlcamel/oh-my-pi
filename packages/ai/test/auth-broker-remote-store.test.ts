@@ -14,8 +14,6 @@ import {
 	type RemoteAuthCredentialStoreOptions,
 	type SnapshotResponse,
 } from "@oh-my-pi/pi-ai/auth-broker";
-import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry";
-import { decodeKiroCredential } from "@oh-my-pi/pi-catalog/wire/kiro";
 import { removeWithRetries } from "../../utils/src/temp";
 import { withEnv } from "./helpers";
 import {
@@ -105,7 +103,9 @@ describe("RemoteAuthCredentialStore SSE integration", () => {
 
 	async function identityKey(email: string): Promise<string> {
 		const { snapshot } = await fetchSnapshotOk(fx.client());
-		const key = snapshot.credentials.find(entry => entry.identityKey?.includes(email))?.identityKey;
+		const key = snapshot.credentials.find(
+			entry => entry.credential.type === "oauth" && entry.credential.email === email,
+		)?.identityKey;
 		if (!key) throw new Error(`expected an OAuth identity for ${email}`);
 		return key;
 	}
@@ -342,36 +342,6 @@ describe("RemoteAuthCredentialStore SSE integration", () => {
 		expect(callbacks.map(([snapshot, generation]) => [snapshot.credentials.length, generation])).toEqual([
 			[4, refreshed.generation],
 		]);
-	});
-
-	test("a broker-refreshed Kiro login keeps the routing fields its API key needs", async () => {
-		vi.spyOn(getProviderDefinition("kiro")!, "refreshToken").mockImplementation(async current => ({
-			...current,
-			access: "access-fresh",
-			expires: Date.now() + 3_600_000,
-		}));
-		await fx.storage.credentials.upsert("kiro", {
-			...mintOAuthCredential("kiro", Date.now() - 1_000),
-			region: "us-east-1",
-			accountId: "login-a",
-		});
-		const store = await openRemote();
-		await waitUntil(() => hasProvider(store, "kiro"));
-		const clientStorage = new AuthStorage(store);
-		try {
-			await clientStorage.credentials.reload();
-			// `accessAll` refreshes the expired row in `tryOAuth`, without the key-selection preflight.
-			const [access] = await clientStorage.oauth.accessAll("kiro");
-			expect(access).toMatchObject({ ok: true, accessToken: "access-fresh", accountId: "login-a" });
-			const apiKey = await clientStorage.keys.get("kiro", "kiro-session");
-			expect(decodeKiroCredential(apiKey ?? "", {})).toMatchObject({
-				token: "access-fresh",
-				region: "us-east-1",
-				loginId: "login-a",
-			});
-		} finally {
-			clientStorage.close();
-		}
 	});
 
 	test("an allow-list pool hides unlisted providers, API keys, and OAuth identities over snapshots and SSE", async () => {

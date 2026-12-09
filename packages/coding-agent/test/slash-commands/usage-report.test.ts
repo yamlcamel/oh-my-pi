@@ -71,35 +71,6 @@ describe("buildUsageReportText", () => {
 		expect(text).toContain("test-provider/coding-plan-model");
 	});
 
-	it("keeps Codex account and reset labels consistent with the live sanitized plan", async () => {
-		const text = await reportText([
-			{
-				provider: "openai-codex",
-				fetchedAt: Date.now(),
-				limits: [
-					{
-						id: "weekly",
-						label: "Weekly",
-						scope: { provider: "openai-codex", accountId: "workspace-id" },
-						amount: { usedFraction: 0.2, unit: "percent" },
-					},
-				],
-				metadata: {
-					email: "user@example.test",
-					orgName: "free",
-					orgId: "workspace-id",
-					planType: "prolite\nforged",
-				},
-				resetCredits: { availableCount: 1 },
-			},
-		]);
-		expect(text).toContain("user@example.test · plan: prolite forged: 1 saved rate-limit reset");
-		expect(text).toContain("user@example.test · plan: prolite forged: 20.00% used");
-		expect(text).not.toContain("prolite\nforged");
-		expect(text).not.toContain("(free)");
-		expect(text).not.toContain("workspace-id");
-	});
-
 	it("formats remaining USD, fractional DIEM, and large credit balances in ACP usage", async () => {
 		const balance = (id: string, remaining: number, unit: "usd" | "credits") => ({
 			id,

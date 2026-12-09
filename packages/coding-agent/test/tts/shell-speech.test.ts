@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Model } from "@oh-my-pi/pi-ai";
 import { MissingApiKeyError } from "@oh-my-pi/pi-ai/error";
 import type { SpeechRequest, SpeechResult } from "@oh-my-pi/pi-ai/speech";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
@@ -18,12 +17,6 @@ import type { TtsStreamHandle, TtsStreamOptions } from "@oh-my-pi/pi-coding-agen
 import type { VocalizerPlayer } from "@oh-my-pi/pi-coding-agent/tts/vocalizer";
 import { encodeWav } from "@oh-my-pi/pi-coding-agent/tts/wav";
 import { ShellSpeechOp } from "@oh-my-pi/pi-natives";
-
-function requireModel(provider: GeneratedProvider, id: string): Model {
-	const model = getBundledModel(provider, id);
-	if (!model) throw new Error(`Missing bundled test model: ${provider}/${id}`);
-	return model;
-}
 
 class FakePlayer implements VocalizerPlayer {
 	events: string[] = [];
@@ -119,14 +112,29 @@ function createHost(session: ShellSpeechSession): { host: ShellSpeechHost; servi
 async function cloudHost(provider: string, role: string, chain: string[] = []) {
 	await authStorage.credentials.set(provider, [{ type: "api_key", key: `${provider}-test-key` }]);
 	const settings = Settings.isolated({ modelRoles: { speech: role }, "retry.fallbackChains": { speech: chain } });
-	return createHost({
-		settings,
-		modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml"), { settings }),
+	const modelRegistry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"), { settings });
+	modelRegistry.registerProvider(SPEECH_PROVIDER, {
+		baseUrl: "https://speech.example.invalid/v1",
+		api: "openai-speech",
+		apiKey: `${SPEECH_PROVIDER}-test-key`,
+		models: [
+			{
+				id: SPEECH_MODEL,
+				name: "Kokoro 82M",
+				kind: "tts",
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 4096,
+				maxTokens: 4096,
+			},
+		],
 	});
+	return createHost({ settings, modelRegistry });
 }
 
-const xai = requireModel("xai", "grok-tts");
-const deepInfra = requireModel("deepinfra", "hexgrad/Kokoro-82M");
+const SPEECH_PROVIDER = "speech-host";
+const SPEECH_MODEL = "kokoro-82m";
 
 let authStorage: AuthStorage;
 let tempDir: string;
@@ -226,31 +234,8 @@ describe("say through the session's speech setup", () => {
 		expect(services.streams).toHaveLength(0);
 	});
 
-	test("plays a configured cloud model's WAV with a voice that model has", async () => {
-		const { host, services } = await cloudHost("xai", `${xai.provider}/${xai.id}`);
-		services.cloudAnswer = () => ({
-			audio: encodeWav(new Float32Array([0, 0.5, -0.5]), 16_000),
-			mimeType: "audio/wav",
-			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 } as SpeechResult["usage"],
-		});
-
-		expect(await host.handle({ op: ShellSpeechOp.Speak, id: 1, text: "Hi", voice: "Rex", rate: 300 })).toEqual({
-			configured: true,
-		});
-		await host.handle({ op: ShellSpeechOp.Speak, id: 2, text: "Hi", voice: "Samantha" });
-
-		// xAI has no speed control, and only its own voices are passed on.
-		expect(services.cloud.map(call => call.request)).toEqual([
-			{ text: "Hi", format: "wav", voice: "rex" },
-			{ text: "Hi", format: "wav" },
-		]);
-		expect(services.players[0]?.events).toEqual(["start:16000", "end"]);
-		expect(services.players[0]?.written.map(sample => Math.round(sample * 2) / 2)).toEqual([0, 0.5, -0.5]);
-		expect(services.streams).toHaveLength(0);
-	});
-
 	test("moves to the next speech candidate when a cloud model has no credentials", async () => {
-		const { host, services } = await cloudHost("deepinfra", `${deepInfra.provider}/${deepInfra.id}`, [
+		const { host, services } = await cloudHost(SPEECH_PROVIDER, `${SPEECH_PROVIDER}/${SPEECH_MODEL}`, [
 			"local/phonon-31m",
 		]);
 		services.cloudAnswer = model => {

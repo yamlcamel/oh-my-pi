@@ -1,13 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import * as tls from "node:tls";
 import { type as arkType } from "@oh-my-pi/omptype";
 import { Effort } from "@oh-my-pi/pi-ai";
 import { NO_AUTH_SENTINEL } from "@oh-my-pi/pi-ai/auth-retry";
-import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
-import { streamBedrock } from "@oh-my-pi/pi-ai/providers/amazon-bedrock";
 import {
 	type AnthropicClientOptionsArgs,
 	type AnthropicOptions,
@@ -42,9 +36,7 @@ import type {
 import { resolveClaudeCodeTurn } from "@oh-my-pi/pi-ai/providers/claude-code-turn";
 import { requestBodyText } from "@oh-my-pi/pi-ai/utils/request-body";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
-import { withEnv, withOfficialAnthropicEndpoint } from "./helpers";
-import { bedrockAnthropicChunkEvent } from "./helpers/bedrock-stream";
+import { withOfficialAnthropicEndpoint } from "./helpers";
 
 type AnthropicModel = Model<"anthropic-messages">;
 type WireBlock = { type?: string; text?: string; cache_control?: unknown };
@@ -88,11 +80,10 @@ const ANTHROPIC_MODEL_SPEC: ModelSpec<"anthropic-messages"> = {
 const model = (overrides: Partial<ModelSpec<"anthropic-messages">> = {}): AnthropicModel =>
 	buildModel({ ...ANTHROPIC_MODEL_SPEC, ...overrides });
 const ANTHROPIC_MODEL = model();
-const UMANS_ANTHROPIC_MODEL = model({ id: "umans-kimi-k2.7", provider: "umans", baseUrl: "https://api.code.umans.ai" });
-const CLOUDFLARE_ANTHROPIC_MODEL = model({
-	id: "anthropic/claude-sonnet-4-5",
-	provider: "cloudflare-ai-gateway",
-	baseUrl: "https://gateway.ai.cloudflare.com/v1/account/gateway/anthropic",
+const PROXY_ANTHROPIC_MODEL = model({
+	id: "proxy-model",
+	provider: "proxy",
+	baseUrl: "https://proxy.example.com/anthropic",
 });
 const ADAPTIVE: ThinkingConfig = {
 	mode: "anthropic-adaptive",
@@ -101,7 +92,18 @@ const ADAPTIVE: ThinkingConfig = {
 const OPUS_47 = model({ id: "claude-opus-4-7", thinking: ADAPTIVE });
 const VERTEX_URL =
 	"https://us-east5-aiplatform.googleapis.com/v1/projects/p/locations/us-east5/publishers/anthropic/models";
-const OPUS_55 = model({ id: "claude-opus-5-5", thinking: ADAPTIVE });
+const OPUS_55 = model({
+	id: "claude-opus-5-5",
+	thinking: ADAPTIVE,
+	compat: {
+		supportsMidConversationToolChanges: true,
+		supportsMidConversationSystem: true,
+		supportsTurnScopedSystem: true,
+		supportsPerMessageEffort: true,
+		supportsThinkingBindingControls: true,
+		supportsThinkingDisplayUpdates: true,
+	},
+});
 /**
  * Claude Code 2.1.336's captured main-request betas for Opus 5.5 with a 1h cache, plus omp's
  * fallback credit. Deferred tools add `advanced-tool-use-2025-11-20` per request.
@@ -571,26 +573,10 @@ describe("Anthropic request fingerprint alignment", () => {
 		["API-key long", ANTHROPIC_MODEL, "sk-ant-api-test", "long" as const, true],
 		["OAuth default", ANTHROPIC_MODEL, "sk-ant-oat-test", undefined, true],
 		["OAuth short", ANTHROPIC_MODEL, "sk-ant-oat-test", "short" as const, false],
-		["proxy long", UMANS_ANTHROPIC_MODEL, "sk-umans-test", "long" as const, false],
+		["proxy long", PROXY_ANTHROPIC_MODEL, "sk-proxy-test", "long" as const, false],
 	])("sends the extended-cache-ttl beta only with 1h caching (%s)", async (_, m, apiKey, cacheRetention, on) => {
 		const { beta } = await send(m, ctx(), { apiKey, cacheRetention });
 		expect(beta.includes("extended-cache-ttl-2025-04-11")).toBe(on);
-	});
-
-	it("uses 1h cache TTL on Vertex without sending the extended-cache beta", async () => {
-		const vertex = model({
-			id: "claude-opus-5-5@default",
-			provider: "google-vertex",
-			baseUrl: `${VERTEX_URL}/claude-opus-5-5@default:streamRawPredict`,
-		});
-		const { beta, body } = await send(vertex, ctx(), { apiKey: "vertex-adc", cacheRetention: "long" });
-
-		const breakpoint = body.messages
-			?.flatMap(message => (Array.isArray(message.content) ? message.content : []))
-			.find(block => block.cache_control)?.cache_control;
-		expect(breakpoint).toEqual(H1);
-		expect(beta).not.toContain("extended-cache-ttl-2025-04-11");
-		expect(body.anthropic_beta ?? []).not.toContain("extended-cache-ttl-2025-04-11");
 	});
 
 	const tooOldError = (pinned: string, required: string) =>
@@ -668,27 +654,6 @@ describe("Anthropic request fingerprint alignment", () => {
 			...Array<string>(concurrency).fill(requiredUserAgent),
 		]);
 		for (const result of results) expect(result.stopReason).toBe("error");
-	});
-
-	it("gates the effort beta and field off google-vertex requests (#5614)", async () => {
-		// Vertex rawPredict rejects unknown `anthropic-beta` header values and this path cannot put the
-		// effort beta in the body, so primary and fallback effort fields are dropped.
-		const vertex = model({
-			id: "claude-haiku-4-5@20260101",
-			provider: "google-vertex",
-			baseUrl: `${VERTEX_URL}/claude-haiku-4-5:rawPredict`,
-			thinking: ADAPTIVE,
-		});
-		const { beta, body } = await send(vertex, ctx(), {
-			apiKey: "vertex-adc",
-			thinkingEnabled: true,
-			effort: "high",
-			fallbacks: [{ model: "claude-sonnet-4-6@20260101", max_tokens: 4_096, output_config: { effort: "high" } }],
-		});
-
-		expect(beta).not.toContain("effort-2025-11-24");
-		expect(body.output_config).toBeUndefined();
-		expect(body.fallbacks).toEqual([{ model: "claude-sonnet-4-6@20260101", max_tokens: 4_096 }]);
 	});
 
 	it.each([true, false])(
@@ -810,15 +775,6 @@ describe("Anthropic request fingerprint alignment", () => {
 		expect(options.defaultHeaders["X-Api-Key"]).toBeUndefined();
 	});
 
-	it("keeps Umans on X-Api-Key auth and adds its gateway web search header from env", async () => {
-		await withEnv({ UMANS_WEBSEARCH_PROVIDER: "exa" }, () => {
-			const options = clientOptions({ model: UMANS_ANTHROPIC_MODEL, apiKey: "sk-umans-test", hasTools: true });
-			expect(options.apiKey).toBe("sk-umans-test");
-			expect(options.defaultHeaders.Authorization).toBeUndefined();
-			expect(options.defaultHeaders["X-Umans-Websearch-Provider"]).toBe("exa");
-		});
-	});
-
 	it.each([
 		[true, "claude-cli/2.1.63 (external, cli)", "claude-cli/2.1.63 (external, cli)"],
 		[true, "claude-cli-dev", "claude-cli-dev"],
@@ -936,29 +892,6 @@ describe("Anthropic request fingerprint alignment", () => {
 			url: "https://api.anthropic.com/v1/messages?beta=true",
 			accept: "application/json",
 		});
-	});
-
-	it.each([
-		[
-			"escapes client tool names for unambiguous round-trips",
-			{},
-			["_web_search", "_read", "__web_search"],
-			"_web_search",
-		],
-		[
-			"leaves web_search unescaped when gateway web search is selected",
-			{ "X-Umans-Websearch-Provider": "native" },
-			["web_search", "_read", "__web_search"],
-			"web_search",
-		],
-	])("Umans %s", async (_, headers, names, choice) => {
-		const payload = await capture(
-			UMANS_ANTHROPIC_MODEL,
-			ctx({ tools: [tool("web_search"), tool("read"), tool("_web_search")] }),
-			{ isOAuth: false, headers, toolChoice: { type: "tool", name: "web_search" } },
-		);
-		expect(payload.tools?.map(t => t.name)).toEqual(names);
-		expect(payload.tool_choice).toEqual({ type: "tool", name: choice });
 	});
 
 	it("normalizes tool schemas to the subset Anthropic accepts", async () => {
@@ -1193,166 +1126,6 @@ describe("Anthropic request fingerprint alignment", () => {
 		expect(beta(incompatible, true, true)).toBeUndefined();
 	});
 
-	it.each([
-		["no caller auth headers", undefined],
-		[
-			"stale caller auth headers",
-			{ Authorization: "Bearer oauth", "X-Api-Key": "sk-ant-api-leak", "cf-aig-authorization": "Bearer stale" },
-		],
-	])("keeps Cloudflare AI Gateway authorization authoritative with %s", (_, headers) => {
-		const options = clientOptions({ model: { ...CLOUDFLARE_ANTHROPIC_MODEL, headers }, apiKey: "cf-gateway-token" });
-
-		expect(options.baseURL).toBe("https://gateway.ai.cloudflare.com/v1/account/gateway/anthropic");
-		expect(options.apiKey).toBeNull();
-		expect(options.authToken).toBeNull();
-		expect(options.defaultHeaders["cf-aig-authorization"]).toBe("Bearer cf-gateway-token");
-		expect(options.defaultHeaders.Authorization).toBeUndefined();
-		expect(options.defaultHeaders["X-Api-Key"]).toBeUndefined();
-	});
-
-	it("applies Claude Code's TLS profile for direct Anthropic transport", () => {
-		expect(clientOptions({ apiKey: "sk-ant-oat-test" }).fetchOptions?.tls).toMatchObject({
-			rejectUnauthorized: true,
-			serverName: "api.anthropic.com",
-			ciphers: tls.DEFAULT_CIPHERS,
-		});
-	});
-
-	it("uses Foundry base URL, Bearer auth, custom headers, and no eager tool streaming when enabled", async () => {
-		await withEnv(
-			{
-				CLAUDE_CODE_USE_FOUNDRY: "true",
-				FOUNDRY_BASE_URL: "https://foundry.example.com/anthropic/",
-				ANTHROPIC_CUSTOM_HEADERS: "user-id: alice, x-route: engineering",
-			},
-			async () => {
-				const options = clientOptions({ apiKey: "foundry-token", interleavedThinking: false, hasTools: true });
-				expect(options.baseURL).toBe("https://foundry.example.com/anthropic");
-				expect(options.defaultHeaders).toMatchObject({
-					Authorization: "Bearer foundry-token",
-					"user-id": "alice",
-					"x-route": "engineering",
-				});
-				expect(options.defaultHeaders["X-Api-Key"]).toBeUndefined();
-				expect(options.defaultHeaders["anthropic-beta"] ?? "").not.toContain(
-					"fine-grained-tool-streaming-2025-05-14",
-				);
-
-				const payload = await capture(ANTHROPIC_MODEL, ctx({ tools: [LOOKUP] }));
-				expect(payload.tools?.[0]).not.toHaveProperty("eager_input_streaming");
-			},
-		);
-	});
-
-	it.each([
-		// A non-official gateway forwards ANTHROPIC_CUSTOM_HEADERS without Foundry mode.
-		[
-			"a gateway model URL",
-			"https://gateway.example.com",
-			undefined,
-			"X-Gateway-Key: s",
-			undefined,
-			"X-Gateway-Key",
-			"s",
-		],
-		["the official endpoint", undefined, undefined, "X-Gateway-Key: s", undefined, "X-Gateway-Key", undefined],
-		// #7874: chat no longer leaks a gateway-scoped key to api.anthropic.com.
-		[
-			"ANTHROPIC_BASE_URL",
-			undefined,
-			"https://my-gateway.example.com",
-			"x-api-key: gateway-key",
-			"https://my-gateway.example.com",
-			"X-Api-Key",
-			"gateway-key",
-		],
-		// #7874: an explicit non-official model URL outranks ANTHROPIC_BASE_URL.
-		[
-			"a configured model URL over ANTHROPIC_BASE_URL",
-			"https://configured.example.com",
-			"https://my-gateway.example.com",
-			undefined,
-			"https://configured.example.com",
-			"X-Gateway-Key",
-			undefined,
-		],
-	])("routes and forwards custom headers for %s", async (_, baseUrl, envBase, custom, expectedBase, header, value) => {
-		await withEnv(
-			{
-				CLAUDE_CODE_USE_FOUNDRY: undefined,
-				FOUNDRY_BASE_URL: undefined,
-				ANTHROPIC_BASE_URL: envBase,
-				ANTHROPIC_CUSTOM_HEADERS: custom,
-			},
-			() => {
-				const options = clientOptions({ model: baseUrl ? model({ baseUrl }) : ANTHROPIC_MODEL });
-				if (expectedBase) expect(options.baseURL).toBe(expectedBase);
-				expect<string | undefined>(options.defaultHeaders[header]).toBe(value);
-			},
-		);
-	});
-
-	it("loads Foundry mTLS and CA material from file paths", async () => {
-		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-ai-foundry-"));
-		const write = (name: string, label: string) => {
-			const file = path.join(tmpDir, name);
-			fs.writeFileSync(file, `-----BEGIN ${label}-----\nX\n-----END ${label}-----\n`);
-			return file;
-		};
-		try {
-			await withEnv(
-				{
-					CLAUDE_CODE_USE_FOUNDRY: "1",
-					FOUNDRY_BASE_URL: "https://foundry.example.com",
-					NODE_EXTRA_CA_CERTS: write("ca.pem", "CERTIFICATE"),
-					CLAUDE_CODE_CLIENT_CERT: write("cert.pem", "CERTIFICATE"),
-					CLAUDE_CODE_CLIENT_KEY: write("key.pem", "PRIVATE KEY"),
-				},
-				() => {
-					const tlsOptions = clientOptions({ apiKey: "foundry-token" }).fetchOptions?.tls;
-					const defaults = tls.getCACertificates("default");
-					const ca = Array.isArray(tlsOptions?.ca) ? tlsOptions.ca : [];
-					expect(tlsOptions?.serverName).toBe("foundry.example.com");
-					expect(ca.slice(0, defaults.length)).toEqual([...defaults]);
-					expect(ca).toHaveLength(defaults.length + 1);
-					expect(ca.at(-1)).toContain("BEGIN CERTIFICATE");
-					expect(tlsOptions?.cert).toContain("BEGIN CERTIFICATE");
-					expect(tlsOptions?.key).toContain("BEGIN PRIVATE KEY");
-				},
-			);
-		} finally {
-			removeSyncWithRetries(tmpDir);
-		}
-	});
-
-	it("throws when Foundry mTLS cert/key pair is incomplete", async () => {
-		await withEnv(
-			{
-				CLAUDE_CODE_USE_FOUNDRY: "true",
-				FOUNDRY_BASE_URL: "https://foundry.example.com",
-				CLAUDE_CODE_CLIENT_CERT: "-----BEGIN CERTIFICATE-----\nCERT\n-----END CERTIFICATE-----\n",
-				CLAUDE_CODE_CLIENT_KEY: undefined,
-			},
-			() => {
-				expect(() => clientOptions({ apiKey: "foundry-token" })).toThrow(
-					"Both CLAUDE_CODE_CLIENT_CERT and CLAUDE_CODE_CLIENT_KEY must be set for mTLS.",
-				);
-			},
-		);
-	});
-
-	it("resolves Anthropic Foundry API key when Foundry mode is enabled", async () => {
-		await withEnv(
-			{
-				CLAUDE_CODE_USE_FOUNDRY: "true",
-				ANTHROPIC_FOUNDRY_API_KEY: "foundry-env-token",
-				ANTHROPIC_OAUTH_TOKEN: "sk-ant-oat-should-not-win",
-				ANTHROPIC_API_KEY: "sk-ant-api-should-not-win",
-			},
-			() => expect(getEnvApiKey("anthropic")).toBe("foundry-env-token"),
-		);
-	});
-
 	const SAMPLING = { temperature: 0.2, topP: 0.3, topK: 4 };
 	const sampling = ({ temperature, top_p, top_k, thinking }: Payload): Payload => ({
 		temperature,
@@ -1512,39 +1285,6 @@ describe("Anthropic request fingerprint alignment", () => {
 	});
 });
 
-describe("cch attestation", () => {
-	it("wrapFetchForCch: patches cch over the uncompressed body before the transport gzips it", async () => {
-		const sent = Promise.withResolvers<{ body: string; gzipped: boolean }>();
-		const controller = new AbortController();
-		const fakeFetch = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-			sent.resolve({
-				body: requestBodyText(init) ?? "",
-				gzipped: new Headers(init?.headers).get("content-encoding") === "gzip",
-			});
-			controller.abort();
-			return sseStop();
-		};
-
-		// Above the gzip floor, so the official-API request is compressed.
-		streamAnthropic(ANTHROPIC_MODEL, ctx({ systemPrompt: ["Be helpful."] }, "hello ".repeat(500)), {
-			apiKey: "sk-ant-oat-test",
-			isOAuth: true,
-			signal: controller.signal,
-			fetch: fakeFetch,
-		});
-
-		const { body, gzipped } = await sent.promise;
-		expect(gzipped).toBe(true);
-		const cch = body.match(/cch=([0-9a-f]{5})/)?.[1];
-		expect(cch).toBeDefined();
-		expect(cch).not.toBe("00000");
-		// Hashing the body with the placeholder restored must reproduce the embedded cch.
-		const withPlaceholder = body.replace(/cch=[0-9a-f]{5}/, "cch=00000");
-		const hash = Bun.hash.xxHash64(new TextEncoder().encode(withPlaceholder), 0x4d659218e32a3268n);
-		expect(cch).toBe((hash & 0xfffffn).toString(16).padStart(5, "0"));
-	});
-});
-
 describe("Anthropic empty-messages guard", () => {
 	// `prepareParams` throws surface as "error" events. The fetch probe records whether a request ever
 	// reached the transport: a pre-aborted signal would make a missing guard look like a present one.
@@ -1611,82 +1351,5 @@ describe("Anthropic empty-messages guard", () => {
 		const { refusal, sentBody } = await run([user("hello")]);
 		expect(refusal).toBeUndefined();
 		expect(sentBody).toContain("hello");
-	});
-});
-
-describe("Anthropic empty-messages guard on the Bedrock compaction transport", () => {
-	// The transport runs the caller's hook inside `prepareBedrockAnthropicCompactionRequest`, so a hook
-	// repairing an empty encoding there only works if the guard reads the body the transport produced.
-	const bedrockModel = buildModel({
-		id: "anthropic.claude-3-5-sonnet-20241022-v2:0",
-		name: "Claude 3.5 Sonnet",
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
-		baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
-		reasoning: false,
-		input: ["text"],
-		cost: ANTHROPIC_MODEL_SPEC.cost,
-		contextWindow: 200_000,
-		maxTokens: 8_192,
-		compat: { supportsServerCompaction: true },
-	});
-	const usage = { input_tokens: 1, output_tokens: 0 };
-	// A complete stream: a body ending before `message_stop` would surface as an envelope error.
-	const compactionEvents = [
-		{
-			type: "message_start",
-			message: { id: "m", type: "message", role: "assistant", model: bedrockModel.id, content: [], usage },
-		},
-		{
-			type: "content_block_start",
-			index: 0,
-			content_block: { type: "compaction", content: "Signed compacted context", signature: "sig" },
-		},
-		{ type: "content_block_stop", index: 0 },
-		{ type: "message_delta", delta: { stop_reason: "compaction", stop_sequence: null }, usage },
-		{ type: "message_stop" },
-	];
-
-	async function run(onPayload?: (payload: unknown) => unknown) {
-		const seen: { errors: string[]; sentBody?: string; done: boolean } = { errors: [], done: false };
-		const fetchMock = (async (_input: string | URL | Request, init?: RequestInit) => {
-			seen.sentBody = requestBodyText(init) ?? String(init?.body ?? "");
-			const body = new ReadableStream<Uint8Array>({
-				start(controller) {
-					for (const event of compactionEvents) controller.enqueue(bedrockAnthropicChunkEvent(event));
-					controller.close();
-				},
-			});
-			return new Response(body, { status: 200, headers: { "content-type": "application/vnd.amazon.eventstream" } });
-		}) as typeof fetch;
-		const stream = streamBedrock(
-			bedrockModel,
-			{ messages: [], tools: [] },
-			{ apiKey: "bedrock-test-token", anthropicCompaction: {}, fetch: fetchMock, onPayload },
-		);
-		for await (const evt of stream) {
-			if (evt.type === "error") seen.errors.push(evt.error.errorMessage ?? "(no message)");
-			if (evt.type === "done") seen.done = true;
-		}
-		return seen;
-	}
-
-	it("lets the transport's hook repair an empty encoded context", async () => {
-		const seen = await run(payload => ({
-			...(payload as Record<string, unknown>),
-			messages: [{ role: "user", content: "repaired by transport hook" }],
-		}));
-		// The request must finish cleanly, so "no refusal" cannot pass on an unrelated envelope failure.
-		expect(seen.errors).toEqual([]);
-		expect(seen.done).toBe(true);
-		expect(seen.sentBody).toContain("repaired by transport hook");
-	});
-
-	it("fails before the request when the transport leaves the body empty", async () => {
-		const seen = await run();
-		expect(seen.errors.find(error => error.includes("refusing to send a request with no messages"))).toContain(
-			"none survived encoding.",
-		);
-		expect(seen.sentBody).toBeUndefined();
 	});
 });

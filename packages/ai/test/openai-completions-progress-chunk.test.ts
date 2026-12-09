@@ -5,12 +5,22 @@ import {
 } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { deltaChunk, fromGpt4oMini, gpt4oMini, userContext } from "./helpers/tai8";
 
-const responsesBase = getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">;
-const responsesModel = (spec: Partial<ModelSpec<"openai-responses">>) =>
-	buildModel({ ...responsesBase, compat: responsesBase.compatConfig, ...spec } as ModelSpec<"openai-responses">);
+const responsesModel = (spec: Partial<ModelSpec<"openai-responses">>): Model<"openai-responses"> =>
+	buildModel({
+		id: "gpt-5-mini",
+		name: "GPT-5 mini",
+		api: "openai-responses",
+		provider: "openai",
+		baseUrl: "https://api.openai.com/v1",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 400_000,
+		maxTokens: 128_000,
+		...spec,
+	});
 const zaiUrl = "https://api.z.ai/api/coding/paas/v4";
 
 describe("resolveOpenAICompat stream idle timeout", () => {
@@ -43,28 +53,8 @@ describe("resolveOpenAICompat stream idle timeout", () => {
 			{ id: "mimo-v2.5-pro", provider: "xiaomi", baseUrl: "https://api.xiaomimimo.com/v1" },
 			300_000,
 		],
-		[
-			"Alibaba Coding Plan (issue #1770)",
-			{
-				id: "qwen3.7-plus",
-				provider: "alibaba-coding-plan",
-				baseUrl: "https://coding-intl.dashscope.aliyuncs.com/v1",
-			},
-			600_000,
-		],
 	])("%s", (_name, spec, expected) => {
 		expect(fromGpt4oMini(spec).compat.streamIdleTimeoutMs).toBe(expected);
-	});
-
-	it("widens Kimi K2.6 reasoning streams across OpenAI-compatible hosts", () => {
-		const bundled = getBundledModel<"openai-completions">("fireworks", "kimi-k2.6");
-		const router = buildModel({
-			...bundled,
-			id: "accounts/fireworks/routers/kimi-k2p6-turbo",
-			compat: bundled.compatConfig,
-		} as ModelSpec<"openai-completions">);
-		expect(bundled.compat.streamIdleTimeoutMs).toBe(300_000);
-		expect(router.compat.streamIdleTimeoutMs).toBe(300_000);
 	});
 
 	it("widens local and loopback idle watchdogs and disables first-event deadlines", () => {

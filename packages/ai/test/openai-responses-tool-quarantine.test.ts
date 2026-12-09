@@ -6,7 +6,6 @@ import { findStrictToolSchemaViolation } from "@oh-my-pi/pi-ai/utils/schema";
 import { responsesModel } from "./helpers/tai4";
 
 const openai = responsesModel();
-const xai = responsesModel({ id: "grok-4", provider: "xai-oauth", baseUrl: "https://api.x.ai/v1" });
 
 const rawTool = (name: string, parameters: Record<string, unknown>): Tool => ({
 	name,
@@ -64,10 +63,8 @@ describe("findStrictToolSchemaViolation (#2652)", () => {
 describe("convertTools quarantine (#2652)", () => {
 	it.each([
 		["drops only the provider-rejecting tool", badTool, openai, ["read_file"], undefined],
-		["flattens an exclusive-required tool on xAI", coverageTool, xai, [coverageTool.name, "read_file"], undefined],
 		["preserves an exclusive-required tool on OpenAI", coverageTool, openai, [coverageTool.name, "read_file"], 2],
 		["keeps a leftover object-root union on OpenAI", leftoverTool, openai, [leftoverTool.name, "read_file"], 2],
-		["quarantines a leftover object-root union on xAI", leftoverTool, xai, ["read_file"], undefined],
 	] as const)("%s", (_label, tool, model, names, anyOfLength) => {
 		const out = convertTools([tool, goodTool], true, model) as Array<{
 			name: string;

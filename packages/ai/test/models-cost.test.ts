@@ -1,6 +1,20 @@
 import { describe, expect, it } from "bun:test";
 import type { Usage } from "@oh-my-pi/pi-ai/types";
-import { calculateCost, getBundledModel, getBundledModels } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { calculateCost, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+
+const OPUS_5 = buildModel({
+	id: "claude-opus-5",
+	name: "Claude Opus 5",
+	api: "anthropic-messages",
+	provider: "anthropic",
+	baseUrl: "https://api.anthropic.com",
+	reasoning: true,
+	input: ["text", "image"],
+	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+	contextWindow: 1_000_000,
+	maxTokens: 128_000,
+});
 
 const rates = { input: 1000, output: 2000, cacheRead: 500, cacheWrite: 800 };
 
@@ -48,7 +62,7 @@ describe("calculateCost", () => {
 
 	it("prices provider orchestration tokens without changing visible usage buckets", () => {
 		const model = {
-			...getBundledModel("openai", "gpt-4o-mini"),
+			...getBundledModel("github-copilot", "gpt-4o"),
 			cost: rates,
 		};
 		const usage = meter({
@@ -79,48 +93,8 @@ describe("calculateCost", () => {
 		["no breakdown at flat rate", 1000, undefined, 0.00625],
 	] as const)("prices cache-write tokens: %s", (_case, cacheWrite, cttl, expected) => {
 		const usage = meter({ cacheWrite, cttl });
-		calculateCost(getBundledModel("anthropic", "claude-opus-5"), usage);
+		calculateCost(OPUS_5, usage);
 		expect(usage.cost.cacheWrite).toBeCloseTo(expected, 12);
 		expect(usage.cost.total).toBeCloseTo(expected, 12);
-	});
-
-	it("prices OpenAI Codex GPT models from the matching OpenAI catalog entry", () => {
-		const openAIModel = getBundledModels("openai")
-			.sort((a, b) => a.id.localeCompare(b.id))
-			.find(
-				model =>
-					model.id.startsWith("gpt-") &&
-					model.cost.input > 0 &&
-					model.cost.output > 0 &&
-					getBundledModel("openai-codex", model.id) !== undefined,
-			);
-		if (!openAIModel) throw new Error("Expected a shared, priced OpenAI/Codex GPT model");
-		const codexModel = getBundledModel("openai-codex", openAIModel.id);
-		const usage = meter({
-			input: 1000,
-			output: 500,
-			cacheRead: 200,
-		});
-		const referenceUsage = structuredClone(usage);
-		calculateCost(openAIModel, referenceUsage);
-
-		expect(codexModel.cost).toEqual(openAIModel.cost);
-
-		calculateCost(codexModel, usage);
-
-		expect(referenceUsage.cost.total).toBeGreaterThan(0);
-		expect(usage.cost).toEqual(referenceUsage.cost);
-	});
-
-	it.each([
-		[270_000, 1.35, 0.03, 0.0005, 0.00625],
-		[270_001, 2.70001, 0.045, 0.001, 0.0125],
-	])("prices Daybreak Blue around the 272K prompt threshold at %d input", (input, inputCost, output, read, write) => {
-		const usage = meter({ input, output: 1_000, cacheRead: 1_000, cacheWrite: 1_000 });
-		calculateCost(getBundledModel("openai", "daybreak-blue-latest"), usage);
-		expect(usage.cost.input).toBeCloseTo(inputCost, 12);
-		expect(usage.cost.output).toBeCloseTo(output, 12);
-		expect(usage.cost.cacheRead).toBeCloseTo(read, 12);
-		expect(usage.cost.cacheWrite).toBeCloseTo(write, 12);
 	});
 });

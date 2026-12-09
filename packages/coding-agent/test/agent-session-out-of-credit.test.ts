@@ -10,7 +10,7 @@ import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 // QUOTA_EXHAUSTED heuristic would otherwise sleep 30 minutes on.
 const OUT_OF_CREDIT =
 	"402 the organization is out of credit, add more to continue (type=insufficient_quota param=insufficient_quota)";
-// OpenRouter's 402 when the account's own in-flight requests reserved the balance; it clears as they settle.
+// A 402 when the account's own in-flight requests reserved the balance; it clears as they settle.
 const IN_FLIGHT_RESERVATION =
 	"402 This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits. retry-after-ms=120000";
 
@@ -19,7 +19,7 @@ beforeEach(() => vi.spyOn(envApiKey, "getEnvApiKey").mockReturnValue(undefined))
 afterEach(() => vi.restoreAllMocks());
 
 /** First request fails with `failure`, later ones answer; `retry.maxDelayMs` sits at the ceiling a user raises for long quota windows. */
-function setup(failure: string, provider = "anthropic", modelId = "claude-sonnet-4-5") {
+function setup(failure: string, provider = "github-copilot", modelId = "claude-sonnet-4.5") {
 	h.auth.keys.setRuntime(provider, `${provider}-test-key`);
 	const sessionManager = SessionManager.create(h.dir.path(), h.dir.join("sessions"));
 	const { session, mock } = h.create({
@@ -75,7 +75,7 @@ it("surfaces an out-of-credit balance instead of sleeping the quota heuristic", 
 
 it("waits out an in-flight credit reservation for the provider's retry-after", async () => {
 	mockSchedulerWaitWithClock();
-	const { session, mock, retryEnds, retryDelays } = setup(IN_FLIGHT_RESERVATION, "openrouter", "z-ai/glm-4.7");
+	const { session, mock, retryEnds, retryDelays } = setup(IN_FLIGHT_RESERVATION, "github-copilot", "gpt-4o");
 
 	await session.prompt("hello");
 	await session.waitForIdle();

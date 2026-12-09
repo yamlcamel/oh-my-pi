@@ -12,11 +12,15 @@ import type { AuthStorageOptions } from "@oh-my-pi/pi-ai/auth/types";
 import { usageCacheIdentity } from "@oh-my-pi/pi-ai/auth/usage-cache";
 import { ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 import type { UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { alibabaTokenPlanUsageProvider } from "@oh-my-pi/pi-ai/usage/alibaba-token-plan";
-import * as claudeUsage from "@oh-my-pi/pi-ai/usage/claude";
-import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
 
-const claude = claudeUsage.claudeUsageProvider;
+/** Usage provider stub for the `anthropic` rows; tests replace `fetchUsage` per case. */
+const claude: UsageProvider = {
+	id: "anthropic",
+	cacheVersion: 3,
+	async fetchUsage() {
+		return null;
+	},
+};
 
 type CacheEntry = { value: string; expiresAtSec: number };
 type ObservableStore = AuthCredentialStore & { cache: Map<string, CacheEntry> };
@@ -138,29 +142,6 @@ function makeReport(account: string, metadata: Record<string, unknown> = {}): Us
 	};
 }
 
-/** Real-endpoint shaped report: umbrella windows, model tiers and extra-usage spend. */
-function makeTieredReport(extraUsed = 12.34): UsageReport {
-	const extra: UsageLimit = {
-		id: "anthropic:extra",
-		label: "Claude Extra Usage",
-		scope: { provider: "anthropic", windowId: "extra" },
-		amount: { used: extraUsed, limit: 100, usedFraction: extraUsed / 100, unit: "usd" },
-		status: "ok",
-	};
-	return {
-		...makeReport("a@example.com"),
-		fetchedAt: Date.now() - 10_000,
-		limits: [
-			claudeLimit("5h", 42),
-			claudeLimit("7d", 84),
-			claudeLimit("7d", 11, "fable"),
-			claudeLimit("7d", 12, "opus"),
-			extra,
-		],
-		raw: { extra_usage: { used: extraUsed * 100, limit: 10_000 } },
-	};
-}
-
 /** Expected shape of a stored-row report after collection: tagged with the probing row's id. */
 function withCredentialId(report: UsageReport, credentialId = 1): UsageReport {
 	return { ...report, metadata: { ...report.metadata, credentialId } };
@@ -180,29 +161,10 @@ function requireLimit(report: UsageReport, id: string): UsageLimit {
 
 const used = (report: UsageReport, id: string) => requireLimit(report, id).amount.used;
 
-/** Stub the built-in Claude provider with a sequence of results; the last one repeats. */
+/** Stub the anthropic usage provider with a sequence of results; the last one repeats. */
 function stubClaude(...results: (UsageReport | null)[]) {
 	let call = 0;
 	return vi.spyOn(claude, "fetchUsage").mockImplementation(async () => results[Math.min(call++, results.length - 1)]);
-}
-
-const HEADER_RESETS: Record<string, string> = { "5h": "1780405800", "7d": "1780531200", "7d_oi": "1780617600" };
-
-function usageHeaders(fiveHour: string, sevenDay: string, sevenDayModelScoped?: string): Record<string, string> {
-	const headers: Record<string, string> = {};
-	const utilizations: Record<string, string | undefined> = {
-		"5h": fiveHour,
-		"7d": sevenDay,
-		"7d_oi": sevenDayModelScoped,
-	};
-	for (const window in utilizations) {
-		const utilization = utilizations[window];
-		if (utilization === undefined) continue;
-		headers[`anthropic-ratelimit-unified-${window}-utilization`] = utilization;
-		headers[`anthropic-ratelimit-unified-${window}-reset`] = HEADER_RESETS[window];
-		headers[`anthropic-ratelimit-unified-${window}-status`] = "allowed";
-	}
-	return headers;
 }
 
 /** `usageFetch` stub answering every request through `route`. */
@@ -212,7 +174,7 @@ function routedFetch(route: (url: URL) => Response): typeof fetch {
 	return handler as unknown as typeof fetch;
 }
 
-/** Claude-shaped provider with its own cache version; its reports carry `metadata.source`. */
+/** Anthropic-shaped provider with its own cache version; its reports carry `metadata.source`. */
 function sourcedProvider(source: string, cacheVersion: number | undefined) {
 	const state = { calls: 0 };
 	const provider: UsageProvider = {
@@ -225,8 +187,6 @@ function sourcedProvider(source: string, cacheVersion: number | undefined) {
 	};
 	return { provider, state };
 }
-
-const claudeUsageBody = { five_hour: { utilization: 25, resets_at: "2099-09-23T00:00:00Z" } };
 
 describe("AuthStorage usage cache: last-good failure fallback", () => {
 	it("backs off after a cold failure, replays cached success, serves last-good through a failure, then retries", async () => {
@@ -294,105 +254,6 @@ describe("AuthStorage usage cache: last-good failure fallback", () => {
 		await storage.usage.invalidate();
 		expect(await storage.usage.reports()).toEqual([]);
 		expect(calls).toBe(2);
-	});
-});
-
-describe("AuthStorage usage cache: Claude endpoint", () => {
-	it("keeps the last known saved resets when a later reset probe fails", async () => {
-		let probeStatus = 200;
-		const grant = {
-			id: "grant_1",
-			label: "Anytime reset",
-			resets_left: 1,
-			usable_now: true,
-			clears: ["five_hour"],
-			blocking: [],
-		};
-		const usageFetch = routedFetch(url => {
-			if (url.pathname.endsWith("/profile")) return Response.json({ organization: { uuid: "org_1" } });
-			if (!url.searchParams.has("cedar_ember")) return Response.json(claudeUsageBody);
-			if (probeStatus !== 200) return Response.json({ error: "rate_limited" }, { status: probeStatus });
-			return Response.json({
-				...claudeUsageBody,
-				cedar_ember: { eligible: true, grants: [grant], next_grant_id: "grant_1" },
-			});
-		});
-		const { store, storage } = await setup({ usageFetch });
-
-		const first = await firstReport(storage);
-		expect(first.resetCredits).toMatchObject({ availableCount: 1, nextCreditId: "grant_1" });
-
-		// Anthropic rate-limits `/usage` per source IP; the plain read succeeds while the Cedar probe is refused.
-		probeStatus = 429;
-		expireCachePayloads(store);
-		const second = await firstReport(storage);
-		expect(second.fetchedAt).toBeGreaterThanOrEqual(first.fetchedAt);
-		expect(second.resetCredits).toMatchObject({ availableCount: 1, nextCreditId: "grant_1" });
-	});
-
-	it("waits a minute before re-polling Claude usage after a 429", async () => {
-		let now = 1_800_000_000_000;
-		vi.spyOn(Date, "now").mockImplementation(() => now);
-		vi.spyOn(Math, "random").mockReturnValue(0.5);
-		let usageRequests = 0;
-		const usageFetch = routedFetch(url => {
-			if (url.pathname.endsWith("/usage") && url.search === "") usageRequests += 1;
-			if (usageRequests !== 1) return Response.json(claudeUsageBody);
-			return Response.json(
-				{ error: { type: "rate_limit_error", message: "Rate limited. Please try again later." } },
-				{ status: 429, headers: { "retry-after": "0" } },
-			);
-		});
-		const { storage } = await setup({ usageFetch });
-
-		expect(await storage.usage.reports()).toEqual([]);
-		now += 30_000;
-		expect(await storage.usage.reports()).toEqual([]);
-		expect(usageRequests).toBe(1);
-
-		now += 31_000;
-		expect(used(await firstReport(storage), "anthropic:5h")).toBe(25);
-		expect(usageRequests).toBe(2);
-	});
-
-	it("reuses an account's report whether callers pass the API root or its /v1 Messages URL", async () => {
-		let usageRequests = 0;
-		const usageFetch = routedFetch(() => {
-			usageRequests++;
-			return Response.json(claudeUsageBody);
-		});
-		const { store, storage } = await setup({ usageFetch });
-		await firstReport(storage);
-		const requestsAfterRoot = usageRequests;
-		const v1 = await open(store, { usageFetch });
-		await v1.usage.reports({ baseUrlResolver: () => "https://api.anthropic.com/v1" });
-		expect(usageRequests).toBe(requestsAfterRoot);
-	});
-
-	it("holds every account on the endpoint after a 429 for at least its Retry-After", async () => {
-		let now = 1_800_000_000_000;
-		vi.spyOn(Date, "now").mockImplementation(() => now);
-		let limited = true;
-		let usageRequests = 0;
-		const usageFetch = routedFetch(() => {
-			usageRequests++;
-			return limited
-				? Response.json({ error: { type: "rate_limit_error" } }, { status: 429, headers: { "retry-after": "600" } })
-				: Response.json(claudeUsageBody);
-		});
-		const { storage } = await setup({ usageFetch }, [oauthRow(1, "a@example.com"), oauthRow(2, "b@example.com")]);
-		await storage.usage.reports();
-		const throttled = usageRequests;
-		limited = false;
-
-		// Past each account's own one-minute cooldown, still inside the endpoint's Retry-After.
-		now += 120_000;
-		await storage.usage.reports();
-		expect(usageRequests).toBe(throttled);
-
-		now += 600_000;
-		await storage.usage.reports();
-		expect(usageRequests).toBeGreaterThan(throttled);
 	});
 });
 
@@ -567,32 +428,6 @@ describe("AuthStorage usage cache: explicit invalidation", () => {
 });
 
 describe("AuthStorage usage cache: provider failure policy", () => {
-	it("drops stale QwenCloud quota after the optional console session expires", async () => {
-		const key = serializeAlibabaTokenPlanCredential("sk-sp-test", "session_id=test");
-		let usageCalls = 0;
-		const quota = {
-			per5HourPercentage: 0.25,
-			per5HourResetTime: 1_800_000_000_000,
-			per1WeekPercentage: 0.5,
-			per1WeekResetTime: 1_800_100_000_000,
-		};
-		const usageFetch = routedFetch(url => {
-			if (url.pathname.endsWith("/tool/user/info.json"))
-				return Response.json({ code: "200", data: { secToken: "sec-token" } });
-			usageCalls++;
-			return usageCalls === 1
-				? Response.json({ data: { DataV2: { data: { data: quota } } } })
-				: Response.json({ code: "ConsoleNeedLogin", message: "You need to log in.", successResponse: false });
-		});
-		const rows = [apiKeyRow(1, "alibaba-token-plan", key)];
-		const { store, storage } = await setup({ usageFetch, provider: alibabaTokenPlanUsageProvider }, rows);
-
-		expect(await storage.usage.reports()).toHaveLength(1);
-		expireCachePayloads(store);
-		expect(await storage.usage.reports()).toEqual([]);
-		expect(usageCalls).toBe(2);
-	});
-
 	it("expires per-credential reports in the last quarter of the refresh interval so refreshes decorrelate", async () => {
 		const { store, storage } = await setup({}, [oauthRow(1, "a@example.com"), oauthRow(2, "b@example.com")]);
 		vi.spyOn(claude, "fetchUsage").mockImplementation(async params => makeReport(params.credential.email ?? ""));
@@ -674,127 +509,6 @@ describe("AuthStorage usage cache: provider failure policy", () => {
 
 		storage.usage.setRefreshInterval(30_000);
 		await storage.usage.reports();
-		expect(fetchSpy).toHaveBeenCalledTimes(2);
-	});
-});
-
-describe("AuthStorage usage cache: header ingestion", () => {
-	/** Storage bound to session "s" with a controllable clock (`at(offsetMs)`). */
-	async function setupHeaders() {
-		const start = Date.now();
-		const now = vi.spyOn(Date, "now").mockReturnValue(start);
-		const { store, storage } = await setup();
-		const ingest = (fiveHour: string, sevenDay: string, sevenDayModelScoped?: string) =>
-			storage.usage.ingestHeaders("anthropic", usageHeaders(fiveHour, sevenDay, sevenDayModelScoped), {
-				sessionId: "s",
-			});
-		const at = (offsetMs: number) => now.mockReturnValue(start + offsetMs);
-		await storage.keys.get("anthropic", "s");
-		return { store, storage, ingest, at };
-	}
-
-	it("throttles repeated cold header ingestion without suppressing the first full fetch", async () => {
-		const { storage, ingest, at } = await setupHeaders();
-		const fetchSpy = stubClaude(makeTieredReport());
-
-		expect(ingest("0.02", "0.3")).toBe(true);
-		expect(ingest("0.05", "0.6")).toBe(false);
-		at(60_001);
-		expect(ingest("0.05", "0.6")).toBe(true);
-
-		const report = await firstReport(storage);
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		expect(report.metadata).toMatchObject({ email: "a@example.com", accountId: "account-a@example.com" });
-		expect(report.metadata?.source).toBeUndefined();
-		expect(used(report, "anthropic:7d:opus")).toBe(12);
-		expect(used(report, "anthropic:extra")).toBe(12.34);
-	});
-
-	it("merges credential metadata into legacy header entries and keeps a failed-fetch cooldown across exhausted headers", async () => {
-		const { store, storage, ingest, at } = await setupHeaders();
-		const fetchSpy = stubClaude(null);
-		expect(ingest("0.02", "0.3")).toBe(true);
-
-		// Simulate a legacy header entry written without credential metadata.
-		for (const [key, entry] of store.cache) {
-			const payload = JSON.parse(entry.value) as { value?: UsageReport | null };
-			if (payload.value?.metadata?.source !== "ratelimit-headers") continue;
-			payload.value.metadata = { source: "ratelimit-headers" };
-			store.cache.set(key, { value: JSON.stringify(payload), expiresAtSec: entry.expiresAtSec });
-		}
-
-		at(60_001);
-		expect(ingest("0.05", "0.6")).toBe(true);
-		const report = await firstReport(storage);
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		expect(report.metadata).toMatchObject({
-			source: "ratelimit-headers",
-			email: "a@example.com",
-			accountId: "account-1",
-		});
-		expect(used(report, "anthropic:5h")).toBe(5);
-
-		// Exhausted headers bypass the ingestion throttle but must not clear the failed-fetch cooldown.
-		at(61_001);
-		expect(ingest("1", "0.3")).toBe(true);
-		expect(used(await firstReport(storage), "anthropic:5h")).toBe(100);
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-		at(135_002);
-		expect(await storage.usage.reports()).toHaveLength(1);
-		expect(fetchSpy).toHaveBeenCalledTimes(2);
-	});
-
-	it("merges header windows onto the last real report without sliding its refresh deadline", async () => {
-		const { storage, ingest, at } = await setupHeaders();
-		vi.spyOn(Math, "random").mockReturnValue(0.5);
-		const realReport = makeTieredReport(12.34);
-		const fetchSpy = stubClaude(realReport, makeTieredReport(56.78));
-
-		expect(used(await firstReport(storage), "anthropic:7d:fable")).toBe(11);
-		at(60_000);
-		const ingestedAt = Date.now();
-		expect(ingest("0.05", "0.9", "0.61")).toBe(true);
-
-		const merged = await firstReport(storage);
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		expect(merged.fetchedAt).toBeGreaterThan(realReport.fetchedAt);
-		expect(merged.metadata).toMatchObject({ email: "a@example.com", accountId: "account-a@example.com" });
-		expect(merged.metadata?.headersUpdatedAt).toBeGreaterThanOrEqual(ingestedAt);
-		expect(merged.metadata?.source).toBeUndefined();
-		expect(used(merged, "anthropic:5h")).toBe(5);
-		expect(used(merged, "anthropic:7d")).toBe(90);
-		expect(used(merged, "anthropic:7d:opus")).toBe(12);
-
-		expect(merged.limits.filter(limit => limit.id === "anthropic:7d:fable")).toHaveLength(1);
-		const fable = requireLimit(merged, "anthropic:7d:fable");
-		expect(fable).toMatchObject({
-			label: "Claude 7 Day (Fable)",
-			scope: { provider: "anthropic", windowId: "7d", tier: "fable" },
-			window: { resetsAt: 1780617600 * 1000 },
-			amount: {
-				used: expect.closeTo(61),
-				usedFraction: expect.closeTo(0.61),
-				remainingFraction: expect.closeTo(0.39),
-			},
-		});
-		expect(fable.scope.shared).toBeUndefined();
-
-		for (const [offset, fiveHour, sevenDay] of [
-			[120_000, "0.06", "0.61"],
-			[240_000, "0.07", "0.62"],
-		] as const) {
-			at(offset);
-			expect(ingest(fiveHour, sevenDay)).toBe(true);
-		}
-
-		// Math.random 0.5: the report expires at 87.5% of the 5 minute interval.
-		at(262_499);
-		expect(used(await firstReport(storage), "anthropic:extra")).toBe(12.34);
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-		at(376_000);
-		expect(used(await firstReport(storage), "anthropic:extra")).toBe(56.78);
 		expect(fetchSpy).toHaveBeenCalledTimes(2);
 	});
 });

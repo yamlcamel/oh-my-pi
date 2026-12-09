@@ -24,7 +24,6 @@ describe("/mcp reload status", () => {
 		const manager = new MCPManager(process.cwd(), async () => ({
 			configs: { delayed: config },
 			sources: {},
-			exaApiKeys: [],
 		}));
 		const ctx = createInteractiveModeContext({ mcpManager: manager });
 

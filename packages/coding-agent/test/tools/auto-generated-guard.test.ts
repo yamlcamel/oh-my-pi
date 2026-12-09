@@ -30,7 +30,7 @@ it.each([
 });
 
 it("blocks generated catalog protocol declarations by path", async () => {
-	for (const name of ["cursor-proto.ts", "devin-proto.ts"]) {
+	for (const name of ["cursor-proto.ts"]) {
 		const filePath = path.resolve(import.meta.dir, "../../../catalog/src/discovery", name);
 		await expect(assertEditableFile(filePath, undefined, Settings.isolated())).rejects.toBeInstanceOf(ToolError);
 	}

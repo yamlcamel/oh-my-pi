@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import {
-	buildTransformedCodexRequestBody,
-	convertOpenAICodexResponsesTools as convertCodexTools,
-	normalizeCodexToolChoice,
-} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import {
 	buildParams,
 	convertTools,
 	mapOpenAIResponsesToolChoiceForTools,
@@ -33,11 +28,6 @@ const PATCH = "*** Begin Patch\n*** End Patch\n";
 
 const makeModel = (spec: Partial<ModelSpec<"openai-responses">> = {}) =>
 	testModel("openai-responses", "openai", "gpt-5", { baseUrl: "https://api.openai.com/v1", ...spec });
-const makeCodexModel = (spec: Partial<ModelSpec<"openai-codex-responses">> = {}) =>
-	testModel("openai-codex-responses", "openai-codex", "gpt-5", {
-		baseUrl: "https://chatgpt.com/backend-api",
-		...spec,
-	});
 const freeformModel = makeModel({ applyPatchToolType: "freeform" });
 
 const editTool: Tool = {
@@ -119,15 +109,6 @@ describe("convertTools: freeform emission", () => {
 			type: "function",
 			name: "edit",
 		});
-		expect(convertCodexTools([editTool], makeCodexModel({ id: "gpt-4", ...spec }))[0]).toMatchObject({
-			type: "function",
-			name: "edit",
-		});
-	});
-
-	test("codex backend emits the same wire shape as direct OpenAI (single serializer contract)", () => {
-		const [codexOut] = convertCodexTools([editTool], makeCodexModel({ applyPatchToolType: "freeform" }));
-		expect(codexOut).toEqual(wireTools([editTool])[0] as unknown as typeof codexOut);
 	});
 
 	test("rewrites oneOf to anyOf for non-strict Responses tool schemas", () => {
@@ -169,27 +150,13 @@ test("forced tool choice targets the custom wire name for the edit tool only", (
 		type: "function",
 		name: "read_file",
 	});
-	expect(
-		normalizeCodexToolChoice(
-			{ type: "tool", name: "edit" },
-			[editTool],
-			makeCodexModel({ applyPatchToolType: "freeform" }),
-		),
-	).toEqual({ type: "custom", name: "apply_patch" });
 });
 
-test("requests with custom tools leave parallel tool calls unset (openai and codex)", async () => {
+test("requests with custom tools leave parallel tool calls unset", async () => {
 	const context = { messages: [{ role: "user" as const, content: "edit", timestamp: 0 }], tools: [editTool] };
 	const { params } = buildParams(freeformModel, context, undefined, undefined);
-	const codexParams = await buildTransformedCodexRequestBody(
-		makeCodexModel({ applyPatchToolType: "freeform" }),
-		context,
-		undefined,
-	);
-	for (const body of [params, codexParams]) {
-		expect(body.tools).toContainEqual(expect.objectContaining({ type: "custom" }));
-		expect(body.parallel_tool_calls).toBeUndefined();
-	}
+	expect(params.tools).toContainEqual(expect.objectContaining({ type: "custom" }));
+	expect(params.parallel_tool_calls).toBeUndefined();
 });
 
 describe("Responses stream tool-call receive", () => {

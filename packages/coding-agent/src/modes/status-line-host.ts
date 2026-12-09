@@ -2,7 +2,6 @@ import type { StatusLineHost, StatusLineSession } from "./view-model/status-line
 import { Settings, settings } from "../config/settings";
 import type { AgentSession } from "../session/agent-session";
 import { getSessionCompactionBoundaries } from "../session/context-usage-runtime";
-import { claimResetExpiryNotice, classifyResetExpiry } from "../session/reset-expiry";
 import { limitMatchesActiveAccount, sessionActiveAccount } from "../slash-commands/helpers/active-oauth-account";
 import { resolveActiveRepoContextSync } from "../utils/active-repo-context";
 import { GH_COMMAND_TIMEOUT_MS, github } from "../utils/github";
@@ -21,7 +20,6 @@ import {
 	cfgStatusLineSessionAccent,
 	cfgStatusLineShowHookStatus,
 	cfgStatusLineTransparent,
-	cfgTuiCodexResetFireworks,
 } from "./settings";
 import { cfgGoalStatusInFooter } from "../goals/settings";
 import { usageRefreshIntervalMs } from "../config/model-settings";
@@ -49,7 +47,6 @@ export const statusLineHost: StatusLineHost<StatusLineHostSession> = {
 		contextLine: cfgStatusLineContextLine.get(settings),
 	}),
 	gitEnabled: () => cfgGitEnabled.get(settings),
-	codexResetFireworksEnabled: () => cfgTuiCodexResetFireworks.get(settings),
 	// Read per frame: skip the `settings` proxy trap and hit the instance getter directly.
 	getSettingsRevision: () => Settings.instance.revision,
 	getSessionSettingsIdentity: session => session.settings,
@@ -65,15 +62,6 @@ export const statusLineHost: StatusLineHost<StatusLineHostSession> = {
 		github.run(cwd, ["pr", "view", "--json", "number,url"], AbortSignal.timeout(GH_COMMAND_TIMEOUT_MS)),
 	calculateTokensPerSecond,
 	limitMatchesActiveAccount,
-	classifyResetExpiry,
-	resetExpiryNotice: (session, reports, nowMs) => {
-		// agent.db records which resets were warned about across omp processes; without it, stay quiet
-		// rather than repeat the warning on every refresh.
-		const storage = (session.settings ?? settings).getStorage();
-		return storage
-			? claimResetExpiryNotice(reports, nowMs, (key, expiresAtMs) => storage.claimNotice(key, expiresAtMs))
-			: undefined;
-	},
 	computeCompactionBoundaries: (session, contextWindow, model) =>
 		getSessionCompactionBoundaries(session.settings ?? settings, contextWindow, model),
 };

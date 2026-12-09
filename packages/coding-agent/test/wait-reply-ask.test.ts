@@ -34,7 +34,7 @@ describe("a reply wait on an agent in `ask`", () => {
 		initTheme();
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `pi-wait-reply-ask-${Snowflake.next()}-`));
 		authStorage = await AuthStorage.create(path.join(tempDir, "auth.db"));
-		authStorage.keys.setRuntime("openai", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -71,7 +71,7 @@ describe("a reply wait on an agent in `ask`", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated(),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			hasUI: true,
 			disableExtensionDiscovery: true,
 			skills: [],

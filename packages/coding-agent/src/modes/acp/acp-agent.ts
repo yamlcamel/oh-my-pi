@@ -3555,8 +3555,6 @@ export class AcpAgent implements Agent {
 			const discovered = await loadAllMCPConfigs(record.session.sessionManager.getCwd(), {
 				enableProjectConfig: cfgMcpEnableProjectConfig.get(record.session.settings),
 				allowedServers: acpServerNames,
-				// A server named here is wanted as MCP: never swap it for the native Exa integration.
-				filterExa: false,
 			});
 			Object.assign(configs, discovered.configs);
 			Object.assign(sources, discovered.sources);

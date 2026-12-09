@@ -113,7 +113,7 @@ export function useSnapcompactSessions() {
 	beforeAll(async () => {
 		authStorage = await AuthStorage.create(":memory:");
 		authStorage.keys.setRuntime("anthropic", "test-key");
-		authStorage.keys.setRuntime("fireworks", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		// Isolated settings: the process-global ones may hold the user's context windows.
 		modelRegistry = new ModelRegistry(authStorage, undefined, { settings: Settings.isolated() });
 	});

@@ -185,11 +185,11 @@ describe("worker model registry mirror", () => {
 	});
 
 	it("answers the model-switch auth pre-flight for a provider keyed on main", async () => {
-		authStorage.keys.setRuntime("openai", "sk-main-runtime");
-		expect(registry.hasConfiguredAuth(registry.find("openai", "gpt-4o-mini")!)).toBe(true);
+		authStorage.keys.setRuntime("github-copilot", "sk-main-runtime");
+		expect(registry.hasConfiguredAuth(registry.find("github-copilot", "gpt-4o")!)).toBe(true);
 
-		expect(await probe.hasConfiguredAuth(registry, "openai", "gpt-4o-mini")).toBe(true);
-		expect(await probe.hasConfiguredAuth(registry, "openai", "gpt-4o-mini")).toBe(true);
+		expect(await probe.hasConfiguredAuth(registry, "github-copilot", "gpt-4o")).toBe(true);
+		expect(await probe.hasConfiguredAuth(registry, "github-copilot", "gpt-4o")).toBe(true);
 	});
 
 	/** Main batches changes per microtask; let that flush post them ahead of the next probe call. */
@@ -390,8 +390,8 @@ describe("worker model registry mirror", () => {
 	it("makes only the requested credential-scoped roster visible on a worker mirror", async () => {
 		const id = "worker-cache-only";
 		for (const [provider, baseUrl] of [
-			["opencode-go", "https://opencode.ai/zen/go/v1"],
-			["opencode-zen", "https://opencode.ai/zen/v1"],
+			["github-copilot", "https://api.githubcopilot.com"],
+			["cursor", "https://api2.cursor.sh"],
 		]) {
 			const apiKey = `fixture-${provider}`;
 			authStorage.keys.setRuntime(provider, apiKey);
@@ -401,12 +401,12 @@ describe("worker model registry mirror", () => {
 		}
 
 		await probe.hydrateCredentialScopedModelCaches(registry, []);
-		expect(await probe.available(registry, "opencode-go", id)).toBe(false);
-		await probe.hydrateCredentialScopedModelCaches(registry, ["OpenCode-Go"]);
-		expect(await probe.available(registry, "opencode-go", id)).toBe(true);
-		expect(await probe.available(registry, "opencode-zen", id)).toBe(false);
+		expect(await probe.available(registry, "github-copilot", id)).toBe(false);
+		await probe.hydrateCredentialScopedModelCaches(registry, ["GitHub-Copilot"]);
+		expect(await probe.available(registry, "github-copilot", id)).toBe(true);
+		expect(await probe.available(registry, "cursor", id)).toBe(false);
 		await probe.hydrateCredentialScopedModelCaches(registry);
-		expect(await probe.available(registry, "opencode-zen", id)).toBe(true);
+		expect(await probe.available(registry, "cursor", id)).toBe(true);
 	});
 
 	it("drops providers main unregisters or whose extension source goes away", async () => {

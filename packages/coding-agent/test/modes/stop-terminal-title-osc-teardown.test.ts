@@ -80,7 +80,7 @@ describe("InteractiveMode.stop() terminal title and OSC teardown", () => {
 		});
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
 		modelRegistry = new ModelRegistry(authStorage);
-		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
+		const model = modelRegistry.find("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
 		session = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),
@@ -177,7 +177,7 @@ describe("InteractiveMode.stop() terminal title and OSC teardown", () => {
 		await mode.init({ suppressWelcomeIntro: true, startupRun: true });
 		setRunStatus({ state: "working" });
 
-		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
+		const model = modelRegistry.find("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
 		const otherSession = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),

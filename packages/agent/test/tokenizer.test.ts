@@ -3,7 +3,6 @@ import * as path from "node:path";
 import type { Api, AssistantMessage, Model, ProviderSessionState } from "@oh-my-pi/pi-ai";
 import { renderDemotedThinking } from "@oh-my-pi/pi-ai/dialect/demotion";
 import { adoptFactoryReplay } from "@oh-my-pi/pi-ai/providers/factory-droid/gemini";
-import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { type OpenAIResponsesOptions, streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
@@ -30,6 +29,22 @@ function bundled<TApi extends Api = Api>(provider: string, id: string): Model<TA
 	const model = getBundledModel<TApi>(provider, id);
 	if (!model) throw new Error(`Expected bundled ${provider}/${id}`);
 	return model;
+}
+
+/** A reasoning model built from its id; the catalog derives identity and tokenizer from it. */
+function fixture<TApi extends Api>(api: TApi, provider: string, id: string): Model<TApi> {
+	return buildModel({
+		id,
+		name: id,
+		api,
+		provider,
+		baseUrl: "https://example.invalid/v1",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 200_000,
+		maxTokens: 32_000,
+	});
 }
 
 /** An assistant turn `from` produced; only `output` and `reasoningTokens` usage affect counting. */
@@ -148,14 +163,15 @@ describe("countTokens", () => {
 
 	test("counts GPT-4 in cl100k_base, not the o200k_base default", () => {
 		const text = "Привет, как дела? Сегодня хорошая погода.";
-		const counted = new Tokenizer(bundled("openai", "gpt-4")).countTokens(text, "strict");
+		const counted = new Tokenizer(fixture("openai-completions", "openai", "gpt-4")).countTokens(text, "strict");
 		expect(counted).toBe(natives.countTokens(text, natives.Encoding.Cl100kBase));
 		expect(counted).toBeGreaterThan(natives.countTokens(text, natives.Encoding.O200kBase));
 	});
 
-	test("uses the bundled Gemini model's raw-text vocabulary, not a family-wide guess", () => {
-		const legacy = new Tokenizer(getBundledModel("google", "gemini-2.5-flash"));
-		const flash = new Tokenizer(getBundledModel("google", "gemini-3.5-flash"));
+	test("uses the Gemini model's raw-text vocabulary, not a family-wide guess", () => {
+		const gemini = (id: string) => fixture("openai-completions", "gemini-host", id);
+		const legacy = new Tokenizer(gemini("gemini-2.5-flash"));
+		const flash = new Tokenizer(gemini("gemini-3.5-flash"));
 		// Control spellings are ordinary text in the cleaned SentencePiece model,
 		// but explicit added tokens in Gemma 4 E4B's tokenizer.json.
 		const text = "<bos><eos>";
@@ -163,7 +179,7 @@ describe("countTokens", () => {
 		expect(flash.countTokens(text, "strict")).toBe(2);
 		expect(flash.countTokens(["<bos>", "", "<eos>"], "strict")).toBe(2);
 		for (const id of ["gemini-4-argon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]) {
-			const estimated = new Tokenizer(getBundledModel("google", id));
+			const estimated = new Tokenizer(gemini(id));
 			expect(estimated.countTokens(text, "strict")).toBe(natives.countTokens(text, natives.Encoding.Gemini4));
 			expect(estimated.checkTokenBudget(text, 9)).toEqual({ fits: false, tokens: 10, exact: false });
 			expect(estimated.checkTokenBudget(text, 10)).toEqual({ fits: true, tokens: 10, exact: false });
@@ -306,53 +322,6 @@ describe("countMessage app roles", () => {
 		expect(count(execution("bashExecution", { images: [IMAGE] }))).toBe(count(execution("bashExecution")) + image);
 		const screenshot = { path: "screenshot.png", content: "" };
 		expect(count(fileMention([{ ...screenshot, image: IMAGE }]))).toBe(count(fileMention([screenshot])) + image);
-	});
-});
-
-// Ollama chat drops historical assistant thinking even when the stored turn contains it; a false
-// compaction floor can discard most of a usable window.
-describe("Ollama chat history estimate", () => {
-	const model = buildModel({
-		id: "deepseek-v4-flash",
-		name: "DeepSeek V4 Flash",
-		api: "ollama-chat",
-		provider: "ollama-cloud",
-		baseUrl: "https://ollama.com",
-		reasoning: true,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 1_000_000,
-		maxTokens: 8192,
-	});
-	const replaying = { ...model, compat: { ...model.compat, stripThinkingHistory: false } };
-	const content: AssistantMessage["content"] = [
-		{ type: "thinking", thinking: "r".repeat(8000), thinkingSignature: "s".repeat(8000) },
-		{ type: "text", text: "Done." },
-	];
-	const turn = turnFrom(model, content, { output: 4000 });
-
-	test("counts foreign thinking demoted into visible Ollama text, without its native signature", () => {
-		const foreign = turnFrom({ api: "anthropic-messages", provider: "anthropic", id: "claude-sonnet" }, content, {
-			output: 4000,
-		});
-		const estimate = new Tokenizer(model).countMessage(foreign, floored);
-		expect(estimate).toBeGreaterThan(1000);
-		expect(new Tokenizer(model).countMessage(foreign)).toBe(estimate);
-		expect(new Tokenizer(replaying).countMessage(foreign, floored)).toBe(estimate);
-	});
-
-	test("counts only replayed content and recounts after the stripping policy changes", () => {
-		const agent = new Agent({ initialState: { model, systemPrompt: [], tools: [], messages: [] } });
-		const visibleCount = agent.tokenizer.countMessage({ ...turn, content: [{ type: "text", text: "Done." }] });
-		expect(agent.tokenizer.countMessage(turn)).toBe(visibleCount);
-		expect(agent.tokenizer.countMessage(turn, floored)).toBe(visibleCount);
-
-		expect(agent.tokenizer.countsAlike(replaying)).toBe(false);
-		agent.setModel(replaying);
-		expect(agent.tokenizer.countMessage(turn, floored)).toBeGreaterThan(visibleCount + 1000);
-		expect(agent.tokenizer.countMessage(turn)).toBeGreaterThan(agent.tokenizer.countMessage(turn, floored));
-		agent.setModel(model);
-		expect(agent.tokenizer.countMessage(turn, floored)).toBe(visibleCount);
 	});
 });
 
@@ -648,19 +617,17 @@ describe("countMessage replayed thinking", () => {
 	const expectStripped = (tokenizer: Tokenizer, turn: AssistantMessage) =>
 		expect(tokenizer.countMessage(turn)).toBe(tokenizer.countMessage(turn, floored));
 
-	const opus = bundled("anthropic", "claude-opus-5-5");
-	const bedrockOpus = bundled("amazon-bedrock", "global.anthropic.claude-opus-5-5");
+	const opus = bundled("github-copilot", "claude-opus-5.5");
 
 	test.each([
 		["on the Claude API", opus, opus, VISIBLE, "toolUse"],
-		["on Bedrock", bedrockOpus, bedrockOpus, VISIBLE, "toolUse"],
 		// Omitted display: no visible thinking, the same reasoning billed.
 		["with its thinking omitted", opus, opus, "", "toolUse"],
 		// The Claude API keeps another model's signature from the same deployment.
 		[
 			"from another Claude model on the same deployment",
 			opus,
-			bundled("anthropic", "claude-opus-5"),
+			bundled("github-copilot", "claude-opus-4.8"),
 			VISIBLE,
 			"toolUse",
 		],
@@ -674,25 +641,6 @@ describe("countMessage replayed thinking", () => {
 		if (thinking) expect(tokenizer.countMessage(signedTurn(from, thinking, stop), floored)).toBe(VISIBLE_TOKENS);
 	});
 
-	test.each([
-		// A signature is bound to the deployment that minted it.
-		["a turn from another host", bedrockOpus, opus],
-		// Bedrock binds it to the model too: another model's turn replays as text.
-		[
-			"another Claude model's turn on Bedrock",
-			bedrockOpus,
-			bundled("amazon-bedrock", "global.anthropic.claude-opus-5"),
-		],
-	] as const)("charges only the visible blocks for %s, never the signature", (_case, model, from) => {
-		expect(new Tokenizer(model).countMessage(signedTurn(from, VISIBLE))).toBe(VISIBLE_TOKENS);
-	});
-
-	test("charges nothing for a filtered reader's own thinking, which its request never sends", () => {
-		// OpenRouter's Muse Spark route strips reasoning items and its encoder drops same-model thinking.
-		const muse = bundled("openrouter", "meta/muse-spark-1.3");
-		expect(new Tokenizer(muse).countMessage(signedTurn(muse, VISIBLE))).toBe(2);
-	});
-
 	test("charges only the visible thinking of an aborted turn's final, partly signed block", () => {
 		// The replay drops that block's signature, so no reasoning rides along.
 		expectStripped(new Tokenizer(opus), {
@@ -703,17 +651,13 @@ describe("countMessage replayed thinking", () => {
 
 	test("strips a turn that abandoned its tool calls, except as the latest turn on the Claude API", () => {
 		// The replay strips every signature of a turn whose tool calls ended without a tool-use stop;
-		// the Anthropic Messages replay keeps the latest turn byte-for-byte, Bedrock's Converse does not.
+		// the Anthropic Messages replay keeps the latest turn byte-for-byte.
 		for (const stop of ["stop", "length"] as const) {
 			const tokenizer = new Tokenizer(opus);
 			const turn = signedTurn(opus, VISIBLE, stop, [toolCall]);
 			expect(tokenizer.countLatestTurn(turn)).toBe(OUTPUT_TOKENS);
 			// An older position, counted after it, still gets the stripped count.
 			expectStripped(tokenizer, turn);
-
-			const bedrock = new Tokenizer(bedrockOpus);
-			const bedrockTurn = signedTurn(bedrockOpus, VISIBLE, stop, [toolCall]);
-			expect(bedrock.countLatestTurn(bedrockTurn)).toBe(bedrock.countMessage(bedrockTurn));
 		}
 		expect(new Tokenizer(opus).countMessage(signedTurn(opus, VISIBLE, "toolUse", [toolCall]))).toBe(OUTPUT_TOKENS);
 	});
@@ -751,23 +695,11 @@ describe("countMessage replayed thinking", () => {
 				message.content.some(block => block.type === "thinking" && block.thinkingSignature === SIGNATURE),
 		);
 	}
-	const gemini = bundled("google", "gemini-3-pro-preview");
 	// Factory serves this id on its Gemini generate wire.
-	const factoryGemini = {
-		...gemini,
-		id: "gemini-3.8-flash",
-		api: "factory-droid-agent",
-		provider: "factory-droid",
-	} as Model;
-	const glm = bundled("zai", "glm-5.3");
+	const factoryGemini: Model = fixture("factory-droid-agent", "factory-droid", "gemini-3.8-flash");
 	test.each([
-		["Gemini's own turn to a reader whose catalog prices it", gemini, gemini, true],
-		["a Claude turn to Gemini", gemini, opus, false],
-		["another Gemini model's turn to Gemini", gemini, bundled("google", "gemini-3-flash-preview"), false],
 		["a Claude turn to Factory Gemini", factoryGemini, opus, false],
 		["Factory Gemini's own turn", factoryGemini, { ...factoryGemini, api: "google-generative-ai" }, true],
-		["another GLM's turn to a compatible Anthropic endpoint", glm, bundled("zai", "glm-5.2"), true],
-		["a MiniMax turn to a compatible Anthropic endpoint", glm, bundled("minimax", "MiniMax-M3"), true],
 	] as const)("charges the signature of %s only when the request keeps it", (_case, model, from, kept) => {
 		const turn = signedTurn(from, VISIBLE);
 		expect(keptSignature(model, turn)).toBe(kept);
@@ -777,12 +709,12 @@ describe("countMessage replayed thinking", () => {
 });
 
 // A turn's native Responses history replays its reasoning items only to the api, model and provider
-// that produced it, and Codex bills each replayed turn at its reported reasoning tokens. The
+// that produced it, and the backend bills each replayed turn at its reported reasoning tokens. The
 // ciphertext (~3x larger) is not that price; reasoning that is not replayed costs nothing.
 describe("replayed Responses reasoning", () => {
-	const sol = bundled<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
-	const otherCodex = bundled<"openai-codex-responses">("openai-codex", "gpt-6-sol");
-	const openai = bundled<"openai-responses">("openai", "gpt-6.1-sol");
+	const sol = fixture("openai-responses", "responses-host", "gpt-6.1-sol");
+	const otherModel = fixture("openai-responses", "responses-host", "gpt-6-sol");
+	const openai = fixture("openai-responses", "openai", "gpt-6.1-sol");
 	const filteringOpenai = { ...openai, compat: { ...openai.compat, filterReasoningHistory: true } };
 	const REASONING_TOKENS = 5_000;
 	const THINKING = "Read the guard, patch the branch, then rerun the suite. ".repeat(40).trim();
@@ -813,15 +745,14 @@ describe("replayed Responses reasoning", () => {
 		provider: string,
 		items: Array<Record<string, unknown>> = [reasoningItem, callItem],
 	): AssistantMessage["providerPayload"] => ({ type: "openaiResponsesHistory", provider, dt: true, items });
-	const codexTurn = (payload: AssistantMessage["providerPayload"], signed = true) =>
+	const solTurn = (payload: AssistantMessage["providerPayload"], signed = true) =>
 		responsesTurn(sol, payload, [signed ? signedThinking : unsigned, toolCall]);
-	const replayed = (provider: string = sol.provider) => codexTurn(history(provider));
+	const replayed = (provider: string = sol.provider) => solTurn(history(provider));
 	/** What `tokenizer` charges `model`'s turn without any reasoning. */
 	const visibleTokens = (tokenizer: Tokenizer, model: Model = sol) =>
 		tokenizer.countMessage(responsesTurn(model, undefined, [unsigned, toolCall]));
-	/** Reasoning items the real Codex request carries for `turn`. */
-	const wireReasoning = (turn: AssistantMessage) =>
-		convertCodexResponsesMessages(sol, { messages: [turn] }).filter(item => item.type === "reasoning").length;
+	/** Reasoning items the real Responses request carries for `turn`. */
+	const wireReasoning = (turn: AssistantMessage) => responsesWireReasoning(sol, turn, new Map());
 
 	test("charges the turn's reported reasoning tokens, not its ciphertext, only to the model it replays to", () => {
 		const tokenizer = new Tokenizer(sol);
@@ -831,11 +762,11 @@ describe("replayed Responses reasoning", () => {
 		expect(tokenizer.countMessage(replayed(), floored)).toBe(expected);
 		// Minted for another provider, or carrying no reasoning item: nothing replays.
 		expect(tokenizer.countMessage(replayed("openai"), floored)).toBe(visibleTokens(tokenizer));
-		expect(tokenizer.countMessage(codexTurn(history(sol.provider, [callItem])), floored)).toBe(
+		expect(tokenizer.countMessage(solTurn(history(sol.provider, [callItem])), floored)).toBe(
 			visibleTokens(tokenizer),
 		);
 		// Another model on the same provider gets the turn re-encoded without its reasoning.
-		const other = new Tokenizer(otherCodex);
+		const other = new Tokenizer(otherModel);
 		expect(other.countMessage(replayed(), floored)).toBe(visibleTokens(other));
 	});
 
@@ -886,41 +817,7 @@ describe("replayed Responses reasoning", () => {
 		).toBe(replaying.countTokens(THINKING));
 	});
 
-	test.each([
-		["moonshotai/kimi-k2.5", true],
-		["anthropic/claude-sonnet-4.5", false],
-	] as const)(
-		"prices filtered tool-call thinking for %s according to its reconstruction policy",
-		async (id, rebuilds) => {
-			// Force filtering on two routes: Kimi requires synthetic reasoning for tool calls,
-			// while Claude must not receive synthetic reasoning.
-			const model = bundled<"openrouter">("openrouter", id);
-			const openRouter = { ...model, compat: { ...model.compat, filterReasoningHistory: true } };
-			const tokenizer = new Tokenizer(openRouter);
-			const cases: Array<[AssistantMessage["content"][number], AssistantMessage["stopReason"], string[]]> = [
-				// When required, the whole thinking text rides as `reasoning_text`, never a placeholder.
-				[toolCall, "toolUse", [...(rebuilds ? [THINKING] : []), "read", '{"path":"a.ts"}']],
-				// Without a tool call nothing is rebuilt and the thinking text is dropped.
-				[{ type: "text", text: "answer" }, "stop", ["answer"]],
-			];
-			for (const [last, stopReason, expected] of cases) {
-				const turn = responsesTurn(
-					openRouter,
-					undefined,
-					[{ type: "thinking", thinking: THINKING }, last],
-					stopReason,
-				);
-				const sent = assistantWireText(
-					await responsesWireInput(openRouter, turn, undefined, { reasoning: "high" }),
-				);
-				expect(sent).toEqual(expected);
-				expect(tokenizer.countMessage(turn)).toBe(tokenizer.countTokens(sent));
-				expect(tokenizer.countMessage(turn, floored)).toBe(tokenizer.countTokens(sent));
-			}
-		},
-	);
-
-	test("charges nothing, signature included, for a turn whose replay sends no reasoning", () => {
+	test("charges nothing, signature included, for a turn whose replay sends no reasoning", async () => {
 		const tokenizer = new Tokenizer(sol);
 		const dropped: Array<[string, AssistantMessage]> = [
 			// The sanitizer turns these native payloads into nothing replayable.
@@ -943,7 +840,7 @@ describe("replayed Responses reasoning", () => {
 		for (const [name, turn] of dropped) {
 			expect({
 				name,
-				wire: wireReasoning(turn),
+				wire: await wireReasoning(turn),
 				count: tokenizer.countMessage(turn),
 				floor: tokenizer.countMessage(turn, floored),
 			}).toEqual({ name, wire: 0, count: 0, floor: 0 });
@@ -951,32 +848,32 @@ describe("replayed Responses reasoning", () => {
 		// Controls: the same items replay when the turn finished, and reasoning ahead of a tool call
 		// replays even when the turn was cut off.
 		const finished = responsesTurn(sol, history(sol.provider, [reasoningItem, searchItem]), [signedThinking], "stop");
-		expect(wireReasoning(finished)).toBe(1);
+		expect(await wireReasoning(finished)).toBe(1);
 		expect(tokenizer.countMessage(finished, floored)).toBe(REASONING_TOKENS);
 		const cutOffCall = responsesTurn(sol, history(sol.provider), [signedThinking, toolCall], "length");
-		expect(wireReasoning(cutOffCall)).toBe(1);
+		expect(await wireReasoning(cutOffCall)).toBe(1);
 		expect(tokenizer.countMessage(cutOffCall, floored)).toBe(visibleTokens(tokenizer) + REASONING_TOKENS);
 	});
 
 	test("an Agent recounts replayed reasoning after switching to a model it does not replay to", () => {
 		const agent = new Agent({ initialState: { model: sol, systemPrompt: [], tools: [], messages: [] } });
 		expect(agent.tokenizer.countMessage(replayed(), floored)).toBe(visibleTokens(agent.tokenizer) + REASONING_TOKENS);
-		agent.setModel(otherCodex);
+		agent.setModel(otherModel);
 		expect(agent.tokenizer.countMessage(replayed(), floored)).toBe(visibleTokens(agent.tokenizer));
 	});
 
-	test("prices a replayed turn whose backend reported no reasoning tokens at its signature", () => {
+	test("prices a replayed turn whose backend reported no reasoning tokens at its signature", async () => {
 		const unreported = replayed();
 		delete unreported.usage.reasoningTokens;
 		// The reasoning item still goes on the wire, so the turn is not free: its price is the ciphertext.
-		expect(wireReasoning(unreported)).toBe(1);
+		expect(await wireReasoning(unreported)).toBe(1);
 		const tokenizer = new Tokenizer(sol);
 		expect(tokenizer.countMessage(unreported)).toBe(
 			visibleTokens(tokenizer) + tokenizer.countTokens(JSON.stringify(reasoningItem)),
 		);
 		expect(tokenizer.countMessage(unreported, floored)).toBe(visibleTokens(tokenizer));
 		// Another model re-encodes the turn without its reasoning: neither price applies.
-		const reencoding = new Tokenizer(otherCodex);
+		const reencoding = new Tokenizer(otherModel);
 		expect(reencoding.countMessage(unreported)).toBe(visibleTokens(reencoding));
 	});
 

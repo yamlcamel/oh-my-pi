@@ -152,21 +152,11 @@ export const getModelsConfigSchemaBundle = once(() => {
 		"whenThinking?": OpenAICompatFieldsSchema,
 	});
 
-	const BedrockCompatSchema = type({
-		"promptCacheMode?": '"none" | "automatic" | "explicit"',
-		"supportsLongPromptCacheRetention?": "boolean",
-		"promptCacheMinimumTokens?": "number >= 0",
-		"promptCacheMaximumCheckpoints?": "number >= 0",
-		"supportsThinkingBindingControls?": "boolean",
-	});
-
 	// Provider-level overrides can target bundled models whose API is not repeated
 	// in models.yml, so preserve the sparse compat shape for each supported API.
-	const ApiCompatSchema = OpenAICompatSchema.and(BedrockCompatSchema);
+	const ApiCompatSchema = OpenAICompatSchema;
 
-	const ApiSchema = type(
-		'"openai-completions" | "openai-responses" | "openai-codex-responses" | "azure-openai-responses" | "anthropic-messages" | "bedrock-converse-stream" | "google-generative-ai" | "google-vertex" | "openrouter-decisions" | "openai-decisions" | "google-decisions" | "workers-ai-systemone" | "liquid-systemone" | "nace-systemone" | "typesafe"',
-	);
+	const ApiSchema = type('"openai-completions" | "openai-responses" | "anthropic-messages"');
 
 	// Models may also name a runner API (web search is built in). `validateProviderConfiguration`
 	// checks that `kind` matches the api's kind. `search` is left out with `web-search`: no api
@@ -392,7 +382,7 @@ export const getModelsConfigSchemaBundle = once(() => {
 	});
 
 	const ProviderDiscoverySchema = type({
-		type: '"ollama" | "llama.cpp" | "lm-studio" | "openai-models-list" | "proxy" | "litellm" | "openrouter" | "apple-foundation-models"',
+		type: '"openai-models-list" | "proxy"',
 		"timeoutMs?": "number",
 		/**
 		 * Defaults to `true`. Set `false` to fetch the model list from
@@ -408,23 +398,14 @@ export const getModelsConfigSchemaBundle = once(() => {
 		 * the bundled catalog reference alone — for endpoints whose advertised
 		 * levels do not match what the route actually accepts.
 		 *
-		 * Only the discovery types that read `/v1/models` rows accept it. LiteLLM
-		 * is rejected rather than accepted-and-ignored: its authoritative
-		 * reasoning metadata comes from `/model_group/info`, so the flag would
-		 * apply only on the `/v1/models` fallback and silently do nothing the rest
-		 * of the time.
+		 * Only the discovery types that read `/v1/models` rows accept it.
 		 */
 		"advertisedReasoning?": "boolean",
 	}).narrow((value, ctx) => {
 		if (value.injectV1 !== undefined && value.type !== "openai-models-list") {
 			return ctx.mustBe("injectV1 only on openai-models-list discovery");
 		}
-		if (
-			value.advertisedReasoning !== undefined &&
-			value.type !== "openai-models-list" &&
-			value.type !== "lm-studio" &&
-			value.type !== "proxy"
-		) {
+		if (value.advertisedReasoning !== undefined && value.type !== "openai-models-list" && value.type !== "proxy") {
 			return ctx.mustBe("advertisedReasoning only on discovery that reads /v1/models rows");
 		}
 		if (
@@ -457,21 +438,6 @@ export const getModelsConfigSchemaBundle = once(() => {
 		"models?": ModelDefinitionSchema.array(),
 		"modelOverrides?": { "[string]": ModelOverrideSchema },
 		"disableStrictTools?": "boolean",
-		/**
-		 * Amazon Bedrock Guardrail id or ARN attached to every Converse request under
-		 * this provider. Required by accounts that gate `bedrock:InvokeModel*` on the
-		 * `bedrock:GuardrailIdentifier` condition key.
-		 */
-		"guardrailIdentifier?": "string",
-		/** Bedrock guardrail version (defaults to `"DRAFT"` when a guardrail is set). */
-		"guardrailVersion?": "string",
-		/** Bedrock guardrail trace verbosity. */
-		"guardrailTrace?": '"enabled" | "disabled" | "enabled_full"',
-		/**
-		 * Bedrock invocation-log tags attached to every Converse request under this
-		 * provider (max 16 entries; keys/values limited to `[a-zA-Z0-9\s:_@$#=/+,-.]`).
-		 */
-		"requestMetadata?": { "[string]": "string" },
 		/**
 		 * Streaming transport override. When set to `"pi-native"`, omp dispatches
 		 * every model under this provider via the auth-gateway's

@@ -16,7 +16,7 @@ import type {
 	ProviderResponseMetadata,
 } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { gpt4oMini } from "./helpers/tai8";
 
 function sseEventBytes(event: AssistantMessageEvent): Uint8Array {
 	return new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
@@ -113,23 +113,6 @@ function fakeModel(overrides: Partial<Model<"anthropic-messages">> = {}): Model<
 		...overrides,
 	} as ModelSpec<"anthropic-messages">);
 }
-function fakeBedrockModel(overrides: Partial<Model<"bedrock-converse-stream">> = {}): Model<"bedrock-converse-stream"> {
-	return buildModel({
-		id: "amazon.nova-lite-v1:0",
-		name: "Amazon Nova Lite",
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
-		baseUrl: "http://llm-gateway.internal:4000",
-		reasoning: false,
-		input: ["text"],
-		cost: { input: 0.8, output: 2.4, cacheRead: 0.08, cacheWrite: 0.1 },
-		contextWindow: 300_000,
-		maxTokens: 5_000,
-		transport: "pi-native",
-		...overrides,
-	} as ModelSpec<"bedrock-converse-stream">);
-}
-
 const baseContext: Context = {
 	systemPrompt: ["you are helpful"],
 	messages: [{ role: "user", content: "hi", timestamp: 0 }],
@@ -202,8 +185,7 @@ describe("streamPiNative request shape", () => {
 
 	it("omits unsupported OpenAI sampling overrides from the gateway envelope", async () => {
 		const { fetch, body } = capture();
-		const model = getBundledModel("openai", "gpt-4o-mini");
-		await streamSimple({ ...model, transport: "pi-native" }, baseContext, {
+		await streamSimple({ ...gpt4oMini, transport: "pi-native" }, baseContext, {
 			...key,
 			fetch,
 			temperature: 0.6,
@@ -214,30 +196,11 @@ describe("streamPiNative request shape", () => {
 		expect(body().options).not.toHaveProperty("topK");
 	});
 
-	it.each([undefined, "from-caller"])("merges Bedrock options and honors caller User-Agent %j", async agent => {
+	it("honors the caller User-Agent over the model's", async () => {
 		const { fetch, body } = capture();
-		const guardrail = {
-			guardrailIdentifier: "arn:aws:bedrock:eu-west-1:123456789012:guardrail/example",
-			guardrailVersion: "7",
-			guardrailTrace: "enabled_full",
-		} as const;
-		const model = fakeBedrockModel({
-			...guardrail,
-			requestMetadata: { team: "growth", environment: "prod" },
-			headers: { "User-Agent": "from-model" },
-		});
-		await streamSimple(model, baseContext, {
-			...key,
-			fetch,
-			requestMetadata: { environment: "staging", run: "42" },
-			headers: agent ? { "user-agent": agent } : undefined,
-		}).result();
-		const options = body().options;
-		expect(options).toMatchObject({
-			...guardrail,
-			requestMetadata: { team: "growth", environment: "staging", run: "42" },
-		});
-		expect(options.headers).toEqual(agent ? { "user-agent": agent } : { "User-Agent": "from-model" });
+		const model = fakeModel({ headers: { "User-Agent": "from-model" } });
+		await streamSimple(model, baseContext, { ...key, fetch, headers: { "user-agent": "from-caller" } }).result();
+		expect(body().options.headers).toEqual({ "user-agent": "from-caller" });
 	});
 
 	it("excludes secrets and runtime options from the body, and reports response metadata", async () => {

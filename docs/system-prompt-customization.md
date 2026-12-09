@@ -15,7 +15,7 @@ Primary implementation:
 
 The provider-facing prompt is an ordered block array. Static, cwd-independent blocks come first: block 0 (the default, custom, or template instruction block) and eval-prelude guidance. Every working-directory-derived section follows in one trailing footer block that opens with `<project-context>`: workstation data, context files with their paths (`<repo-rules>`), `<dir-context>` pointers, `<workspace-tree>`, `<workspace-roots>`, active nested-repository context, the final completion requirements, and the append text. Task subagents append their per-spawn role/assignment block after the footer.
 
-On Anthropic, the system cache breakpoint lands on the last block before the first `<project-context>` (or `<memories>`) block, so sessions and subagent spawns of the same agent in different directories (for example one git worktree per task) share the static prompt as a cached prefix. Other providers receive the same ordered blocks.
+On Anthropic Messages, the system cache breakpoint lands on the last block before the first `<project-context>` (or `<memories>`) block, so sessions and subagent spawns of the same agent in different directories (for example one git worktree per task) share the static prompt as a cached prefix. Other providers receive the same ordered blocks.
 
 ## Inputs and precedence
 
@@ -217,8 +217,8 @@ From a source checkout, run `bun scripts/migrate-prompt.ts path/to/SYSTEM_TEMPLA
 
 ```yaml
 systemPromptTemplates:
-  "openrouter/qwen": ~/.omp/agent/prompts/qwen-openrouter.md
-  "qwen": ~/.omp/agent/prompts/qwen.md
+  "github-copilot/gpt": ~/.omp/agent/prompts/gpt-copilot.md
+  "gpt": ~/.omp/agent/prompts/gpt.md
 ```
 
 #### Start from the bundled template
@@ -228,7 +228,7 @@ Base every per-model template on the bundled default instruction template. Refer
 #### Matching
 
 - Keys match the active `provider/model-id` as case-insensitive substrings.
-- When several keys match, the longest wins regardless of config order (the same rule as `edit.modelVariants`): above, `openrouter/qwen/qwen3-coder` uses `qwen-openrouter.md` and every other qwen model uses `qwen.md`.
+- When several keys match, the longest wins regardless of config order (the same rule as `edit.modelVariants`): above, `github-copilot/gpt-6.1-sol` uses `gpt-copilot.md` and every other gpt model uses `gpt.md`.
 - Blank keys are rejected. Use `SYSTEM.md`, `SYSTEM_TEMPLATE.md`, or `APPEND_SYSTEM.md` for a prompt that applies to every model.
 - Paths must be absolute or start with `~/`. Relative paths are rejected because they would resolve to a different file in each project and subagent worktree.
 

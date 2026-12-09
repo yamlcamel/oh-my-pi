@@ -1,14 +1,12 @@
 import { deserialize, serialize } from "bun:jsc";
 import * as path from "node:path";
 import type { ApiKeyResolver, CredentialSource, FetchImpl, ResolvedApiKey, UsageProvider } from "@oh-my-pi/pi-ai";
-import { type AuthApiKeyOptions, type AuthPeekOptions, oauthAccountKey } from "@oh-my-pi/pi-ai/auth-storage";
+import { type AuthApiKeyOptions, type AuthPeekOptions } from "@oh-my-pi/pi-ai/auth-storage";
 import { registerCustomApi, unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { getProviderHooks, type ProviderHooks, setProviderHooks } from "@oh-my-pi/pi-ai/provider-hooks";
 import { registerOAuthProvider, unregisterOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai/oauth/types";
-import { setCodexAttestationProvider } from "@oh-my-pi/pi-ai/providers/openai-codex-attestation";
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry";
-import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
 import { OAuthRefreshUnavailableError } from "@oh-my-pi/pi-ai/error";
 import { serviceTierOffersByAccount } from "@oh-my-pi/pi-ai/types";
 import type {
@@ -27,7 +25,6 @@ import type {
 	ImageGenerationResult,
 } from "@oh-my-pi/pi-ai/images/types";
 import type { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { litellmUsageProvider } from "@oh-my-pi/pi-ai/usage/litellm";
 import { buildDiscoveredModel, buildModel, nextBuildPriceChange } from "@oh-my-pi/pi-catalog/build";
 import {
 	cascadeRulesRevision,
@@ -37,19 +34,16 @@ import {
 } from "@oh-my-pi/pi-catalog/compat/cascade";
 import { setFallbackProviderImageBudget } from "@oh-my-pi/snapcompact";
 import { collapseBuiltVariants, reviewedCollapseTable } from "@oh-my-pi/pi-catalog/compat/collapse";
-import { readEndpointTypeDetection, writeEndpointTypeDetection } from "@oh-my-pi/pi-catalog/compat/endpoint-detection";
 import {
 	clampCodexContextWindow,
 	clampsContextOverride,
 	resolveMaxContextWindow,
 } from "@oh-my-pi/pi-catalog/compat/context-window";
-import { hasVertexUrlTemplate, vertexUrlTemplateValues } from "@oh-my-pi/pi-catalog/hosts";
 import { getBundledModelReferenceIndex } from "@oh-my-pi/pi-catalog/identity/bundled";
 import { applyCatalogMetrics, CatalogMetricsIndex, catalogMetricsOf } from "@oh-my-pi/pi-catalog/identity/metrics";
 import {
 	areModelCacheRowsAbsent,
 	type CacheEntry,
-	claimLocalModelDiscoveryProbe,
 	type ComposedCatalogDescriptor,
 	getModelCacheWriteStats,
 	readComposedCatalog,
@@ -77,24 +71,17 @@ import {
 } from "@oh-my-pi/pi-catalog/models";
 import {
 	isCredentialScopedModelCacheProvider,
-	kiroModelManagerOptions,
-	MODELS_DEV_CATALOG_PROVIDER_IDS,
-	modelsDevCatalogFallback,
-	openaiCodexModelManagerOptions,
 	PROVIDER_DESCRIPTORS,
 	piNativeModelManagerOptions,
 	type ProviderDescriptor,
 	resolveModelCacheProviderId,
-	resolveOllamaModelCacheProviderId,
 	resolvePiNativeModelCacheProviderId,
 } from "@oh-my-pi/pi-catalog/provider-models";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
 import { withThinkingCapability } from "@oh-my-pi/pi-catalog/thinking-capability";
 import { apiServesKind, modelKind, type ModelKind } from "@oh-my-pi/pi-catalog/types";
-import { isOfficialCodexApiUrl } from "@oh-my-pi/pi-catalog/wire/codex";
 import { getAgentDir, isBunTestRuntime, logger, wrapFetchForExtraCa } from "@oh-my-pi/pi-utils";
 import { groupModelCandidates, resolveProviderModelReference } from "../config/model-resolver";
-import { generateCodexAttestation } from "../live/attestation";
 import type { AuthStorage } from "../session/auth-storage";
 import { redactUrlForLog } from "../utils/redact-url";
 import { END_SLICE, runSlicedWork } from "../utils/sliced-work";
@@ -120,27 +107,17 @@ import {
 	resolveConfigValue,
 } from "./resolve-config-value";
 import {
-	buildLlamaCppModel,
-	DISCOVERY_DEFAULT_MAX_TOKENS,
 	type DiscoveryContext,
-	DiscoveryEndpointUnavailableError,
 	type DiscoveryProviderConfig,
-	discoverLlamaCppModelRuntimeMetadata,
-	discoverLmStudioModelRuntimeMetadata,
 	discoverModelsByProviderType,
-	getImplicitOllamaBaseUrl,
-	getOllamaContextLengthOverride,
 	isDiscoveryAuthRejection,
-	LLAMA_CPP_DEFAULT_BASE_URLS,
 	normalizeBareDiscoveryBaseUrl,
-	normalizeLiteLLMDiscoveryBaseUrl,
 } from "./model-discovery";
 import {
 	AUTHORITATIVE_RUNTIME_CATALOG_PROVIDERS,
 	applyModelOverride,
 	applyModelPatch,
 	dropProviderModels,
-	type ModelPatch,
 	mergeByModelKey,
 	mergeCompat,
 	mergeDiscoveredModel,
@@ -148,7 +125,6 @@ import {
 	mergeRemoteCompactionConfig,
 	resolveProviderBaseUrl,
 	type ProviderOverride,
-	providersWithAuthoritativeProjectCatalog,
 	unservedOverrideKind,
 } from "./model-patch";
 import {
@@ -161,7 +137,6 @@ import {
 	type ProviderDiscoveryState,
 	RUNTIME_DYNAMIC_MODEL_FETCH_TIMEOUT_MS,
 	resolveOAuthDiscoveryAccounts,
-	SPECIAL_MODEL_MANAGER_PROVIDER_IDS,
 	STARTUP_MODEL_CACHE_PROVIDER_IDS,
 	withModelDiscoveryTimeout,
 } from "./model-provider-discovery";
@@ -183,8 +158,7 @@ import {
 	skippedModelsConfigEntries,
 	validateProviderConfiguration,
 } from "./models-config";
-import { probeEndpointType } from "./endpoint-type-probe";
-import { endpointTypeProbeBaseUrl, resolveProviderApi, resolveProviderEndpointType } from "./provider-endpoint-type";
+import { resolveProviderApi, resolveProviderEndpointType } from "./provider-endpoint-type";
 import type { ModelOverride, ModelsConfig, ProviderAuthMode } from "./models-config-schema";
 import { setConfiguredProviderIcons } from "./provider-icons";
 import { type Settings, settings } from "./settings";
@@ -197,57 +171,15 @@ import {
 } from "../session/context-settings";
 import { matchModelCompactionThreshold } from "./compaction-threshold";
 
-// DeviceCheck attestation (`x-oai-attestation`) for ChatGPT-OAuth Codex
-// requests; the pi-ai provider resolves it just-in-time per request.
-setCodexAttestationProvider(generateCodexAttestation);
-
 /** One built-in discovery pass rewriting more payload rows than this is debug-logged. */
 const MODEL_CACHE_REWRITE_LOG_THRESHOLD = 5;
 /** Minimum spacing of {@link ModelRegistry.retryUnavailableDiscovery} passes. */
 const DISCOVERY_RETRY_INTERVAL_MS = 60_000;
-/** Let another startup publish its local roster without waiting out a crashed owner's lease. */
-const LOCAL_PROBE_JOIN_MS = 750;
-const LOCAL_PROBE_POLL_MS = 25;
-/** `scheme://user:pass@` in free text (e.g. a fetch error echoing the request URL). */
-const URL_USERINFO_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
 const BUILT_IN_MODEL_MANAGER_PROVIDER_IDS: Readonly<Record<string, true>> = Object.freeze(
 	Object.fromEntries(
-		[...PROVIDER_DESCRIPTORS.map(descriptor => descriptor.providerId), ...SPECIAL_MODEL_MANAGER_PROVIDER_IDS].map(
-			providerId => [providerId, true as const],
-		),
+		PROVIDER_DESCRIPTORS.map(descriptor => descriptor.providerId).map(providerId => [providerId, true as const]),
 	),
 );
-const MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP: Readonly<Record<string, true>> = Object.freeze(
-	Object.fromEntries(MODELS_DEV_CATALOG_PROVIDER_IDS.map(providerId => [providerId, true as const])),
-);
-const SPECIAL_MODEL_MANAGER_PROVIDER_ID_LOOKUP: Readonly<Record<string, true>> = Object.freeze(
-	Object.fromEntries(SPECIAL_MODEL_MANAGER_PROVIDER_IDS.map(providerId => [providerId, true as const])),
-);
-const ADDITIVE_MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP: Readonly<Record<string, true>> = Object.freeze(
-	Object.fromEntries(
-		MODELS_DEV_CATALOG_PROVIDER_IDS.filter(
-			providerId =>
-				!PROVIDER_DESCRIPTORS.some(
-					descriptor => descriptor.providerId === providerId && descriptor.dynamicModelsAuthoritative,
-				),
-		).map(providerId => [providerId, true as const]),
-	),
-);
-
-/**
- * Bedrock provider-scoped fields to spread onto a model spec, dropping keys
- * that a provider override left unset so an override never clobbers an
- * existing value with `undefined`.
- */
-function bedrockProviderFields(override: ProviderOverride): Partial<ModelSpec<Api>> {
-	const fields: Partial<ModelSpec<Api>> = {};
-	if (override.guardrailIdentifier !== undefined) fields.guardrailIdentifier = override.guardrailIdentifier;
-	if (override.guardrailVersion !== undefined) fields.guardrailVersion = override.guardrailVersion;
-	if (override.guardrailTrace !== undefined) fields.guardrailTrace = override.guardrailTrace;
-	if (override.requestMetadata !== undefined) fields.requestMetadata = override.requestMetadata;
-	return fields;
-}
-
 /** Result of loading custom models config. */
 interface CustomModelsResult {
 	models?: CustomModelOverlay[];
@@ -568,15 +500,6 @@ function selectProviderModels<T extends { provider: string }>(models: T[], provi
  * `!command` helpers. Pass `refreshCommandCredentials` only for explicit user
  * refresh (`omp models refresh`, TUI F5).
  */
-/** A provider whose endpoint type may be fingerprinted (see {@link endpointTypeProbeBaseUrl}). */
-interface EndpointProbeTarget {
-	baseUrl: string;
-	/** Raw configured headers (`!command` values intact), resolved per probe like discovery's. */
-	headers: Record<string, string> | undefined;
-	/** The provider config {@link resolveProviderEndpointType} reads. */
-	config: { type?: string; discovery?: { type: string } };
-}
-
 export interface ModelRegistryRefreshOptions {
 	/** Explicit user refresh: re-mint command credentials and bypass implicit local discovery cooldowns. */
 	refreshCommandCredentials?: boolean;
@@ -634,22 +557,6 @@ export class ModelRegistry {
 	#commandConfigsByProvider: Map<string, Set<string>> = new Map();
 	#keylessProviders: Set<string> = new Set();
 	#discoverableProviders: DiscoveryProviderConfig[] = [];
-	/** models.yml providers whose endpoint type may be fingerprinted, keyed by provider; rebuilt per load. */
-	#configEndpointProbes: Map<string, EndpointProbeTarget> = new Map();
-	/** Runtime-registered providers likewise; they survive static reloads. */
-	#runtimeEndpointProbes: Map<string, EndpointProbeTarget> = new Map();
-	/** Cached detections of probe targets: the last fallback of {@link resolveProviderEndpointType}. */
-	#detectedEndpointTypes: Map<string, string> = new Map();
-	/** The in-flight probe pass, shared by overlapping refreshes; resolves whether a type changed. */
-	#endpointProbePass: Promise<boolean> | undefined;
-	/**
-	 * Local providers registered without a models.yml entry (ollama, llama.cpp,
-	 * lm-studio, apple). Their models sort after every other provider's, so a
-	 * bare id the user also defined in models.yml resolves to the configured one.
-	 */
-	#implicitLocalProviders: Set<string> = new Set();
-	/** Implicit local provider → env var that set its discovery endpoint. */
-	#implicitProviderEndpointEnv: Map<string, string> = new Map();
 	#customModelOverlays: CustomModelOverlay[] = [];
 	#providerOverrides: Map<string, ProviderOverride> = new Map();
 	// Provider overrides as last loaded; a reload keeps the object of every entry that reads the same,
@@ -791,52 +698,7 @@ export class ModelRegistry {
 			if (learned === models) learned = models.slice();
 			learned[index] = projected;
 		}
-		return this.#orderImplicitProvidersLast(
-			this.#dropUnaddressableModels(applyCatalogMetrics(learned, this.#catalogMetrics)),
-		);
-	}
-
-	/**
-	 * Rows no request can address. A Vertex partner-model row carries its address
-	 * as a template (`https://{location}-aiplatform.googleapis.com/v1/projects/{project}/…`),
-	 * and only `GOOGLE_CLOUD_PROJECT`, `GCP_PROJECT` or `GCLOUD_PROJECT` with
-	 * `GOOGLE_VERTEX_LOCATION`, `GOOGLE_CLOUD_LOCATION` or `VERTEX_LOCATION` fill
-	 * it (`resolveVertexRequest`). With either unset the request goes to the host
-	 * `{location}-aiplatform.googleapis.com`, which resolves to nothing, so the
-	 * row cannot be used and is not offered.
-	 *
-	 * A row whose api composes its own URL from the same values (`google-vertex`,
-	 * which raises a configuration error naming what is missing, and serves an
-	 * API key without a project at all) is addressed without the template and
-	 * stays.
-	 */
-	#dropUnaddressableModels(models: Model<Api>[]): Model<Api>[] {
-		if (vertexUrlTemplateValues()) return models;
-		const kept = models.filter(model => model.api === "google-vertex" || !hasVertexUrlTemplate(model.baseUrl));
-		return kept.length === models.length ? models : kept;
-	}
-
-	/**
-	 * Stable-partition implicit local provider models after all others. Model
-	 * resolution breaks ties between equally ranked candidates by list order, so
-	 * this keeps an auto-discovered endpoint (e.g. `OLLAMA_BASE_URL`) from
-	 * shadowing a same-named model the user configured explicitly.
-	 */
-	#orderImplicitProvidersLast(models: Model<Api>[]): Model<Api>[] {
-		const implicit = this.#implicitLocalProviders;
-		if (implicit.size === 0) return models;
-		let sawImplicit = false;
-		for (const model of models) {
-			if (implicit.has(model.provider)) {
-				sawImplicit = true;
-			} else if (sawImplicit) {
-				const explicit: Model<Api>[] = [];
-				const deferred: Model<Api>[] = [];
-				for (const candidate of models) (implicit.has(candidate.provider) ? deferred : explicit).push(candidate);
-				return explicit.concat(deferred);
-			}
-		}
-		return models;
+		return applyCatalogMetrics(learned, this.#catalogMetrics);
 	}
 
 	/**
@@ -1239,102 +1101,12 @@ export class ModelRegistry {
 		this.#reloadStaticModelsForRefresh(options);
 		if (!options?.keepSuppressedSelectors) this.#suppressedSelectors.clear();
 		if (strategy !== "offline") this.#lastOnlineRefreshAt = Date.now();
-		const probes = strategy === "offline" ? undefined : this.#probeEndpointTypes();
 		await this.#refreshRuntimeDiscoveries(
 			strategy,
 			undefined,
 			undefined,
 			options?.refreshCommandCredentials === true,
 		);
-		// New detections re-type static overlays; discovered rows re-type at projection.
-		if (probes && (await probes)) this.#reloadStaticModels({ force: true, preserveRuntimeDiscovery: true });
-	}
-
-	/** Fingerprint every probe target without a fresh cached detection. */
-	#probeEndpointTypes(): Promise<boolean> {
-		this.#endpointProbePass ??= this.#runEndpointProbes().finally(() => {
-			this.#endpointProbePass = undefined;
-		});
-		return this.#endpointProbePass;
-	}
-
-	async #runEndpointProbes(): Promise<boolean> {
-		const pending: Promise<boolean>[] = [];
-		for (const targets of [this.#configEndpointProbes, this.#runtimeEndpointProbes]) {
-			for (const [provider, target] of targets) {
-				if (this.#isProviderDisabled(provider)) continue;
-				if (readEndpointTypeDetection(provider, target.baseUrl, this.#cacheDbPath)) continue;
-				pending.push(this.#probeEndpointType(provider, target));
-			}
-		}
-		if (pending.length === 0) return false;
-		return (await Promise.all(pending)).includes(true);
-	}
-
-	/** Probe one target with discovery's request auth and cache the outcome; resolves whether its type changed. */
-	async #probeEndpointType(provider: string, target: EndpointProbeTarget): Promise<boolean> {
-		try {
-			const headers: Record<string, string> = { ...(await resolveConfigHeaders(target.headers)) };
-			const apiKey = await this.getApiKeyForProvider(provider);
-			if (isDiscoveryBearerApiKey(apiKey)) headers.Authorization = `Bearer ${apiKey}`;
-			const detection = await probeEndpointType(this.#fetch, target.baseUrl, headers);
-			if (!detection) return false;
-			writeEndpointTypeDetection(provider, target.baseUrl, detection, this.#cacheDbPath);
-			if (detection.type === undefined) return false;
-			logger.debug("detected provider endpoint type", {
-				provider,
-				type: detection.type,
-				evidence: detection.evidence,
-			});
-			return this.#detectedEndpointTypes.get(provider) !== detection.type;
-		} catch (error) {
-			logger.debug("provider endpoint type probe failed", { provider, error: String(error) });
-			return false;
-		}
-	}
-
-	/**
-	 * Read every probe target's cached detection, then re-type the overlays of
-	 * those providers; static reloads call this so a mirror learns detections too.
-	 */
-	#loadDetectedEndpointTypes(): void {
-		this.#detectedEndpointTypes.clear();
-		for (const targets of [this.#configEndpointProbes, this.#runtimeEndpointProbes]) {
-			for (const [provider, target] of targets) {
-				const type = readEndpointTypeDetection(provider, target.baseUrl, this.#cacheDbPath)?.type;
-				if (type !== undefined) this.#detectedEndpointTypes.set(provider, type);
-			}
-		}
-		this.#customModelOverlays = this.#withDetectedEndpointTypes(
-			this.#customModelOverlays,
-			this.#configEndpointProbes,
-		);
-		this.#runtimeModelOverlays = this.#withDetectedEndpointTypes(
-			this.#runtimeModelOverlays,
-			this.#runtimeEndpointProbes,
-		);
-	}
-
-	#withDetectedEndpointTypes(
-		overlays: CustomModelOverlay[],
-		targets: ReadonlyMap<string, EndpointProbeTarget>,
-	): CustomModelOverlay[] {
-		if (targets.size === 0) return overlays;
-		let typed = overlays;
-		for (let index = 0; index < overlays.length; index++) {
-			const overlay = overlays[index];
-			const target = targets.get(overlay.provider);
-			if (!target) continue;
-			const providerType = resolveProviderEndpointType(
-				overlay.provider,
-				target.config,
-				this.#detectedEndpointTypes.get(overlay.provider),
-			);
-			if (overlay.providerType === providerType) continue;
-			if (typed === overlays) typed = overlays.slice();
-			typed[index] = { ...overlay, providerType };
-		}
-		return typed;
 	}
 
 	/**
@@ -1699,122 +1471,6 @@ export class ModelRegistry {
 	}
 
 	/**
-	 * True when the provider's models expose context metadata that only appears
-	 * after a lazy load — llama.cpp's `meta.n_ctx` once a cold instance spins up
-	 * (#3310/#3311), LM Studio's `loaded_context_length` once it JIT-loads the
-	 * model on the first inference (#9001). Callers use this to decide whether a
-	 * post-first-response refresh is worth a native probe.
-	 */
-	hasLazyRuntimeMetadata(provider: string): boolean {
-		return this.#findLazyRuntimeDiscovery(provider) !== undefined;
-	}
-
-	#findLazyRuntimeDiscovery(provider: string): DiscoveryProviderConfig | undefined {
-		return this.#discoverableProviders.find(
-			providerConfig =>
-				providerConfig.provider === provider &&
-				(providerConfig.discovery.type === "llama.cpp" || providerConfig.discovery.type === "lm-studio"),
-		);
-	}
-
-	/**
-	 * Refresh dynamic metadata that can appear only after a local model loads.
-	 *
-	 * llama.cpp exposes `meta.n_ctx` once a lazy-loaded instance is up
-	 * (#3310/#3311); LM Studio exposes `loaded_context_length` once it JIT-loads
-	 * the model on first inference (#9001). Both are captured only as a snapshot
-	 * at discovery time, so re-probe the selected model's native runtime metadata
-	 * and patch its context window to what the backend actually serves.
-	 */
-	async refreshSelectedModelMetadata(model: Model<Api>): Promise<Model<Api>> {
-		const discoveryConfig = this.#findLazyRuntimeDiscovery(model.provider);
-		if (!discoveryConfig) {
-			return model;
-		}
-		this.#ensureFullSnapshot();
-		const headers = await this.resolveModelHeaders(model);
-		const { resolveHeaders: _resolveHeaders, ...plainModel } = model;
-		const requestModel = { ...plainModel, headers };
-		const runtimeMetadata =
-			discoveryConfig.discovery.type === "lm-studio"
-				? await discoverLmStudioModelRuntimeMetadata(
-						requestModel,
-						this.#nonResolvingDiscoveryContext(),
-						discoveryConfig.discovery.timeoutMs,
-					)
-				: await discoverLlamaCppModelRuntimeMetadata(
-						requestModel,
-						this.#nonResolvingDiscoveryContext(),
-						discoveryConfig.discovery.timeoutMs,
-					);
-		if (runtimeMetadata === undefined) {
-			return this.find(model.provider, model.id) ?? model;
-		}
-		const { contextWindow, maxTokens, input } = runtimeMetadata;
-		const current = this.find(model.provider, model.id) ?? model;
-		const override = this.#resolveLiveModelOverride(current);
-		const customModel = this.#resolveLiveCustomModelOverlay(current);
-		const patch: ModelPatch = {};
-		if (
-			contextWindow !== undefined &&
-			override?.contextWindow === undefined &&
-			customModel?.contextWindow === undefined &&
-			current.contextWindow !== contextWindow
-		) {
-			patch.contextWindow = contextWindow;
-		}
-		const effectiveContextWindow =
-			override?.contextWindow ??
-			customModel?.contextWindow ??
-			patch.contextWindow ??
-			current.contextWindow ??
-			contextWindow;
-		if (maxTokens !== undefined && effectiveContextWindow !== undefined) {
-			const effectiveMaxTokens = Math.min(maxTokens, effectiveContextWindow);
-			if (
-				override?.maxTokens === undefined &&
-				customModel?.maxTokens === undefined &&
-				current.maxTokens !== effectiveMaxTokens
-			) {
-				patch.maxTokens = effectiveMaxTokens;
-			}
-		}
-		if (
-			input !== undefined &&
-			override?.input === undefined &&
-			customModel?.input === undefined &&
-			(current.input.length !== input.length || current.input.some((value, index) => value !== input[index]))
-		) {
-			patch.input = input;
-		}
-		if (patch.contextWindow === undefined && patch.maxTokens === undefined && patch.input === undefined) {
-			return current;
-		}
-		const unprojected = resolveProviderModelReference(current.provider, current.id, this.#unprojectedModels);
-		if (unprojected) {
-			const patchedBase = applyModelPatch(unprojected, patch, "merge");
-			this.#unprojectedModels = this.#unprojectedModels.map(candidate =>
-				candidate.provider === unprojected.provider && candidate.id === unprojected.id ? patchedBase : candidate,
-			);
-			// Later refreshes rebuild from the base snapshot; carry the patch there too.
-			const base = resolveProviderModelReference(current.provider, current.id, this.#baseModels);
-			if (base) {
-				const patchedResolved = applyModelPatch(base, patch, "merge");
-				this.#baseModels = this.#baseModels.map(candidate =>
-					candidate.provider === base.provider && candidate.id === base.id ? patchedResolved : candidate,
-				);
-			}
-			this.#models = this.#finalizeModels(this.#applyRuntimeModelModifiers(this.#unprojectedModels));
-			return resolveProviderModelReference(current.provider, current.id, this.#models) ?? patchedBase;
-		}
-		const patched = applyModelPatch(current, patch, "merge");
-		this.#models = this.#models.map(candidate =>
-			candidate.provider === current.provider && candidate.id === current.id ? patched : candidate,
-		);
-		return patched;
-	}
-
-	/**
 	 * Discover models for providers registered at runtime via `fetchDynamicModels`
 	 * (extension providers). Merges the discovered catalog into the existing model
 	 * set without reloading static models, so dynamically-discovered models from
@@ -1983,7 +1639,6 @@ export class ModelRegistry {
 			modelOverrides = new Map(),
 			keylessProviders = new Set<string>(),
 			discoverableProviders = [],
-			configuredProviders = new Set<string>(),
 			error: configError,
 		} = logger.time("modelRegistry:loadCustomModels", () => this.#loadCustomModels());
 		this.#configError = configError;
@@ -1993,7 +1648,7 @@ export class ModelRegistry {
 		this.#providerOverrides = this.#internProviderOverrides(overrides);
 		this.#modelOverrides = modelOverrides;
 
-		this.#addImplicitDiscoverableProviders(configuredProviders);
+		this.#addImplicitDiscoverableProviders();
 		const configuredDiscoveryProviders = new Set(this.#discoverableProviders.map(provider => provider.provider));
 		this.#pendingStandardCacheProviders = new Set(
 			STARTUP_MODEL_CACHE_PROVIDER_IDS.filter(
@@ -2004,9 +1659,7 @@ export class ModelRegistry {
 		this.#cachedDiscoverableModels = logger.time("modelRegistry:loadDiscoverableModels", () =>
 			this.#applyHardcodedModelPolicies(this.#loadCachedDiscoverableModels()),
 		);
-		this.#loadDetectedEndpointTypes();
 		this.#lastStaticLoadMtime = this.#modelsConfigFile.getMtimeMs();
-		this.#syncLiteLLMUsage();
 	}
 
 	/**
@@ -2021,23 +1674,6 @@ export class ModelRegistry {
 		}
 		this.#loadedProviderOverrides = new Map(overrides);
 		return overrides;
-	}
-
-	/**
-	 * Register LiteLLM budget usage for `litellm` and every `discovery.type: litellm`
-	 * provider not in `disabledProviders`. A mirror's owner already did this.
-	 */
-	#syncLiteLLMUsage(): void {
-		if (this.#owner) return;
-		const disabled = getDisabledProviderIdsFromSettings(this.#settings);
-		const providers = new Map<string, UsageProvider>();
-		for (const provider of [
-			"litellm",
-			...this.#discoverableProviders.filter(c => c.discovery.type === "litellm").map(c => c.provider),
-		]) {
-			if (!disabled.has(provider)) providers.set(provider, litellmUsageProvider);
-		}
-		this.authStorage.usage.replaceConfiguredProviders(providers);
 	}
 
 	/** Discard the composed catalog and its lookup memos; the next reader recomposes from the loaded inputs. */
@@ -2418,8 +2054,7 @@ export class ModelRegistry {
 			selectProviderModels(this.#runtimeModelOverlays, providerFilter),
 		);
 		const withModelOverrides = this.#applyModelOverrides(collapseBuiltVariants(combined), this.#modelOverrides);
-		const withProviderBedrock = this.#applyProviderBedrockOverrides(withModelOverrides);
-		return this.#applyDiscoveryPolicies(this.#applyRuntimeProviderOverrides(withProviderBedrock));
+		return this.#applyDiscoveryPolicies(this.#applyRuntimeProviderOverrides(withModelOverrides));
 	}
 
 	#composeStaticModels(providerFilter?: ReadonlySet<string>): Model<Api>[] {
@@ -2582,10 +2217,8 @@ export class ModelRegistry {
 	#startupDiscoveryHasKey(provider: string, cached: boolean, disabled: ReadonlySet<string>): boolean {
 		return (
 			!disabled.has(provider) &&
-			(SPECIAL_MODEL_MANAGER_PROVIDER_ID_LOOKUP[provider] === true ||
-				(!cached &&
-					MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP[provider] !== true &&
-					BUILT_IN_MODEL_MANAGER_PROVIDER_IDS[provider] === true)) &&
+			!cached &&
+			BUILT_IN_MODEL_MANAGER_PROVIDER_IDS[provider] === true &&
 			this.authStorage.keys.source(provider) !== undefined
 		);
 	}
@@ -2622,25 +2255,12 @@ export class ModelRegistry {
 				const member = cache ? `${cache.payloadIdentity}:${cache.authoritative}:${cache.fresh}` : undefined;
 				startup.observed.set(providerId, `${cacheProviderId}:${member}:${hasKey}`);
 			}
-			const sharedCatalogProvider = MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP[providerId] === true;
-			// A pi-native provider's cache holds its gateway's authoritative roster
-			// (`piNativeModelManagerOptions`), never an additive models.dev layer.
-			const piNativeGateway = this.#piNativeGateway(providerId) !== undefined;
-			const additiveSharedCatalogProvider =
-				!piNativeGateway && ADDITIVE_MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP[providerId] === true;
-			// An enabled, authenticated special provider runs its own discovery after startup.
-			const specialDiscovery =
-				SPECIAL_MODEL_MANAGER_PROVIDER_ID_LOOKUP[providerId] === true &&
-				!disabledProviders.has(providerId) &&
-				hasKey;
 			if (!cache) {
 				const descriptor = PROVIDER_DESCRIPTORS.find(candidate => candidate.providerId === providerId);
 				const discoveryExpected =
 					!disabledProviders.has(providerId) &&
-					(sharedCatalogProvider ||
-						(descriptor !== undefined &&
-							(hasKey || descriptor.allowUnauthenticated === true || this.#keylessProviders.has(providerId))) ||
-						specialDiscovery);
+					descriptor !== undefined &&
+					(hasKey || descriptor.allowUnauthenticated === true || this.#keylessProviders.has(providerId));
 				if (discoveryExpected && !this.#providerDiscoveryStates.has(providerId)) {
 					this.#providerDiscoveryStates.set(providerId, {
 						provider: providerId,
@@ -2663,32 +2283,10 @@ export class ModelRegistry {
 			// model with required transport headers missing.
 			const omittedHeaderIds = new Set(cache.headerOmittedModelIds);
 			const unrestorableHeaderIds = new Set(cache.unrestorableHeaderModelIds);
-			const bundledModels =
-				omittedHeaderIds.size > 0 || sharedCatalogProvider ? getBundledModelSlice(providerId) : undefined;
-			// Mirror the writer's cache policy: a direct shared-catalog manager
-			// layers the catalog additively (`#collectBuiltInModelManagerOptions`),
-			// authoritative or not; a pi-native gateway manager is authoritative
-			// without a models.dev layer. Only compute the bundled fingerprint for
-			// shared-catalog providers (not header-only restoration, which never reads it).
-			const bundledFingerprint =
-				sharedCatalogProvider && bundledModels
-					? fingerprintStaticModels(bundledModels, {
-							authoritative: !additiveSharedCatalogProvider,
-							additive: !piNativeGateway,
-						})
-					: undefined;
-			// A matching cache may contain provider-endpoint overrides. Strip
-			// same-id rows only across a bundled-catalog upgrade, where the
-			// additive shared catalog must not replace the new bundled metadata.
-			const additiveCacheStaticMismatch =
-				additiveSharedCatalogProvider &&
-				bundledFingerprint !== undefined &&
-				cache.staticFingerprint !== bundledFingerprint &&
-				!cache.staticFingerprint.startsWith(`${bundledFingerprint}:drop:`);
-			const bundledById =
-				bundledModels && (omittedHeaderIds.size > 0 || additiveSharedCatalogProvider)
-					? new Map(bundledModels.map(bundledModel => [bundledModel.id, bundledModel]))
-					: undefined;
+			const bundledModels = omittedHeaderIds.size > 0 ? getBundledModelSlice(providerId) : undefined;
+			const bundledById = bundledModels
+				? new Map(bundledModels.map(bundledModel => [bundledModel.id, bundledModel]))
+				: undefined;
 			const models: Model<Api>[] = [];
 			for (const cachedModel of cache.models) {
 				// Shared catalog rows can be projected under another provider id.
@@ -2698,7 +2296,6 @@ export class ModelRegistry {
 					cachedModel.provider === providerId
 						? cachedModel
 						: buildModel({ ...toModelSpec(cachedModel), provider: providerId });
-				if (additiveCacheStaticMismatch && bundledById?.has(model.id)) continue;
 				if (!omittedHeaderIds.has(model.id)) {
 					models.push(model);
 					continue;
@@ -2730,45 +2327,6 @@ export class ModelRegistry {
 			const resolved = this.#applyProviderModelOverrides(providerId, withCompat);
 			const cachedModels = this.#applyHardcodedModelPolicies(resolved);
 			modelsByProvider.set(providerId, cachedModels);
-			if (sharedCatalogProvider) {
-				let cacheContributed: boolean;
-				if (additiveSharedCatalogProvider) {
-					cacheContributed = cachedModels.some(model => bundledById?.has(model.id) !== true);
-				} else {
-					const cacheMatchesBundledFingerprint =
-						bundledFingerprint !== undefined &&
-						(cache.staticFingerprint === bundledFingerprint ||
-							cache.staticFingerprint.startsWith(`${bundledFingerprint}:drop:`));
-					const cachedSnapshotMatchesBundled =
-						cacheMatchesBundledFingerprint &&
-						bundledModels !== undefined &&
-						cache.models.length === bundledModels.length &&
-						fingerprintStaticModels(cache.models) === fingerprintStaticModels(bundledModels);
-					cacheContributed = !(cacheMatchesBundledFingerprint && cachedSnapshotMatchesBundled);
-				}
-				const stale = !cache.fresh || !cache.authoritative;
-				this.#providerDiscoveryStates.set(providerId, {
-					provider: providerId,
-					status: cacheContributed ? "cached" : stale ? "unavailable" : "idle",
-					optional: false,
-					stale,
-					...(cacheContributed ? { fetchedAt: cache.updatedAt } : {}),
-					source: cacheContributed ? "cache" : "bundled",
-					models: cachedModels.map(model => model.id),
-				});
-			} else if (specialDiscovery && !this.#providerDiscoveryStates.has(providerId)) {
-				const hasCachedModels = cachedModels.length > 0;
-				const stale = !cache.fresh || !cache.authoritative || !hasCachedModels;
-				this.#providerDiscoveryStates.set(providerId, {
-					provider: providerId,
-					status: hasCachedModels ? "cached" : "unavailable",
-					optional: false,
-					stale,
-					...(hasCachedModels ? { fetchedAt: cache.updatedAt } : {}),
-					source: hasCachedModels ? "cache" : "bundled",
-					models: cachedModels.map(model => model.id),
-				});
-			}
 		}
 		return { modelsByProvider, authoritativeFreshProviders };
 	}
@@ -2794,9 +2352,7 @@ export class ModelRegistry {
 				this.#cachedStandardModelsByProvider.set(providerId, models);
 			}
 			for (const providerId of loaded.authoritativeFreshProviders) {
-				const models = loaded.modelsByProvider.get(providerId) ?? [];
 				if (
-					providersWithAuthoritativeProjectCatalog(models).has(providerId) ||
 					AUTHORITATIVE_RUNTIME_CATALOG_PROVIDERS.has(providerId) ||
 					this.#piNativeGateway(providerId) !== undefined
 				) {
@@ -2863,12 +2419,7 @@ export class ModelRegistry {
 				provider: providerConfig.provider,
 				status: "cached",
 				optional: providerConfig.optional ?? false,
-				stale:
-					providerConfig.discovery.type === "llama.cpp" ||
-					!cache.fresh ||
-					!cache.authoritative ||
-					configStale ||
-					hasUnrestoredHeaders,
+				stale: !cache.fresh || !cache.authoritative || configStale || hasUnrestoredHeaders,
 				fetchedAt: cache.updatedAt,
 				models: models.map(model => model.id),
 			});
@@ -2884,14 +2435,7 @@ export class ModelRegistry {
 	}
 
 	#normalizeDiscoverableModels(providerConfig: DiscoveryProviderConfig, models: Model<Api>[]): Model<Api>[] {
-		const withDecoderMetadata =
-			providerConfig.discovery.type === "ollama" ||
-			providerConfig.discovery.type === "llama.cpp" ||
-			providerConfig.discovery.type === "lm-studio"
-				? models.map(model =>
-						buildModel({ ...model, imageInputDecoder: "stb", compat: model.compatConfig } as ModelSpec<Api>),
-					)
-				: models;
+		const withDecoderMetadata = models;
 
 		const withRemoteCompaction = providerConfig.remoteCompaction
 			? withDecoderMetadata.map(model =>
@@ -2906,106 +2450,17 @@ export class ModelRegistry {
 				)
 			: withDecoderMetadata;
 
-		// User config plumbing, not catalog policy: an ollama provider configured
-		// for Responses moves its completions-discovered rows onto that API.
-		// KDL `api-routes` key on model ids and cannot see the provider config.
-		if (providerConfig.provider !== "ollama" || providerConfig.api !== "openai-responses") {
-			return withRemoteCompaction;
-		}
-
-		const contextLengthOverride = getOllamaContextLengthOverride();
-		return withRemoteCompaction.map(model => {
-			const normalized =
-				model.api === "openai-completions"
-					? buildModel({
-							...model,
-							api: "openai-responses" as const,
-							compat: model.compatConfig,
-						} as ModelSpec<Api>)
-					: model;
-			if (contextLengthOverride === undefined) {
-				return normalized;
-			}
-			return {
-				...normalized,
-				contextWindow: contextLengthOverride,
-				maxTokens: Math.min(contextLengthOverride, DISCOVERY_DEFAULT_MAX_TOKENS),
-			};
-		});
+		return withRemoteCompaction;
 	}
 
-	#addImplicitDiscoverableProviders(configuredProviders: Set<string>): void {
+	#addImplicitDiscoverableProviders(): void {
 		const disabledProviders = getDisabledProviderIdsFromSettings(this.#settings);
-		this.#implicitLocalProviders.clear();
-		this.#implicitProviderEndpointEnv.clear();
 		for (const provider of ["local", "web"]) {
 			if (!disabledProviders.has(provider)) this.#keylessProviders.add(provider);
-		}
-		const ollamaEndpointEnv = Bun.env.OLLAMA_BASE_URL?.trim()
-			? "OLLAMA_BASE_URL"
-			: Bun.env.OLLAMA_HOST?.trim()
-				? "OLLAMA_HOST"
-				: undefined;
-		if (!configuredProviders.has("ollama") && !disabledProviders.has("ollama")) {
-			this.#discoverableProviders.push({
-				provider: "ollama",
-				api: "openai-responses",
-				baseUrl: getImplicitOllamaBaseUrl(),
-				discovery: { type: "ollama" },
-				optional: ollamaEndpointEnv === undefined,
-			});
-			this.#keylessProviders.add("ollama");
-			this.#implicitLocalProviders.add("ollama");
-			if (ollamaEndpointEnv) this.#implicitProviderEndpointEnv.set("ollama", ollamaEndpointEnv);
-		}
-		if (!configuredProviders.has("llama.cpp") && !disabledProviders.has("llama.cpp")) {
-			this.#discoverableProviders.push({
-				provider: "llama.cpp",
-				api: "openai-responses",
-				baseUrl: Bun.env.LLAMA_CPP_BASE_URL || LLAMA_CPP_DEFAULT_BASE_URLS[0],
-				discovery: { type: "llama.cpp" },
-				optional: !Bun.env.LLAMA_CPP_BASE_URL,
-				fallbackBaseUrls: Bun.env.LLAMA_CPP_BASE_URL ? undefined : LLAMA_CPP_DEFAULT_BASE_URLS.slice(1),
-			});
-			// Only mark as keyless if no API key is configured
-			if (this.authStorage.keys.source("llama.cpp") === undefined) {
-				this.#keylessProviders.add("llama.cpp");
-			}
-			this.#implicitLocalProviders.add("llama.cpp");
-			if (Bun.env.LLAMA_CPP_BASE_URL) this.#implicitProviderEndpointEnv.set("llama.cpp", "LLAMA_CPP_BASE_URL");
-		}
-		if (
-			process.platform === "darwin" &&
-			process.arch === "arm64" &&
-			!configuredProviders.has("apple") &&
-			!disabledProviders.has("apple")
-		) {
-			this.#discoverableProviders.push({
-				provider: "apple",
-				api: "apple-foundation-models",
-				baseUrl: "local://apple-foundation-models",
-				discovery: { type: "apple-foundation-models" },
-				optional: true,
-			});
-			this.#keylessProviders.add("apple");
-			this.#implicitLocalProviders.add("apple");
-		}
-		if (!configuredProviders.has("lm-studio") && !disabledProviders.has("lm-studio")) {
-			this.#discoverableProviders.push({
-				provider: "lm-studio",
-				api: "openai-completions",
-				baseUrl: Bun.env.LM_STUDIO_BASE_URL || "http://127.0.0.1:1234/v1",
-				discovery: { type: "lm-studio" },
-				optional: !Bun.env.LM_STUDIO_BASE_URL,
-			});
-			this.#keylessProviders.add("lm-studio");
-			this.#implicitLocalProviders.add("lm-studio");
-			if (Bun.env.LM_STUDIO_BASE_URL) this.#implicitProviderEndpointEnv.set("lm-studio", "LM_STUDIO_BASE_URL");
 		}
 	}
 
 	#loadCustomModels(): CustomModelsResult {
-		this.#configEndpointProbes = new Map();
 		// Gateway mode: serve bundled + broker-discovered catalog metadata only.
 		// Local models.yml provider overrides (baseUrl/apiKey/headers/transport),
 		// custom models, custom discovery, and config API keys are all client-side
@@ -3088,7 +2543,7 @@ export class ModelRegistry {
 				baseUrlApis.add(providerApi);
 			}
 			const baseUrlScope = baseUrlApis.size > 0 ? [...baseUrlApis] : undefined;
-			// Always set overrides when baseUrl/headers/apiKey/authHeader/compat/disableStrictTools/guardrail*/transport are present
+			// Always set overrides when baseUrl/headers/apiKey/authHeader/compat/disableStrictTools/transport are present
 			if (
 				providerConfig.baseUrl ||
 				providerConfig.headers ||
@@ -3096,8 +2551,6 @@ export class ModelRegistry {
 				providerConfig.authHeader !== undefined ||
 				providerConfig.compat ||
 				providerConfig.disableStrictTools ||
-				providerConfig.guardrailIdentifier ||
-				providerConfig.requestMetadata ||
 				providerConfig.remoteCompaction ||
 				providerConfig.transport
 			) {
@@ -3105,40 +2558,21 @@ export class ModelRegistry {
 				overrides.set(providerName, {
 					baseUrlApis: baseUrlScope,
 					baseUrl:
-						providerConfig.discovery?.type === "litellm"
-							? normalizeLiteLLMDiscoveryBaseUrl(providerConfig.baseUrl)
-							: providerConfig.discovery?.type === "openai-models-list" &&
-								  providerConfig.discovery.injectV1 === false
-								? normalizeBareDiscoveryBaseUrl(providerConfig.baseUrl)
-								: providerConfig.baseUrl,
+						providerConfig.discovery?.type === "openai-models-list" && providerConfig.discovery.injectV1 === false
+							? normalizeBareDiscoveryBaseUrl(providerConfig.baseUrl)
+							: providerConfig.baseUrl,
 					headers: providerConfig.headers,
 					apiKey: providerConfig.apiKey,
 					authHeader: providerConfig.authHeader,
 					compat: mergeCompat(providerConfig.compat, disableStrictCompat),
 					remoteCompaction: providerConfig.remoteCompaction,
 					transport: providerConfig.transport,
-					guardrailIdentifier: providerConfig.guardrailIdentifier,
-					guardrailVersion: providerConfig.guardrailVersion,
-					guardrailTrace: providerConfig.guardrailTrace,
-					requestMetadata: providerConfig.requestMetadata,
 				});
 			}
 
 			const authMode = (providerConfig.auth ?? "apiKey") as ProviderAuthMode;
 			if (authMode === "none") {
 				keylessProviders.add(providerName);
-			}
-
-			const probeBaseUrl =
-				providerConfig.models?.length || providerConfig.discovery
-					? endpointTypeProbeBaseUrl(providerName, providerConfig)
-					: undefined;
-			if (probeBaseUrl) {
-				this.#configEndpointProbes.set(providerName, {
-					baseUrl: probeBaseUrl,
-					headers: providerConfig.headers,
-					config: providerConfig,
-				});
 			}
 
 			if (providerConfig.discovery && (providerApi || providerConfig.discovery.type === "proxy")) {
@@ -3504,10 +2938,7 @@ export class ModelRegistry {
 				return this.#mergeDiscoveredModelMemoized(model, reference, this.#providerOverrides.get(model.provider));
 			}),
 		);
-		const authoritativeProviders = providersWithAuthoritativeProjectCatalog(discoveredModels);
-		for (const provider of builtInDiscovery.authoritativeProviders) {
-			authoritativeProviders.add(provider);
-		}
+		const authoritativeProviders = new Set(builtInDiscovery.authoritativeProviders);
 
 		const replacedProviderSet = new Set(replacedConfiguredProviders);
 		for (const provider of builtInDiscovery.replaceRuntimeProviders) {
@@ -3631,7 +3062,7 @@ export class ModelRegistry {
 		if (inFlight) return inFlight;
 
 		providerInFlight ??= new Map();
-		const discovery = this.#discoverProviderModels(providerConfig, strategy, force).finally(() => {
+		const discovery = this.#discoverProviderModels(providerConfig, strategy).finally(() => {
 			if (providerInFlight.get(key) === discovery) {
 				providerInFlight.delete(key);
 				if (providerInFlight.size === 0) {
@@ -3645,9 +3076,6 @@ export class ModelRegistry {
 	}
 
 	#configuredDiscoveryCacheProviderId(providerConfig: DiscoveryProviderConfig): string {
-		if (providerConfig.discovery.type === "ollama") {
-			return resolveOllamaModelCacheProviderId(providerConfig.provider, providerConfig.baseUrl);
-		}
 		const reasoning = providerConfig.discovery.advertisedReasoning === false ? "advertised-off-" : "";
 		if (providerConfig.discovery.type === "openai-models-list") {
 			// context-v3 invalidates rows cached before server-advertised input
@@ -3695,31 +3123,6 @@ export class ModelRegistry {
 			// effort pin, as context-v10 does for openai-models-list above.
 			return `${providerConfig.provider}:proxy-v2-${reasoning}context-v8`;
 		}
-		if (providerConfig.discovery.type === "lm-studio") {
-			// LM Studio rows go through the openai-models-list parser. context-v2
-			// invalidates rows cached before a row's flat `context_window` was
-			// read or that borrowed another provider's effort pin; the opt-out
-			// splits off as above.
-			return `${providerConfig.provider}:lm-studio-${reasoning}context-v2`;
-		}
-		if (providerConfig.discovery.type === "litellm") {
-			// rich-v11 invalidates rows that borrowed another provider's
-			// reasoning-effort pin, and `/v1/models` fallback rows cached before a
-			// flat `context_window` was read or that borrowed its effort map.
-			// rich-v10 invalidates rows that took `/model_group/info`'s defaulted
-			// `supports_function_calling: false` as `supportsTools: false` (#21061).
-			// rich-v9 invalidates rows cached before `reasoning_effort_levels` was
-			// read from per-deployment `model_info`.
-			// rich-v8 invalidates rosters the `/v1/models` fallback cached before the
-			// `reasoning` object ladder was read. The namespace follows the config,
-			// not the path that answered, so rich rosters refetch once as well.
-			// rich-v7 invalidates incomplete /v2/model/info rosters cached before
-			// pagination. rich-v6 moved decisions-mode groups to the Decisions
-			// runner; rich-v5 filtered known non-conversational modes. Bump this
-			// namespace alongside the catalog package's `litellm:rich-vN` when
-			// discovery behavior changes.
-			return `${providerConfig.provider}:litellm-rich-v11`;
-		}
 		return providerConfig.provider;
 	}
 
@@ -3731,14 +3134,11 @@ export class ModelRegistry {
 	async #discoverProviderModels(
 		providerConfig: DiscoveryProviderConfig,
 		strategy: ModelRefreshStrategy,
-		forceLocalProbe: boolean,
 	): Promise<ConfiguredModelDiscoveryResult> {
 		const cacheProviderId = this.#configuredDiscoveryCacheProviderId(providerConfig);
 		const cached = readModelCache<Api>(cacheProviderId, DEFAULT_CACHE_TTL_MS, Date.now, this.#cacheDbPath);
 		const cacheOlderThanConfig = cached !== null && this.#isDiscoveryCacheOlderThanModelsConfig(cached.updatedAt);
-		const bypassFreshCache = providerConfig.discovery.type === "llama.cpp" && strategy === "online-if-uncached";
-		let effectiveStrategy =
-			strategy === "online-if-uncached" && (cacheOlderThanConfig || bypassFreshCache) ? "online" : strategy;
+		const effectiveStrategy = strategy === "online-if-uncached" && cacheOlderThanConfig ? "online" : strategy;
 		// The manager's own rule: an expired row, or a non-authoritative one past its retry interval, is refetched.
 		const willFetch = shouldFetchRemoteSources(
 			effectiveStrategy,
@@ -3767,44 +3167,6 @@ export class ModelRegistry {
 		}
 
 		const providerId = providerConfig.provider;
-		const discoveryType = providerConfig.discovery.type;
-		const optionalLocal =
-			providerConfig.optional &&
-			(discoveryType === "ollama" || discoveryType === "llama.cpp" || discoveryType === "lm-studio");
-		let finishLocalProbe: ((cooldownMs: number) => void) | undefined;
-		let skipLocalProbe = false;
-		if (optionalLocal && willFetch) {
-			const key = JSON.stringify([
-				providerId,
-				discoveryType,
-				providerConfig.baseUrl,
-				providerConfig.fallbackBaseUrls,
-			]);
-			let reservation = claimLocalModelDiscoveryProbe(key, forceLocalProbe, this.#cacheDbPath);
-			if (reservation === "running") {
-				const deadline = performance.now() + LOCAL_PROBE_JOIN_MS;
-				do {
-					await Bun.sleep(LOCAL_PROBE_POLL_MS);
-					reservation = claimLocalModelDiscoveryProbe(key, false, this.#cacheDbPath);
-				} while (reservation === "running" && performance.now() < deadline);
-
-				if (typeof reservation === "function") {
-					// The leader releases only after the positive row lands. Replay it
-					// even for llama.cpp, whose normal refresh rechecks a warm roster.
-					const latest = readModelCache<Api>(cacheProviderId, DEFAULT_CACHE_TTL_MS, Date.now, this.#cacheDbPath);
-					if (
-						latest?.fresh &&
-						latest.authoritative &&
-						!this.#isDiscoveryCacheOlderThanModelsConfig(latest.updatedAt)
-					) {
-						effectiveStrategy = "online-if-uncached";
-					}
-				}
-			}
-			if (typeof reservation === "function") finishLocalProbe = reservation;
-			else skipLocalProbe = reservation !== undefined;
-		}
-		let localProbeUnavailable = false;
 		let discoveryError: string | undefined;
 		let discoveryAuthRejected = false;
 		const fetchDynamicModels = async (): Promise<readonly ModelSpec<Api>[] | null> => {
@@ -3818,11 +3180,6 @@ export class ModelRegistry {
 				this.#lastDiscoveryWarnings.delete(providerId);
 				return models.map(toModelSpec);
 			} catch (error) {
-				if (optionalLocal && error instanceof DiscoveryEndpointUnavailableError) {
-					localProbeUnavailable = true;
-					this.#lastDiscoveryWarnings.delete(providerId);
-					return null;
-				}
 				discoveryError = error instanceof Error ? error.message : String(error);
 				// A 401/403 means the endpoint is reachable but rejected the
 				// request's credentials (or the keyless assumption). Surface it
@@ -3848,32 +3205,26 @@ export class ModelRegistry {
 			cacheProviderId,
 			fetchDynamicModels,
 		});
-		const result = await manager.refresh(skipLocalProbe ? "offline" : effectiveStrategy).finally(() => {
-			finishLocalProbe?.(localProbeUnavailable ? DISCOVERY_RETRY_INTERVAL_MS : 0);
-		});
-		const status =
-			discoveryError || localProbeUnavailable || skipLocalProbe
-				? result.models.length > 0
+		const result = await manager.refresh(effectiveStrategy);
+		const status = discoveryError
+			? result.models.length > 0
+				? "cached"
+				: discoveryAuthRejected
+					? "unauthenticated"
+					: "unavailable"
+			: effectiveStrategy === "offline"
+				? cached
 					? "cached"
-					: discoveryAuthRejected
-						? "unauthenticated"
-						: "unavailable"
-				: effectiveStrategy === "offline"
-					? cached
-						? "cached"
-						: "idle"
-					: result.models.length > 0
-						? "ok"
-						: "empty";
+					: "idle"
+				: result.models.length > 0
+					? "ok"
+					: "empty";
 		this.#providerDiscoveryStates.set(providerId, {
 			provider: providerId,
 			status,
 			optional: providerConfig.optional ?? false,
-			stale: result.stale || status === "cached" || ((cacheOlderThanConfig || bypassFreshCache) && status !== "ok"),
-			fetchedAt:
-				discoveryError || localProbeUnavailable || skipLocalProbe
-					? (result.updatedAt ?? cached?.updatedAt)
-					: Date.now(),
+			stale: result.stale || status === "cached" || (cacheOlderThanConfig && status !== "ok"),
+			fetchedAt: discoveryError ? (result.updatedAt ?? cached?.updatedAt) : Date.now(),
 			models: result.models.map(model => model.id),
 			error: discoveryError,
 		});
@@ -3905,13 +3256,6 @@ export class ModelRegistry {
 		};
 	}
 
-	#nonResolvingDiscoveryContext(): DiscoveryContext {
-		return {
-			fetch: this.#fetch,
-			getBearerApiKeyResolver: async () => undefined,
-		};
-	}
-
 	#warnProviderDiscoveryFailure(providerConfig: DiscoveryProviderConfig, error: string): void {
 		const previous = this.#lastDiscoveryWarnings.get(providerConfig.provider);
 		if (previous === error) {
@@ -3925,17 +3269,6 @@ export class ModelRegistry {
 			url,
 			error,
 		});
-		// An env var silently redirected a built-in provider the user never
-		// configured; a log line alone leaves its failures untraceable.
-		const endpointEnv = this.#implicitProviderEndpointEnv.get(providerConfig.provider);
-		if (endpointEnv && baseUrl && url) {
-			const provider = providerConfig.provider;
-			// The endpoint env var may embed `user:pass@`, and fetch errors can echo it.
-			const detail = error.replaceAll(baseUrl, url).replace(URL_USERINFO_RE, "$1").replace(/\s+/g, " ").trim();
-			this.#configWarnings.push(
-				`Built-in ${provider} provider: model discovery at ${url} (from ${endpointEnv}) failed. Fix or unset ${endpointEnv}, or add "${provider}" to disabledProviders. Error: ${detail}`,
-			);
-		}
 	}
 
 	async #discoverBuiltInProviderModels(
@@ -3943,7 +3276,7 @@ export class ModelRegistry {
 		providerFilter: ReadonlySet<string> | undefined,
 		credentialScoped: CredentialScopedCacheDiscovery | undefined,
 	): Promise<BuiltInDiscoveryResult> {
-		// Skip providers already handled by configured discovery (e.g. user-configured ollama with discovery.type)
+		// Skip providers already handled by configured discovery
 		const configuredDiscoveryProviders = new Set(this.#discoverableProviders.map(p => p.provider));
 		const managerOptions = await this.#collectBuiltInModelManagerOptions(
 			strategy,
@@ -4087,15 +3420,7 @@ export class ModelRegistry {
 	}
 
 	#canUseDescriptorWithoutAuth(descriptor: ProviderDescriptor): boolean {
-		const { providerId } = descriptor;
-		return (
-			descriptor.allowUnauthenticated === true ||
-			(MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP[providerId] === true && !descriptor.dynamicModelsAuthoritative) ||
-			(providerId === "vllm" &&
-				(this.#runtimeProviderOverrides.has(providerId) ||
-					this.#providerOverrides.has(providerId) ||
-					this.#keylessProviders.has(providerId)))
-		);
+		return descriptor.allowUnauthenticated === true;
 	}
 
 	#createDescriptorModelManagerOptions(
@@ -4118,10 +3443,9 @@ export class ModelRegistry {
 		const preparedConfig =
 			getProviderDefinition(descriptor.providerId)?.prepareModelDiscovery?.(discoveryConfig) ?? discoveryConfig;
 		const managerOptions = this.#withRuntimeDiscovery(descriptor.createModelManagerOptions(preparedConfig), apiKey);
-		const modelsDev = managerOptions.modelsDev
-			? { ...managerOptions.modelsDev, additiveOnly: true }
-			: modelsDevCatalogFallback(descriptor.providerId, this.#fetch);
-		return modelsDev ? { ...managerOptions, modelsDev } : managerOptions;
+		return managerOptions.modelsDev
+			? { ...managerOptions, modelsDev: { ...managerOptions.modelsDev, additiveOnly: true } }
+			: managerOptions;
 	}
 
 	async #collectBuiltInModelManagerOptions(
@@ -4130,61 +3454,6 @@ export class ModelRegistry {
 		configuredDiscoveryProviders: ReadonlySet<string>,
 		credentialScoped: CredentialScopedCacheDiscovery | undefined,
 	): Promise<ModelManagerOptions<Api>[]> {
-		const specialProviderDescriptors: Array<{
-			providerId: string;
-			resolveKey: (value: string | undefined) => string | undefined;
-			createOptions: (key: string, raw: string | undefined) => ModelManagerOptions<Api>;
-		}> = [
-			{
-				providerId: "kiro",
-				resolveKey: value => value,
-				createOptions: apiKey =>
-					kiroModelManagerOptions({
-						apiKey,
-						resolveAccounts: async () => {
-							const accounts = await resolveOAuthDiscoveryAccounts(this.authStorage, "kiro", apiKey);
-							return (
-								accounts?.map(account => ({
-									apiKey: account.apiKey,
-									accountKey: oauthAccountKey(account),
-								})) ?? null
-							);
-						},
-						fetch: this.#fetch,
-					}),
-			},
-			{
-				providerId: "openai-codex",
-				resolveKey: value => value,
-				createOptions: accessToken => {
-					// A custom endpoint (models.yml `baseUrl`) receives only a configured,
-					// runtime, or command key. Official credentials (stored ChatGPT OAuth or
-					// the provider env token) keep discovering against chatgpt.com, as on a
-					// relay setup chat still works with them. The check looks at the token
-					// actually being sent: a runtime provider's command key is only a
-					// fallback behind a live OAuth token, which `peek` returns first.
-					const configuredBaseUrl = this.#descriptorBaseUrl("openai-codex");
-					const officialCredential =
-						accessToken === getEnvApiKey("openai-codex") ||
-						getOAuthCredentialsForProvider(this.authStorage, "openai-codex").some(
-							credential => credential.access === accessToken,
-						);
-					if (officialCredential || isOfficialCodexApiUrl(configuredBaseUrl)) {
-						return openaiCodexModelManagerOptions({
-							baseUrl: officialCredential ? undefined : configuredBaseUrl,
-							resolveAccounts: () =>
-								resolveOAuthDiscoveryAccounts(this.authStorage, "openai-codex", accessToken),
-							fetch: this.#fetch,
-						});
-					}
-					return openaiCodexModelManagerOptions({
-						baseUrl: configuredBaseUrl,
-						resolveAccounts: async () => [{ accessToken }],
-						fetch: this.#fetch,
-					});
-				},
-			},
-		];
 		const disabledProviders = getDisabledProviderIdsFromSettings(this.#settings);
 		// A pi-native override routes the provider through a gateway, which is not
 		// the provider's listing API. Descriptors that ignore the override's base
@@ -4197,9 +3466,6 @@ export class ModelRegistry {
 			(providerFilter?.has(providerId) ?? true);
 		const standardProviderDescriptors = PROVIDER_DESCRIPTORS.filter(
 			descriptor => discoverable(descriptor.providerId) && !this.#runtimeModelManagers.has(descriptor.providerId),
-		);
-		const enabledSpecialProviderDescriptors = specialProviderDescriptors.filter(descriptor =>
-			discoverable(descriptor.providerId),
 		);
 		const resolveKey = (provider: string, cacheProviderId: string | undefined, authoritative: boolean) => {
 			// No credential-scoped key to look up. Still let unauthenticated
@@ -4215,15 +3481,6 @@ export class ModelRegistry {
 				return resolveKey(descriptor.providerId, cacheProviderId, descriptor.dynamicModelsAuthoritative ?? false);
 			}),
 		);
-		const specialKeys = await Promise.all(
-			enabledSpecialProviderDescriptors.map(descriptor =>
-				resolveKey(
-					descriptor.providerId,
-					isCredentialScopedModelCacheProvider(descriptor.providerId) ? undefined : descriptor.providerId,
-					AUTHORITATIVE_RUNTIME_CATALOG_PROVIDERS.has(descriptor.providerId),
-				),
-			),
-		);
 		const options: ModelManagerOptions<Api>[] = [];
 		for (let i = 0; i < standardProviderDescriptors.length; i++) {
 			const descriptor = standardProviderDescriptors[i];
@@ -4231,15 +3488,6 @@ export class ModelRegistry {
 			if (isAuthenticated(apiKey) || this.#canUseDescriptorWithoutAuth(descriptor)) {
 				options.push(this.#createDescriptorModelManagerOptions(descriptor, apiKey));
 			}
-		}
-
-		for (let i = 0; i < enabledSpecialProviderDescriptors.length; i++) {
-			const descriptor = enabledSpecialProviderDescriptors[i];
-			const key = descriptor.resolveKey(specialKeys[i]);
-			if (!isAuthenticated(key)) {
-				continue;
-			}
-			options.push(this.#withRuntimeDiscovery(descriptor.createOptions(key, specialKeys[i]), key));
 		}
 
 		// A pi-native provider's roster is its gateway's: the gateway lists what it
@@ -4261,25 +3509,6 @@ export class ModelRegistry {
 					fetch: this.#fetch,
 				}),
 			);
-		}
-
-		// Catalog-only providers have no endpoint manager. Give their bundled
-		// slices the same shared remote layer without requiring credentials.
-		const bundledProviderIds: Record<string, true> = Object.create(null);
-		for (const providerId of getBundledProviders()) bundledProviderIds[providerId] = true;
-		for (const providerId of MODELS_DEV_CATALOG_PROVIDER_IDS) {
-			if (BUILT_IN_MODEL_MANAGER_PROVIDER_IDS[providerId] === true) continue;
-			if (bundledProviderIds[providerId] !== true) continue;
-			if (!discoverable(providerId) || this.#runtimeModelManagers.has(providerId)) continue;
-			const modelsDev = modelsDevCatalogFallback(providerId, this.#fetch);
-			if (!modelsDev) continue;
-			options.push({
-				providerId,
-				cacheProviderId: resolveModelCacheProviderId(providerId, {
-					baseUrl: this.#descriptorBaseUrl(providerId),
-				}),
-				modelsDev,
-			});
 		}
 
 		// Append runtime model managers registered by extensions via fetchDynamicModels.
@@ -4438,26 +3667,16 @@ export class ModelRegistry {
 	// Reapply backend policy after cache/config merges so discovery roots do not
 	// overwrite the URLs required by each transport.
 	#applyDiscoveryPolicies(models: Model<Api>[]): Model<Api>[] {
-		const providers = new Map<string, { providerType: string; llamaCpp: boolean }>();
+		const providers = new Map<string, { providerType: string }>();
 		for (const config of this.#discoverableProviders) {
-			const providerType = resolveProviderEndpointType(
-				config.provider,
-				config,
-				this.#detectedEndpointTypes.get(config.provider),
-			);
+			const providerType = resolveProviderEndpointType(config.provider, config);
 			if (providerType === undefined) continue;
-			providers.set(config.provider, { providerType, llamaCpp: config.discovery.type === "llama.cpp" });
-		}
-		// Detected types also re-type rows fetched or cached before the detection (e.g. `fetchDynamicModels`).
-		for (const [provider, providerType] of this.#detectedEndpointTypes) {
-			if (!providers.has(provider)) providers.set(provider, { providerType, llamaCpp: false });
+			providers.set(config.provider, { providerType });
 		}
 		if (providers.size === 0) return models;
 		return models.map(model => {
 			const policy = providers.get(model.provider);
 			if (!policy) return model;
-			// llama.cpp discovery also owns its request URL shape, so it rebuilds every time.
-			if (policy.llamaCpp) return buildLlamaCppModel(toModelSpec(model));
 			if (model.providerType === policy.providerType) return model;
 			return buildDiscoveredModel(toModelSpec(model), policy.providerType);
 		});
@@ -4525,24 +3744,6 @@ export class ModelRegistry {
 		return built;
 	}
 
-	#applyProviderBedrockOverrides(models: Model<Api>[]): Model<Api>[] {
-		if (this.#providerOverrides.size === 0) return models;
-		return models.map(model => {
-			const override = this.#providerOverrides.get(model.provider);
-			if (!override) return model;
-			const bedrockFields = bedrockProviderFields(override);
-			if (
-				bedrockFields.guardrailIdentifier === undefined &&
-				bedrockFields.guardrailVersion === undefined &&
-				bedrockFields.guardrailTrace === undefined &&
-				bedrockFields.requestMetadata === undefined
-			) {
-				return model;
-			}
-			return buildModel({ ...toModelSpec(model), ...bedrockFields } as ModelSpec<Api>);
-		});
-	}
-
 	#applyRuntimeProviderOverrides(models: Model<Api>[]): Model<Api>[] {
 		if (this.#runtimeProviderOverrides.size === 0) return models;
 		return models.map(model => {
@@ -4550,22 +3751,6 @@ export class ModelRegistry {
 			if (!override) return model;
 			return this.#applyProviderTransportOverrideToModel(model, override);
 		});
-	}
-	#resolveLiveModelOverride(model: Model<Api>): ModelOverride | undefined {
-		const providerOverrides = this.#modelOverrides.get(model.provider);
-		if (!providerOverrides) return undefined;
-		return resolveModelOverrideWithAliases(
-			providerOverrides,
-			model,
-			(provider, id) => this.find(provider, id) !== undefined,
-		);
-	}
-
-	#resolveLiveCustomModelOverlay(model: Model<Api>): CustomModelOverlay | undefined {
-		return (
-			this.#customModelOverlays.find(overlay => overlay.provider === model.provider && overlay.id === model.id) ??
-			this.#runtimeModelOverlays.find(overlay => overlay.provider === model.provider && overlay.id === model.id)
-		);
 	}
 
 	#applyModelOverrides(models: Model<Api>[], overrides: Map<string, Map<string, ModelOverride>>): Model<Api>[] {
@@ -5159,14 +4344,7 @@ export class ModelRegistry {
 			if (isAvailable(other) || this.#hasStartupDiscoveryAuth(other))
 				return `conservative:credential-scoped:${other}`;
 			const descriptor = PROVIDER_DESCRIPTORS.find(candidate => candidate.providerId === other);
-			if (!descriptor) {
-				// Special managers require a key. Catalog-only managers may
-				// still have an offline source.
-				if (!BUILT_IN_MODEL_MANAGER_PROVIDER_IDS[other] && MODELS_DEV_CATALOG_PROVIDER_ID_LOOKUP[other]) {
-					return `conservative:offline-catalog:${other}`;
-				}
-				continue;
-			}
+			if (!descriptor) continue;
 			if (!this.#canUseDescriptorWithoutAuth(descriptor)) continue;
 			const table = reviewedCollapseTable(other);
 			if (table && (table.families.length > 0 || table.templates?.length))
@@ -5665,8 +4843,6 @@ export class ModelRegistry {
 		this.#independentRuntimeRoutes.delete(providerName);
 		this.#runtimeCommandConfigsByProvider.delete(providerName);
 		this.#runtimeModelOverlays = this.#runtimeModelOverlays.filter(overlay => overlay.provider !== providerName);
-		this.#runtimeEndpointProbes.delete(providerName);
-		if (!this.#configEndpointProbes.has(providerName)) this.#detectedEndpointTypes.delete(providerName);
 		this.#runtimeModelManagers.delete(providerName);
 		this.#runtimeModelModifiers.delete(providerName);
 		this.#lastModelModifierWarnings.delete(providerName);
@@ -5892,15 +5068,6 @@ export class ModelRegistry {
 			this.#runtimeProviderApiKeys.set(providerName, { keyConfig: config.apiKey, fallback });
 		}
 		this.#recordRuntimeCommandConfigs(providerName, config);
-		const probeBaseUrl = endpointTypeProbeBaseUrl(providerName, config);
-		if (probeBaseUrl) {
-			this.#runtimeEndpointProbes.set(providerName, { baseUrl: probeBaseUrl, headers: config.headers, config });
-			const detected = readEndpointTypeDetection(providerName, probeBaseUrl, this.#cacheDbPath)?.type;
-			if (detected === undefined) this.#detectedEndpointTypes.delete(providerName);
-			else this.#detectedEndpointTypes.set(providerName, detected);
-		} else if (this.#runtimeEndpointProbes.delete(providerName) && !this.#configEndpointProbes.has(providerName)) {
-			this.#detectedEndpointTypes.delete(providerName);
-		}
 		let { baseUrl, transport } = config;
 		const independent = this.#independentRuntimeRoutes.get(providerName);
 		if (config.models?.length) {
@@ -5951,7 +5118,7 @@ export class ModelRegistry {
 					undefined,
 					config.remoteCompaction,
 					modelDef as CustomModelDefinitionLike,
-					resolveProviderEndpointType(providerName, config, this.#detectedEndpointTypes.get(providerName)),
+					resolveProviderEndpointType(providerName, config),
 				);
 				if (!overlay) {
 					throw new Error(`Provider ${providerName}, model ${modelDef.id}: no "api" specified.`);
@@ -6007,7 +5174,7 @@ export class ModelRegistry {
 						return this.#applyProviderTransportOverrideToModel(model, runtimeTransportOverride);
 					})
 				: nextModels;
-			this.#unprojectedModels = this.#applyProviderBedrockOverrides(nextModelsWithTransport);
+			this.#unprojectedModels = nextModelsWithTransport;
 
 			this.#models = this.#finalizeModels(this.#applyRuntimeModelModifiers(this.#unprojectedModels));
 			this.#invalidateProviderModelCache(providerName);
@@ -6051,7 +5218,7 @@ export class ModelRegistry {
 							undefined,
 							config.remoteCompaction,
 							modelDef as CustomModelDefinitionLike,
-							resolveProviderEndpointType(providerName, config, this.#detectedEndpointTypes.get(providerName)),
+							resolveProviderEndpointType(providerName, config),
 						);
 						if (!overlay) continue;
 						// Static registrations fail validation on this mismatch; a live row is dropped instead.

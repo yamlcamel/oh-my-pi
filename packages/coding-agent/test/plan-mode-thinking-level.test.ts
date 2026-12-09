@@ -17,11 +17,11 @@ describe("plan mode thinking level", () => {
 
 	beforeAll(async () => {
 		authStorage = await AuthStorage.create(":memory:");
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, undefined, { ignoreLocalModelConfig: true });
 		sessionSettings = Settings.isolated();
-		const sonnet = modelRegistry.find("anthropic", "claude-sonnet-4-5");
-		if (!sonnet) throw new Error("Expected claude-sonnet-4-5 to exist in registry");
+		const sonnet = modelRegistry.find("github-copilot", "claude-sonnet-4.5");
+		if (!sonnet) throw new Error("Expected claude-sonnet-4.5 to exist in registry");
 		session = new AgentSession({
 			agent: new Agent({
 				initialState: { model: sonnet, systemPrompt: ["Test"], tools: [], messages: [] },
@@ -37,7 +37,7 @@ describe("plan mode thinking level", () => {
 		authStorage.close();
 	});
 
-	const sonnet = "anthropic/claude-sonnet-4-5";
+	const sonnet = "github-copilot/claude-sonnet-4.5";
 	it.each([
 		["plan", `${sonnet}:xhigh`, ThinkingLevel.XHigh],
 		["plan", sonnet, undefined],
@@ -45,7 +45,7 @@ describe("plan mode thinking level", () => {
 	] as const)("resolves the %s role's model and explicit effort from %s", (role, selector, thinking) => {
 		cfgModelRoles.override(sessionSettings, { [role]: selector });
 		const result = session.resolveRoleModelWithThinking(role);
-		expect(result.model).toMatchObject({ provider: "anthropic", id: "claude-sonnet-4-5" });
+		expect(result.model).toMatchObject({ provider: "github-copilot", id: "claude-sonnet-4.5" });
 		expect(result.explicitThinkingLevel).toBe(thinking !== undefined);
 		if (thinking !== undefined) expect(result.thinkingLevel).toBe(thinking);
 	});

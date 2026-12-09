@@ -19,8 +19,8 @@ interface SessionFixture {
 
 function createRealSession(): SessionFixture {
 	const authStorage = createInMemoryAuthStorage();
-	authStorage.keys.setRuntime("anthropic", "test-key");
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 	if (!model) throw new Error("Expected built-in anthropic model to exist");
 	const session = new AgentSession({
 		agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),

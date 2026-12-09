@@ -7,11 +7,10 @@ import { runConfig, runConfigJson, useTempAgentDir } from "./helpers/ucodingagen
 describe("credential settings", () => {
 	it("classifies credentials through one marker shared by the CLI and the settings panel", () => {
 		// Credentials with no panel entry stay out of the panel entirely.
-		for (const key of ["auth.broker.token", "searxng.token", "dev.autoqaPush.token"] as const) {
+		for (const key of ["auth.broker.token", "dev.autoqaPush.token"] as const) {
 			expect(lookup(key)?.isCredential).toBe(true);
 			expect(getSettingDef(createSettingsHost().entries, key)).toBeUndefined();
 		}
-		expect(lookup("searxng.basicPassword")?.isCredential).toBe(true);
 		// UI-visible credentials render masked: there is no separate UI-only flag to drift.
 		for (const key of ["live.apiKey"] as const) {
 			expect(lookup(key)?.isCredential).toBe(true);
@@ -43,14 +42,14 @@ describe("config list output", () => {
 	});
 
 	it("masks a configured credential in text and omits its value in JSON", async () => {
-		await set("searxng.token", SECRET);
+		await set("dev.autoqaPush.token", SECRET);
 		const { human, raw } = await lists();
-		expect(human).toContain("searxng.token = ********");
+		expect(human).toContain("dev.autoqaPush.token = ********");
 		expect(human).not.toContain(SECRET);
 		// A JSON consumer must not be able to write a stand-in back as the credential.
 		expect(raw).not.toContain(SECRET);
 		expect(raw).not.toContain("********");
-		const entry = JSON.parse(raw)["searxng.token"];
+		const entry = JSON.parse(raw)["dev.autoqaPush.token"];
 		expect(entry).toMatchObject({ redacted: true });
 		expect(entry).not.toHaveProperty("value");
 	});
@@ -61,10 +60,10 @@ describe("config list output", () => {
 		// The panel persists "" when a credential is cleared and renders that as unset.
 		["cleared", [SECRET, ""]],
 	])("does not report an %s credential as configured", async (_name, values) => {
-		for (const value of values) await set("searxng.token", value);
+		for (const value of values) await set("dev.autoqaPush.token", value);
 		const { human, raw } = await lists();
-		expect(human).not.toContain("searxng.token = ********");
-		expect(JSON.parse(raw)["searxng.token"]).not.toHaveProperty("redacted");
+		expect(human).not.toContain("dev.autoqaPush.token = ********");
+		expect(JSON.parse(raw)["dev.autoqaPush.token"]).not.toHaveProperty("redacted");
 	});
 
 	it("leaves the live endpoint URL readable beside its masked key", async () => {

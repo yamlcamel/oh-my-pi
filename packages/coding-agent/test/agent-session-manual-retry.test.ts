@@ -11,7 +11,7 @@ import { convertToLlm, USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/se
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 const refusal: MockResponse = {
 	stopReason: "error",
 	stopDetails: { type: "refusal", category: "cyber", explanation: "Declined." },
@@ -82,7 +82,7 @@ type StartOptions = Pick<AgentOptions, "getToolChoice" | "convertToLlm"> & {
 
 describe("AgentSession manual retry", () => {
 	const authStorage = createInMemoryAuthStorage();
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const modelRegistry = new ModelRegistry(authStorage);
 	const sessions: AgentSession[] = [];
 

@@ -13,6 +13,16 @@ const MODEL = modelFixture({
 	input: ["text", "image"],
 	contextWindow: 1_000_000,
 	maxTokens: 128_000,
+	thinking: {
+		mode: "anthropic-adaptive",
+		efforts: [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh, Effort.Max],
+	},
+	compat: {
+		disabledThinking: "disabled",
+		supportsMidConversationToolChanges: true,
+		supportsThinkingBindingControls: true,
+		supportsPerMessageEffort: true,
+	},
 });
 
 interface Payload {

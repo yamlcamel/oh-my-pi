@@ -8,7 +8,6 @@ import { describe, expect, it } from "bun:test";
 import type { Api, Model } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { ThinkingBudgets, ThinkingConfig } from "@oh-my-pi/pi-catalog/types";
 import { withOfficialAnthropicEndpoint } from "./helpers";
 import { anthropicChunks, type CapturedRequest, captureFetch, completionsChunks } from "./helpers/factory-droid";
@@ -16,13 +15,19 @@ import { startGateway } from "./helpers/tai7";
 
 withOfficialAnthropicEndpoint();
 
-const claude = (thinking?: ThinkingConfig) =>
+/** A Claude adaptive-thinking ladder that starts at `low`. */
+const ADAPTIVE: ThinkingConfig = {
+	mode: "anthropic-adaptive",
+	efforts: [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh, Effort.Max],
+};
+
+const claude = (thinking: ThinkingConfig = ADAPTIVE) =>
 	buildModel({
-		id: "claude-haiku-5-5",
-		name: "claude-haiku-5-5",
+		id: "claude-haiku-5.5",
+		name: "claude-haiku-5.5",
 		api: "anthropic-messages",
-		provider: "anthropic",
-		baseUrl: "https://api.anthropic.com",
+		provider: "github-copilot",
+		baseUrl: "https://api.githubcopilot.com",
 		reasoning: true,
 		thinking,
 		input: ["text"],
@@ -90,12 +95,5 @@ describe("auth-gateway reasoning effort", () => {
 		expect(body.thinking).toMatchObject(
 			expected === 0 ? { type: "disabled" } : { type: "enabled", budget_tokens: expected },
 		);
-	});
-
-	it("keeps the catalog's effort mapping for an effort outside the ladder", async () => {
-		// Kimi K3's ladder is low/high/max and the catalog maps `medium` up to
-		// `high`; clamping first would downgrade it to `low`.
-		const body = await upstreamBody(getBundledModel("fireworks", "kimi-k3"), "/v1/chat/completions", "medium");
-		expect(body.reasoning_effort).toBe("high");
 	});
 });

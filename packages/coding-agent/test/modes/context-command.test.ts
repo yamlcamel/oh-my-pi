@@ -28,7 +28,7 @@ it("keeps /context focused fullscreen during a live turn and restores the draft"
 		terminal: { columns: 100, rows: 30 },
 		startTerminal: true,
 		setup: ({ authStorage }) => {
-			authStorage.keys.setRuntime("anthropic", "test-key");
+			authStorage.keys.setRuntime("github-copilot", "test-key");
 		},
 		agent: { getApiKey: () => "test-key", streamFn: mock.stream },
 		sessionManager: dir => SessionManager.inMemory(dir),

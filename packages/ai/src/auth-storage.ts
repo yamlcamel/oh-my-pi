@@ -10,7 +10,6 @@
  * - `usage` — usage reports, header ingestion, history
  * - `health` — model pool health and per-credential auth probes
  * - `limits` — usage-limit marking and credential rotation
- * - `resets` — saved rate-limit resets
  * - `blocks` — persisted rate-limit blocks (auth-broker server seam)
  *
  * The namespaces come from an {@link AuthStorageBackend}. The default backend
@@ -34,7 +33,6 @@ import { OAuthAccounts } from "./auth/oauth";
 import { AccountPolicies } from "./auth/policy";
 import { CredentialPool } from "./auth/pool";
 import { OAuthRefresher } from "./auth/refresh";
-import { ResetCredits } from "./auth/resets";
 import { RateLimits } from "./auth/rotation";
 import { CredentialSelector } from "./auth/select";
 import { CredentialSources, SourcedCredentialStore } from "./auth/sources";
@@ -50,7 +48,6 @@ import type {
 	KeysApi,
 	LimitsApi,
 	OAuthApi,
-	ResetsApi,
 	SessionsApi,
 	UsageApi,
 } from "./auth/types";
@@ -82,7 +79,6 @@ interface AuthStorageModules {
 	usage: UsageService;
 	health: CredentialHealth;
 	limits: RateLimits;
-	resets: ResetCredits;
 	blocks: CredentialBlocks;
 }
 
@@ -111,8 +107,6 @@ export interface AuthStorageBackend {
 	readonly health: HealthApi;
 	/** Usage-limit marking and credential rotation. */
 	readonly limits: LimitsApi;
-	/** Saved rate-limit resets. */
-	readonly resets: ResetsApi;
 	/** Persisted rate-limit blocks (auth-broker server seam). */
 	readonly blocks: BlocksApi;
 	/** See {@link AuthStorage.setAccountPolicies}. */
@@ -177,10 +171,6 @@ export class AuthStorage {
 	/** Usage-limit marking and credential rotation. */
 	get limits(): LimitsApi {
 		return this.#backend.limits;
-	}
-	/** Saved rate-limit resets. */
-	get resets(): ResetsApi {
-		return this.#backend.resets;
 	}
 	/** Persisted rate-limit blocks (auth-broker server seam). */
 	get blocks(): BlocksApi {
@@ -286,9 +276,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 	}
 	get limits(): LimitsApi {
 		return this.#modules.limits;
-	}
-	get resets(): ResetsApi {
-		return this.#modules.resets;
 	}
 	get blocks(): BlocksApi {
 		return this.#modules.blocks;
@@ -412,7 +399,6 @@ class LocalAuthStorageBackend implements AuthStorageBackend {
 				strategies,
 			}),
 			limits,
-			resets: new ResetCredits({ store, pool, oauth, usage, usageCache, blocks }),
 			blocks,
 		};
 	}

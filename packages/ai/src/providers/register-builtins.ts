@@ -7,14 +7,7 @@ import * as AIError from "../error";
 import type { Api, AssistantMessage, AssistantMessageEvent, Context, Model, OptionsForApi } from "../types";
 import { type AbortSourceTracker, createAbortSourceTracker } from "../utils/abort";
 import { AssistantMessageEventStream as EventStreamImpl } from "../utils/event-stream";
-import {
-	getOpenAIStreamFirstEventTimeoutMs,
-	getOpenAIStreamIdleTimeoutMs,
-	getStreamFirstEventTimeoutMs,
-	getStreamIdleTimeoutMs,
-	iterateWithIdleTimeout,
-} from "../utils/idle-iterator";
-import type * as BedrockProvider from "./amazon-bedrock";
+import { getStreamFirstEventTimeoutMs, getStreamIdleTimeoutMs, iterateWithIdleTimeout } from "../utils/idle-iterator";
 import type * as CursorProvider from "./cursor";
 
 type ProviderStream<TApi extends Api> = (
@@ -24,12 +17,6 @@ type ProviderStream<TApi extends Api> = (
 ) => AsyncIterable<AssistantMessageEvent>;
 
 let cursorStreamOverride: typeof CursorProvider.streamCursor | undefined;
-let bedrockStreamOverride: typeof BedrockProvider.streamBedrock | undefined;
-
-/** Install a host-supplied Bedrock transport in place of the built-in provider. */
-export function setBedrockProviderModule(module: Pick<typeof BedrockProvider, "streamBedrock">): void {
-	bedrockStreamOverride = module.streamBedrock;
-}
 
 /** Install a host-supplied Cursor transport in place of the built-in provider. */
 export function setCursorProviderModule(module: Pick<typeof CursorProvider, "streamCursor">): void {
@@ -49,46 +36,16 @@ function hasFinalResult(
 	return typeof (source as { result?: unknown }).result === "function";
 }
 
-/**
- * floor used when neither caller option nor env var pins a value. Generic env
- * vars (`PI_STREAM_FIRST_EVENT_TIMEOUT_MS`, `PI_STREAM_IDLE_TIMEOUT_MS`) still
- * take precedence unless a provider opts into OpenAI-family idle flooring for
- * local backends that users historically tuned with `PI_OPENAI_STREAM_IDLE_TIMEOUT_MS`.
- */
 interface StreamLimits {
-	defaultFirstEventTimeoutMs?: number;
-	defaultIdleTimeoutMs?: number;
 	/**
 	 * The provider implementation already wraps its upstream transport with
 	 * stream timeouts. Keep the shared watchdog from racing it with generic errors.
 	 */
 	providerHandlesStreamTimeouts?: boolean;
-	/**
-	 * Apply OpenAI-family idle timeout precedence in the shared wrapper. Used by
-	 * local backends whose users historically tune slow prompt-processing gaps
-	 * with `PI_OPENAI_STREAM_IDLE_TIMEOUT_MS`.
-	 */
-	openAIIdleEnvFloorsFirstEvent?: boolean;
 }
-
-/**
- * Gemini Interactions: a signature-only thought step can be the only event for
- * minutes, but a stream Google answered and then held open on keep-alive
- * comments alone (which are not events) has gone on for Google's whole 3600 s
- * deadline. Both watchdogs fail a stream silent for 5 minutes as a retryable
- * stall. Env and caller overrides still win.
- */
-const GOOGLE_INTERACTIONS_STREAM_LIMITS: StreamLimits = {
-	defaultFirstEventTimeoutMs: 300_000,
-	defaultIdleTimeoutMs: 300_000,
-};
 
 const PROVIDER_HANDLED_STREAM_TIMEOUTS: StreamLimits = {
 	providerHandlesStreamTimeouts: true,
-};
-
-const OPENAI_IDLE_FLOORED_STREAM_LIMITS: StreamLimits = {
-	openAIIdleEnvFloorsFirstEvent: true,
 };
 
 function forwardStream<TApi extends Api>(
@@ -118,19 +75,12 @@ function forwardStream<TApi extends Api>(
 			const compat: CompatOf<Api> | undefined = model.compat;
 			const compatIdleTimeoutMs =
 				compat !== undefined && "streamIdleTimeoutMs" in compat ? compat.streamIdleTimeoutMs : undefined;
-			const idleTimeoutFallbackMs = compatIdleTimeoutMs ?? limits?.defaultIdleTimeoutMs;
 			const idleTimeoutMs = providerHandlesStreamTimeouts
 				? undefined
-				: (options.streamIdleTimeoutMs ??
-					(limits?.openAIIdleEnvFloorsFirstEvent
-						? getOpenAIStreamIdleTimeoutMs(idleTimeoutFallbackMs)
-						: getStreamIdleTimeoutMs(idleTimeoutFallbackMs)));
+				: (options.streamIdleTimeoutMs ?? getStreamIdleTimeoutMs(compatIdleTimeoutMs));
 			const firstItemTimeoutMs = providerHandlesStreamTimeouts
 				? 0
-				: (options.streamFirstEventTimeoutMs ??
-					(limits?.openAIIdleEnvFloorsFirstEvent
-						? getOpenAIStreamFirstEventTimeoutMs(idleTimeoutMs, limits.defaultFirstEventTimeoutMs)
-						: getStreamFirstEventTimeoutMs(idleTimeoutMs, limits?.defaultFirstEventTimeoutMs)));
+				: (options.streamFirstEventTimeoutMs ?? getStreamFirstEventTimeoutMs(idleTimeoutMs));
 			// Providers with a server-driven local tool bridge (e.g. the Cursor
 			// exec channel) mark their stream busy while a local tool runs; the
 			// watchdog must not read that silence as a provider stall (#4593).
@@ -243,50 +193,6 @@ export const streamAnthropic = createLazyProviderStream(
 	PROVIDER_HANDLED_STREAM_TIMEOUTS,
 );
 
-/** Stream Azure Responses with provider-owned timeout handling. */
-export const streamAzureOpenAIResponses = createLazyProviderStream(
-	() => import("./azure-openai-responses"),
-	mod => mod.streamAzureOpenAIResponses,
-	PROVIDER_HANDLED_STREAM_TIMEOUTS,
-);
-
-/** Stream Google's direct API through the shared watchdog. */
-export const streamGoogle = createLazyProviderStream(
-	() => import("./google"),
-	mod => mod.streamGoogle,
-);
-
-/** Stream Gemini Interactions (per-user quota) through the shared watchdog. */
-export const streamGoogleInteractions = createLazyProviderStream(
-	() => import("./google-interactions"),
-	mod => mod.streamGoogleInteractions,
-	GOOGLE_INTERACTIONS_STREAM_LIMITS,
-);
-
-/** Stream the Vertex API through the shared watchdog. */
-export const streamGoogleVertex = createLazyProviderStream(
-	() => import("./google-vertex"),
-	mod => mod.streamGoogleVertex,
-);
-
-/**
- * Stream Kiro with provider-owned timeout handling. Loaded on first use like
- * every other built-in provider in this table (see `createLazyProviderStream`):
- * a static import would pull the Kiro transport into every process's startup.
- */
-export const streamKiro = createLazyProviderStream(
-	() => import("./kiro/stream"),
-	(mod): ProviderStream<"kiro-api"> => mod.streamKiro,
-	PROVIDER_HANDLED_STREAM_TIMEOUTS,
-);
-
-/** Stream Codex with provider-owned timeout handling. */
-export const streamOpenAICodexResponses = createLazyProviderStream(
-	() => import("./openai-codex-responses"),
-	mod => mod.streamOpenAICodexResponses,
-	PROVIDER_HANDLED_STREAM_TIMEOUTS,
-);
-
 /** Stream Chat Completions with provider-owned timeout handling. */
 export const streamOpenAICompletions = createLazyProviderStream(
 	() => import("./openai-completions"),
@@ -307,37 +213,4 @@ export const streamCursor = createLazyProviderStream(
 	(builtin): ProviderStream<"cursor-agent"> =>
 		(model, context, options) =>
 			(cursorStreamOverride ?? builtin.streamCursor)(model, context, options),
-);
-
-/** Stream Devin through the shared watchdog. */
-export const streamDevin = createLazyProviderStream(
-	() => import("./devin"),
-	mod => mod.streamDevin,
-);
-
-/** Stream the Antigravity CLI (`agy acp`) through the shared watchdog. */
-export const streamAntigravityCli = createLazyProviderStream(
-	() => import("./antigravity-cli"),
-	mod => mod.streamAntigravityCli,
-);
-
-/** Stream Apple's on-device Foundation Model through the shared watchdog. */
-export const streamAppleFoundationModels = createLazyProviderStream(
-	() => import("./apple-foundation-models"),
-	mod => mod.streamAppleFoundationModels,
-);
-
-/** Stream Ollama with OpenAI-compatible idle timeout precedence. */
-export const streamOllama = createLazyProviderStream(
-	() => import("./ollama"),
-	mod => mod.streamOllama,
-	OPENAI_IDLE_FLOORED_STREAM_LIMITS,
-);
-
-/** Stream through the host Bedrock transport when installed, otherwise the built-in transport. */
-export const streamBedrock = createLazyProviderStream(
-	() => import("./amazon-bedrock"),
-	(builtin): ProviderStream<"bedrock-converse-stream"> =>
-		(model, context, options) =>
-			(bedrockStreamOverride ?? builtin.streamBedrock)(model, context, options),
 );

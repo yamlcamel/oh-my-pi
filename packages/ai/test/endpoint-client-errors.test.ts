@@ -1,11 +1,10 @@
 import { expect, it } from "bun:test";
 import { embed } from "@oh-my-pi/pi-ai/embeddings";
 import { transcribeAudio } from "@oh-my-pi/pi-ai/transcription";
-import { pollVideo } from "@oh-my-pi/pi-ai/video";
 import type { Api, FetchImpl } from "@oh-my-pi/pi-catalog/types";
 import { captureFetch, modelFixture } from "./helpers/uai9";
 
-function model(api: Api, id: string, kind: "embedding" | "stt" | "video") {
+function model(api: Api, id: string, kind: "embedding" | "stt") {
 	return modelFixture({
 		id,
 		api,
@@ -38,7 +37,7 @@ it.each([
 	});
 });
 
-it("uses a top-level message for transcription and status text for an empty video error", async () => {
+it("uses a top-level message for transcription errors", async () => {
 	await expect(
 		transcribeAudio(
 			model("openai-transcriptions", "whisper-1", "stt"),
@@ -46,12 +45,6 @@ it("uses a top-level message for transcription and status text for an empty vide
 			{ apiKey: "k", fetch: failing('{"message":"unsupported audio"}') },
 		),
 	).rejects.toThrow("transcription API error (400): unsupported audio");
-	await expect(
-		pollVideo(model("openrouter-video", "veo", "video"), "job-1", {
-			apiKey: "k",
-			fetch: failing('{"error":""}'),
-		}),
-	).rejects.toThrow("video API error (400): Bad Request");
 });
 
 it("uses a flat quota error's code to retry with a sibling credential", async () => {

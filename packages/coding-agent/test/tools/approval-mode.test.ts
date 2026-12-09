@@ -40,7 +40,7 @@ describe("tools.approvalMode setting", () => {
 			authStorage,
 			sessionManager,
 			settings: Settings.isolated(BASE_SETTINGS),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],

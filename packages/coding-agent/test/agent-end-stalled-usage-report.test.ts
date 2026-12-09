@@ -5,7 +5,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, it, vi } from "bun:test";
 import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
-import { opencodeGoUsageProvider } from "@oh-my-pi/pi-ai/usage/opencode-go";
+import { githubCopilotUsageProvider } from "@oh-my-pi/pi-ai/usage/github-copilot";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
@@ -26,7 +26,7 @@ it("emits agent_end when the usage report never settles", async () => {
 	vi.spyOn(envApiKey, "getEnvApiKey").mockReturnValue(undefined);
 	const reportStarted = Promise.withResolvers<void>();
 	const storage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")), {
-		usageProviderResolver: provider => (provider === "opencode-go" ? opencodeGoUsageProvider : undefined),
+		usageProviderResolver: provider => (provider === "github-copilot" ? githubCopilotUsageProvider : undefined),
 		usageFetch: (() => {
 			reportStarted.resolve();
 			return new Promise<Response>(() => {});
@@ -34,10 +34,10 @@ it("emits agent_end when the usage report never settles", async () => {
 	});
 	h.defer(() => storage.close());
 	await storage.credentials.reload();
-	await storage.credentials.set("opencode-go", { type: "api_key", key: "opencode-go-stalled-key" });
+	await storage.credentials.set("github-copilot", { type: "api_key", key: "copilot-stalled-key" });
 
 	const { session } = h.create({
-		model: getBundledModel("opencode-go", "deepseek-v4-flash")!,
+		model: getBundledModel("github-copilot", "gpt-4o")!,
 		mock: { responses: [{ throw: "429 quota exceeded. retry-after-ms=11180000" }] },
 		settings: { "compaction.enabled": false, "retry.enabled": false },
 		defaultRole: true,

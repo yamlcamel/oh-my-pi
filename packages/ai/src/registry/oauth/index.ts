@@ -15,7 +15,6 @@ import { jwtExpiryMs, NEVER_EXPIRES } from "../engine/common";
 import { getProviderDefinition, PROVIDER_REGISTRY } from "../registry";
 import type { OAuthCredentials, OAuthProviderId, OAuthProviderInfo, OAuthProviderInterface } from "./types";
 
-export * from "./anthropic";
 export * from "./device-code";
 export type * from "./types";
 

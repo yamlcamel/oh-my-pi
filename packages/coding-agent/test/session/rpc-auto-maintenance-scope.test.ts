@@ -19,8 +19,13 @@ import {
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage, createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
-const converseModel = getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-5-5");
-const model = { ...getBundledModel("anthropic", "claude-sonnet-4-5"), promptCache: { short: 11 } } as Model;
+const tieredBase = getBundledModel("github-copilot", "claude-opus-4.5");
+const tieredModel = {
+	...tieredBase,
+	promptCache: { short: 300, long: 3600 },
+	compat: { ...tieredBase.compat, supportsLongCacheRetention: true },
+} as Model;
+const model = { ...getBundledModel("github-copilot", "claude-sonnet-4.5"), promptCache: { short: 11 } } as Model;
 
 async function flushMicrotasks(): Promise<void> {
 	for (let i = 0; i < 100; i++) await Promise.resolve();
@@ -105,15 +110,15 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		// `auto` leaves retention unset so PI_CACHE_RETENTION stays authoritative.
 		{ label: "auto deferring to PI_CACHE_RETENTION", retention: "auto", env: "long", minutes: 54 },
 		{ label: "retention none never replays", retention: "none", minutes: null },
-	] as const)("schedules Converse warming: $label", async ({ retention, request, env, minutes }) => {
+	] as const)("schedules warming: $label", async ({ retention, request, env, minutes }) => {
 		const savedEnv = process.env.PI_CACHE_RETENTION;
 		if (env) process.env.PI_CACHE_RETENTION = env;
 		try {
 			vi.useFakeTimers();
-			session.agent.setModel(converseModel);
+			session.agent.setModel(tieredModel);
 			cfgProvidersCacheRetention.override(settings, retention);
 
-			session.startCacheWarming(converseModel, { messages: [] }, request ? { cacheRetention: request } : {});
+			session.startCacheWarming(tieredModel, { messages: [] }, request ? { cacheRetention: request } : {});
 
 			if (minutes === null) {
 				expect(warmer.status).toMatchObject({ state: "inactive", reason: "request disabled prompt caching" });
@@ -150,7 +155,7 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		const entries = session.sessionManager.getEntries().filter(entry => entry.type === "model_usage");
 		expect(entries).toHaveLength(1);
 		expect(entries[0]?.purpose).toBe("cache-warm");
-		const base = { phase: "streaming", method: "prewarm", provider: model.provider, model: model.id } as const;
+		const base = { phase: "streaming", method: "replay", provider: model.provider, model: model.id } as const;
 		expect(events).toEqual([
 			{ type: "cache_warming_start", ...base },
 			{ type: "cache_warming_end", ...base, outcome: "hit", usage: entries[0]?.usage },

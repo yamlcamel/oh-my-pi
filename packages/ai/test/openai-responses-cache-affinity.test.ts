@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { streamAzureOpenAIResponses } from "@oh-my-pi/pi-ai/providers/azure-openai-responses";
 import {
 	buildParams,
 	type OpenAIResponsesOptions,
@@ -16,7 +15,7 @@ import type {
 	ToolResultMessage,
 } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { withEnv } from "./helpers";
 
 type Body = Record<string, unknown>;
@@ -31,18 +30,17 @@ const usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 const UNSUPPORTED = "OpenAI explicit prompt caching is unsupported";
-const model = getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">;
 
-function variant<TApi extends "openai-responses" | "azure-openai-responses" = "openai-responses">(
+function variant(
 	provider: string,
 	id: string,
 	baseUrl = "https://api.openai.com/v1",
-	api = "openai-responses" as TApi,
-): Model<TApi> {
+	spec: Partial<ModelSpec<"openai-responses">> = {},
+): Model<"openai-responses"> {
 	return buildModel({
 		id,
 		name: id,
-		api,
+		api: "openai-responses",
 		provider,
 		baseUrl,
 		reasoning: true,
@@ -50,15 +48,16 @@ function variant<TApi extends "openai-responses" | "azure-openai-responses" = "o
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128_000,
 		maxTokens: 16_384,
+		...spec,
 	});
 }
 
 const openRouterModel = variant("openrouter", "openai/gpt-5.5", "https://openrouter.ai/api/v1");
 const openRouterAnthropicModel = variant("openrouter", "anthropic/claude-sonnet-4.5", "https://openrouter.ai/api/v1");
-const gpt56Model = variant("openai", "gpt-5.6");
+const gpt56Model = variant("openai", "gpt-5.6", undefined, { applyPatchToolType: "freeform" });
 // gpt-5.5 lacks explicit prompt-cache support.
 const gpt55Model = variant("openai", "gpt-5.5");
-const azureModel = variant("azure", "gpt-5.6", "https://example.openai.azure.com/openai/v1", "azure-openai-responses");
+const model = variant("openai", "gpt-5-mini");
 
 function sse(responseId: string, messageId = "msg_1"): Response {
 	const item = { type: "message", id: messageId, role: "assistant" };
@@ -255,9 +254,7 @@ describe("OpenAI Responses explicit prompt cache policy", () => {
 		const options = { apiKey: "test-key", ...explicit, fetch };
 
 		expect(() => streamSimple(gpt55Model, promptOnly, options)).toThrow(UNSUPPORTED);
-		expect(() => streamSimple(azureModel, promptOnly, options)).toThrow(UNSUPPORTED);
-		expect(() => streamModel(azureModel, promptOnly, options)).toThrow(UNSUPPORTED);
-		expect(() => streamAzureOpenAIResponses(azureModel, promptOnly, options)).toThrow(UNSUPPORTED);
+		expect(() => streamModel(gpt55Model, promptOnly, options)).toThrow(UNSUPPORTED);
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
@@ -333,27 +330,6 @@ describe("openai-responses cache affinity", () => {
 		const { body } = await capture({ textVerbosity: "low" }, { via: "simple" });
 
 		expect(body.text).toEqual({ verbosity: "low" });
-	});
-
-	it.each([
-		["xAI OAuth", variant("xai-oauth", "grok-build", "https://api.x.ai/v1")],
-		["paid xAI", variant("xai", "grok-code-fast-1", "https://api.x.ai/v1")],
-	])("%s sets x-grok-conv-id affinity without mutating reused options", async (_name, xaiModel) => {
-		const options: Options = {
-			sessionId: "session-123",
-			headers: { existing: "header" },
-			extraBody: { existing: true },
-		};
-		const snapshot = structuredClone(options);
-
-		for (let attempt = 0; attempt < 2; attempt++) {
-			const { headers, body } = await capture(options, { model: xaiModel, via: "dispatch" });
-			expect(headers.get("x-grok-conv-id")).toBe("session-123");
-			expect(body.prompt_cache_key).toBe("session-123");
-			expect(body.existing).toBe(true);
-			expect(body.reasoning).toBeUndefined();
-		}
-		expect(options).toEqual(snapshot);
 	});
 
 	it("sets OpenRouter Responses session_id in the body instead of routing headers", async () => {

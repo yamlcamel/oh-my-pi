@@ -14,9 +14,9 @@ async function expectRpcOwnsStdin(): Promise<void> {
 			"--mode",
 			"rpc",
 			"--provider",
-			"anthropic",
+			"github-copilot",
 			"--model",
-			"claude-sonnet-4-5",
+			"claude-sonnet-4.5",
 		],
 		{
 			cwd: path.join(import.meta.dir, ".."),

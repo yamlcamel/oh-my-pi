@@ -58,19 +58,14 @@ import {
 import type {
 	AnthropicFallbackCreditHandle,
 	AssistantMessage,
-	CodexCompactionContext,
 	Context,
 	ImageContent,
 	Judge,
 	Message,
 	MessageAttribution,
 	Model,
-	OAuthAccountIdentity,
 	ProviderResponseMetadata,
 	ProviderSessionState,
-	ResetCreditAccountStatus,
-	ResetCreditRedeemOutcome,
-	ResetCreditTarget,
 	ServiceTier,
 	ServiceTierByFamily,
 	ServiceTierFamily,
@@ -88,7 +83,6 @@ import { getOAuthCredentialProvider } from "@oh-my-pi/pi-ai/oauth";
 import { clearAnthropicFastModeFallback } from "@oh-my-pi/pi-ai/providers/anthropic-state";
 import { noteClaudeCacheActivity } from "@oh-my-pi/pi-ai/providers/anthropic-cache-keepalive";
 import { prewarmModelConnection } from "@oh-my-pi/pi-ai/providers/connection-prewarm";
-import { resetOpenAICodexHistoryAfterCompaction } from "@oh-my-pi/pi-ai/providers/openai-codex-state";
 import { withCredentialRedaction } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { markPerCallContextMessage } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { presentNarrationAsAnswer } from "@oh-my-pi/pi-ai/utils/narration";
@@ -102,7 +96,6 @@ import { EditStore, type PowerAssertionOptions } from "@oh-my-pi/pi-natives";
 import {
 	$env,
 	escapeXmlText,
-	formatDuration,
 	getAgentDbPath,
 	isBunTestRuntime,
 	isInteractiveHost,
@@ -117,7 +110,6 @@ import {
 	untilAborted,
 	withTimeout,
 	spillUrl,
-	withFileLock,
 } from "@oh-my-pi/pi-utils";
 import { writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { flattenRichText, type RichText, type RichTextPart } from "@oh-my-pi/pi-wire";
@@ -140,7 +132,6 @@ import {
 	JOB_RESULT_CUSTOM_TYPE,
 	type JobResultData,
 } from "./transcript/tool-execution";
-import { formatUsageResetWindow } from "./usage-display";
 import { loadAdvisorTranscriptCosts } from "../advisor/transcript-costs";
 import {
 	CLOSED_ASYNC_DELIVERY,
@@ -407,30 +398,6 @@ import {
 	semanticToolResult,
 } from "./checkpoint-entries";
 import type { ClientBridge } from "./client-bridge";
-import {
-	type ClaudeResetAction,
-	type ClaudeResetPlan,
-	claudeResetStatusesFromReports,
-	planClaudeResetRedemptions,
-} from "./claude-auto-reset";
-import {
-	type CodexAutoRedeemCoordinator,
-	type CodexResetAction,
-	type CodexResetPlan,
-	type CodexResetTrigger,
-	type ResetRecoveryResult,
-	ATTEMPT_COOLDOWN_MS,
-	resetAccountLockKey,
-	defaultCodexAutoRedeemCoordinator,
-	isTerminalRedeemOutcome,
-	overlayLiveResetCredits,
-	planCodexResetRedemptions,
-	REDEEM_RETRY_DEFER_MS,
-	resetPlanSettings,
-	resetWindowMode,
-	resetWindowsEnabled,
-	SWEEP_MIN_INTERVAL_MS,
-} from "./codex-auto-reset";
 import { computeSessionContextBreakdownWithSavings } from "./context-usage-runtime";
 import { COST_GATE_NOTICE_SOURCE, type CostCapRefusal, CostGate, type CostGateApi } from "./cost-gate";
 import { recordCredentialPin, seedCredentialPins } from "./credential-pin";
@@ -517,7 +484,6 @@ import {
 	readMessageRichText,
 	toRestoredQueuedMessage,
 } from "./queued-messages";
-import { checkCodexBalance, logResetSpend, readResetMarker, resetLockPath, withResetFence } from "./reset-fence";
 import type { ServingModel } from "./retry-fallback-chains";
 import {
 	type AdvisorCatchupOptions,
@@ -576,7 +542,6 @@ import { spotlightSessionAccess } from "../spotlight/access";
 import type { IdleCompactionTrigger } from "./transcript/idle-compaction-marker";
 import {
 	COMPACTION_CHECK_NONE,
-	createCodexCompactionContext as createMaintenanceCodexCompactionContext,
 	SessionMaintenance,
 	type SessionMaintenanceHost,
 	type SessionShakeOptions,
@@ -628,8 +593,6 @@ import { TtsrCoordinator, type TtsrCoordinatorHost } from "./ttsr-coordinator";
 import { cfgAdvisorEnabled, cfgAdvisorMaxNotesPerUpdate } from "../advisor/settings";
 import { cfgDisasmBackend } from "../disasm/active";
 import {
-	cfgClaudeResets,
-	cfgCodexResets,
 	cfgDefaultThinkingLevel,
 	cfgExternalThinking,
 	cfgPowerSleepPrevention,
@@ -651,8 +614,6 @@ import {
 	cfgTierOpenai,
 	cfgTiers,
 	cfgProvidersAnthropicSlowMode,
-	resetWindowModes,
-	resetWindowSettings,
 } from "./settings";
 import { type AnthropicSlowModeLane, anthropicSlowModeLanes, formatUsageLimitLabel } from "./anthropic-slow-mode";
 import type { UsageLimitState } from "./usage-limit";
@@ -1502,9 +1463,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#isDisposed = false;
 	#modelDiscoveryAbortController = new AbortController();
 	/** Process-wide by default (double-spend safety across sessions); injectable for tests. */
-	#resetCoordinator: CodexAutoRedeemCoordinator;
 	/** Each turn stream may adopt a peer's confirmed reset once, not retry on it indefinitely. */
-	#adoptedResetMarkers = new Map<string, number>();
 	// Extension system
 	#extensionRunner: ExtensionRunner | undefined = undefined;
 	#getEvalPreludes: (() => readonly EvalPreludeDefinition[]) | undefined;
@@ -1536,7 +1495,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #allowSessionModelFallback: boolean;
 	readonly #disableModelFallback: boolean;
 	/** Creation-time: false when the extension UI context cannot reach a human (ACP without form elicitation). */
-	readonly #interactivePrompts: boolean;
 	/** Newest usage reports, cached by fetchUsageReports. */
 	#usageReports: UsageReport[] | undefined;
 	#usageFallbackConfirmer: UsageFallbackConfirmer | undefined;
@@ -1563,7 +1521,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * so a lazy-load local model (LM Studio JIT, llama.cpp cold start) is
 	 * refreshed exactly once rather than on every response (#9001).
 	 */
-	#lazyContextRefreshed = new Set<string>();
 	#onSseEvent: SimpleStreamOptions["onSseEvent"] | undefined;
 	#sideStreamFn: StreamFn;
 	#disconnectOwnedMcpManager: (() => Promise<void>) | undefined;
@@ -2573,7 +2530,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#modelRegistry = config.modelRegistry;
 		this.#allowSessionModelFallback = config.allowSessionModelFallback === true;
 		this.#disableModelFallback = config.disableModelFallback === true;
-		this.#interactivePrompts = config.interactivePrompts !== false;
 		this.#extensionRoots =
 			config.extensionRoots ??
 			(() => ({
@@ -2584,7 +2540,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}));
 		this.#preparedExtensions = config.preparedExtensions;
 		this.#extensionPaths = config.extensionPaths;
-		this.#resetCoordinator = config.codexResetCoordinator ?? defaultCodexAutoRedeemCoordinator;
 		const bashHost: BashRunnerHost = {
 			agent: this.agent,
 			sessionManager: this.sessionManager,
@@ -2646,8 +2601,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			prepareAutoPrewalkPlanner: async model => {
 				const name = `${model.provider}/${model.id}`;
 				try {
-					const prepared = await this.#modelRegistry.refreshSelectedModelMetadata(model);
-					if (await this.#modelRegistry.getApiKey(prepared, this.sessionId)) return prepared;
+					if (await this.#modelRegistry.getApiKey(model, this.sessionId)) return model;
 					return `no credential for planning model ${name}`;
 				} catch (error) {
 					return `planning model ${name}: ${error instanceof Error ? error.message : String(error)}`;
@@ -2859,7 +2813,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			syncAfterModelChange: (previousEditMode, options) =>
 				this.#tools.syncAfterModelChange(previousEditMode, options),
 			resetCurrentResponsesProviderSession: reason => this.#resetCurrentResponsesProviderSession(reason),
-			maybeAutoRedeemReset: activeBlockUnblockAtMs => this.#maybeAutoRedeemReset(activeBlockUnblockAtMs),
 			runAutoCompaction: (reason, willRetry, options) =>
 				this.#maintenance.runAutoCompaction(reason, willRetry, options),
 			shakeForRequestBodyReadTimeout: generation => this.#maintenance.shakeForRequestBodyReadTimeout(generation),
@@ -2934,15 +2887,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			? async (response, model, signal) => {
 					this.rawSseDebugBuffer.recordResponse(response, model);
 					this.#stats.ingestProviderUsageHeaders(response, model);
-					await this.#maybeRefreshLazyLocalContext(response, model);
 					await configuredOnResponse(response, model, signal);
 				}
 			: (response, model) => {
 					this.rawSseDebugBuffer.recordResponse(response, model);
 					this.#stats.ingestProviderUsageHeaders(response, model);
-					// Returns void (no allocation) unless a one-time lazy-model
-					// refresh is actually due, preserving the sync fast path.
-					return this.#maybeRefreshLazyLocalContext(response, model);
 				};
 		const configuredOnSseEvent = config.onSseEvent;
 		// Frames are captured masked while secrets are obfuscated: the diagnostics
@@ -3421,7 +3370,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			isRetryFallbackSelectorSuppressed: selector => this.#recovery.isRetryFallbackSelectorSuppressed(selector),
 			noteRetryFallbackCooldown: (selector, retryAfterMs, errorMessage) =>
 				this.#recovery.noteRetryFallbackCooldown(selector, retryAfterMs, errorMessage),
-			createCodexCompactionContext: createMaintenanceCodexCompactionContext,
 			sessionId: () => this.sessionId,
 			restrictOAuthAccounts: providerSessionId => this.#accountPoolScope?.restrict(providerSessionId),
 			agentKind: () => this.#agentKind,
@@ -3558,7 +3506,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			obfuscatePreparationForProvider: preparation => this.#obfuscatePreparationForProvider(preparation),
 			getPromptCacheKeyForModel: model => this.getPromptCacheKeyForModel(model),
 			closeCodexProviderSessionsForHistoryRewrite: () => this.#closeCodexProviderSessionsForHistoryRewrite(),
-			resetCodexProviderAfterCompaction: compaction => this.#resetCodexProviderAfterCompaction(compaction),
 			resetPlanReference: () => {
 				this.#planReferenceSent = false;
 			},
@@ -6147,16 +6094,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				return;
 			}
 			const requestBodyTimeoutTerminal = requestBodyTimeoutRecovery === "handled-terminal";
-			// Fireworks Fast variants degrade to their base model on a failed turn —
-			// including hard router errors the generic retry classifier rejects — so
-			// run this gate before the standard retryability check.
-			if (!requestBodyTimeoutTerminal && this.#recovery.isFireworksFastFallbackEligible(msg)) {
-				const didRetry = await this.#recovery.handleRetryableError(msg, { fireworksFastFallback: true });
-				if (didRetry) {
-					endLoop({ continuing: true });
-					return;
-				}
-			}
 			const resumeResolvedStreamStall = resolvedInterruptedToolTurn === "stream-stall";
 			if (!requestBodyTimeoutTerminal && (resumeResolvedStreamStall || this.#recovery.isRetryableError(msg))) {
 				const didRetry = await this.#recovery.handleRetryableError(
@@ -8127,52 +8064,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Current model (may be undefined if not yet selected) */
 	get model(): Model | undefined {
 		return this.agent.state.model;
-	}
-
-	/**
-	 * On the first successful response from a lazy-load local model, re-probe its
-	 * runtime context window and fold the result into the live session model.
-	 *
-	 * Discovery snapshots a not-yet-loaded LM Studio model with its architectural
-	 * `max_context_length`; the runtime `loaded_context_length` only exists once
-	 * the model JIT-loads on the first inference (llama.cpp has the same cold-start
-	 * gap for `meta.n_ctx`). A 2xx here means the load completed, so the probe now
-	 * returns the window the backend actually serves. Compaction and the context
-	 * bar read `agent.state.model` every turn, so `agent.setModel` propagates it
-	 * immediately without a provider-session reset (#9001).
-	 *
-	 * Returns `void` synchronously when nothing is due — the common case — so the
-	 * no-callback `#onResponse` fast path stays allocation-free.
-	 */
-	#maybeRefreshLazyLocalContext(response: ProviderResponseMetadata, model: Model | undefined): void | Promise<void> {
-		if (!model || response.status < 200 || response.status >= 300) return;
-		const key = `${model.provider}/${model.id}`;
-		if (this.#lazyContextRefreshed.has(key)) return;
-		if (!this.#modelRegistry.hasLazyRuntimeMetadata(model.provider)) return;
-		this.#lazyContextRefreshed.add(key);
-		return this.#refreshLazyLocalContext(model);
-	}
-
-	async #refreshLazyLocalContext(model: Model): Promise<void> {
-		try {
-			const refreshed = this.#modelRegistry.fitContextWindow(
-				await this.#modelRegistry.refreshSelectedModelMetadata(model),
-				this.settings,
-			);
-			const current = this.model;
-			// Skip if the user switched models mid-stream, or the runtime window
-			// matches what the session already holds.
-			if (!current || !modelsAreEqual(current, refreshed) || refreshed.contextWindow === current.contextWindow) {
-				return;
-			}
-			this.agent.setModel(refreshed);
-		} catch (error) {
-			logger.debug("Lazy local model context refresh failed", {
-				provider: model.provider,
-				model: model.id,
-				error,
-			});
-		}
 	}
 
 	/**
@@ -14930,14 +14821,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#closeProviderSessionsForModelSwitch(currentModel, currentModel);
 	}
 
-	#resetCodexProviderAfterCompaction(compaction: CodexCompactionContext): void {
-		resetOpenAICodexHistoryAfterCompaction({
-			providerSessionState: this.#providerSessionState,
-			sessionId: this.sessionId,
-			compaction,
-		});
-	}
-
 	#resetCurrentResponsesProviderSession(reason: string): void {
 		const currentModel = this.model;
 		if (currentModel?.api === "openai-responses") {
@@ -17175,12 +17058,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			baseUrlResolver: provider => this.#modelRegistry.getProviderBaseUrl?.(provider),
 			signal,
 		});
-		// Every fresh usage snapshot doubles as the salvage-sweep heartbeat: the
-		// status line calls this every 5 minutes while the TUI is open.
-		if (reports) {
-			this.#usageReports = reports;
-			this.#maybeScheduleResetSweep(reports);
-		}
+		if (reports) this.#usageReports = reports;
 		return reports;
 	}
 
@@ -17243,563 +17121,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Seams without the read-only sticky view cannot tell a pin from warm affinity; release whatever is held.
 		if (sessions.sticky && sessions.sticky(provider, this.sessionId)?.explicit !== true) return false;
 		return sessions.release(provider, this.sessionId);
-	}
-
-	/**
-	 * Redeem one provider-selected saved rate-limit reset for an exact stored
-	 * credential. Never throws for business outcomes — inspect `code`.
-	 */
-	async redeemResetCredit(target: ResetCreditTarget, signal?: AbortSignal): Promise<ResetCreditRedeemOutcome> {
-		let outcome: ResetCreditRedeemOutcome;
-		try {
-			outcome = await this.#modelRegistry.authStorage.resets.redeem({
-				target,
-				baseUrlResolver: provider => this.#modelRegistry.getProviderBaseUrl?.(provider),
-				signal,
-			});
-		} catch (error) {
-			logResetSpend({ trigger: "manual", target, code: "error", error: String(error) });
-			throw error;
-		}
-		logResetSpend({
-			trigger: "manual",
-			target,
-			code: outcome.code,
-			creditId: outcome.creditId,
-			cleared: outcome.cleared,
-		});
-		return outcome;
-	}
-
-	/**
-	 * List live saved-reset eligibility. An explicit provider lists only that
-	 * provider; the public default aggregates Codex and Claude independently.
-	 */
-	async listResetCredits(signal?: AbortSignal, provider?: string): Promise<ResetCreditAccountStatus[]> {
-		const options = {
-			sessionId: this.sessionId,
-			baseUrlResolver: (candidate: string) => this.#modelRegistry.getProviderBaseUrl?.(candidate),
-			signal,
-		};
-		if (provider) {
-			return this.#modelRegistry.authStorage.resets.list({ ...options, provider });
-		}
-		const [codex, claude] = await Promise.all([
-			this.#modelRegistry.authStorage.resets.list({ ...options, provider: "openai-codex" }),
-			this.#modelRegistry.authStorage.resets.list({ ...options, provider: "anthropic" }),
-		]);
-		return [...codex, ...claude];
-	}
-	/**
-	 * Ask before spending resets whose governing window is unset and return the
-	 * confirmed actions. The answer is saved to every governing window key still
-	 * unset (both chat windows when the window is unknown). A host that cannot
-	 * prompt (no extension UI, or one whose prompts cannot reach a human) spends
-	 * nothing and gets a one-shot notice instead.
-	 */
-	async #confirmAutoRedeem(
-		provider: "openai-codex" | "anthropic",
-		actions: (CodexResetAction | ClaudeResetAction)[],
-		coordinator: CodexAutoRedeemCoordinator,
-	): Promise<readonly (CodexResetAction | ClaudeResetAction)[]> {
-		if (actions.length === 0) return [];
-		const providerLabel = provider === "anthropic" ? "Claude" : "Codex";
-		const source = provider === "anthropic" ? "claude-auto-reset" : "codex-auto-reset";
-		const windowSettings = resetWindowSettings[provider];
-		const keys = [
-			...new Set(
-				actions.flatMap(action =>
-					(action.window ? [action.window] : (["5h", "weekly"] as const)).flatMap(
-						window => windowSettings[window] ?? [],
-					),
-				),
-			),
-		];
-		const keyList = keys.map(key => key.id).join(", ");
-		const runner = this.#extensionRunner;
-		if (!runner?.hasUI() || !this.#interactivePrompts) {
-			if (!coordinator.notifiedKeys.has(actions[0].attemptKey)) {
-				coordinator.notifiedKeys.add(actions[0].attemptKey);
-				this.emitNotice(
-					"warning",
-					`Saved ${providerLabel} resets are eligible to spend, but auto-redeem is unset and no prompt UI is available. Run \`/usage reset\` or set ${keyList}.`,
-					source,
-				);
-			}
-			return [];
-		}
-
-		const lines = actions.map(action => {
-			if (!("program" in action)) {
-				const codex = action;
-				return codex.reason === "blocked-account"
-					? `${codex.label} is blocked by the Codex ${(codex.blockedWindows ?? []).join(" + ") || "usage"} limit for about ${formatDuration(codex.remainingMs ?? 0)}.`
-					: `${codex.label}: a saved reset expires in ${formatDuration(codex.expiresInMs ?? 0)} (${codex.salvageWindow ?? "weekly"} window ${Math.round((codex.salvageUsedFraction ?? codex.weeklyUsedFraction ?? 0) * 100)}% used).`;
-			}
-			const claude = action;
-			const grant = claude.program === "juniper_tide" ? "5h session-only reset" : (claude.title ?? "saved reset");
-			const early = claude.requiresLimit
-				? ""
-				: " This grant permits early use before the covered window is fully blocked.";
-			return claude.reason === "blocked-account"
-				? `${claude.label}: ${grant} covers ${(claude.blockedWindows ?? []).map(formatUsageResetWindow).join(" + ")} with about ${formatDuration(claude.remainingMs ?? 0)} left.${early}`
-				: `${claude.label}: ${grant} expires in ${formatDuration(claude.expiresInMs ?? 0)}; ${formatUsageResetWindow(claude.salvageWindow ?? "")} is ${Math.round((claude.salvageUsedFraction ?? 0) * 100)}% used.${early}`;
-		});
-		const question =
-			actions.length === 1
-				? `Spend a saved ${providerLabel} rate-limit reset?\n${lines[0]}`
-				: `Spend ${actions.length} saved ${providerLabel} rate-limit resets?\n${lines.join("\n")}`;
-		try {
-			const choice = await runner.getUIContext().select(question, [
-				{ label: "Not now", description: "Do not redeem; ask again next time." },
-				{ label: "Redeem once", description: "Redeem now without changing settings." },
-				{ label: "Always redeem", description: `Redeem now and set ${keyList} to yes.` },
-				{ label: "Never redeem", description: `Do not redeem, and set ${keyList} to no.` },
-			]);
-			if (choice === "Always redeem" || choice === "Never redeem") {
-				for (const key of keys) {
-					if (key.get(this.settings) === "unset")
-						key.set(this.settings, choice === "Always redeem" ? "yes" : "no");
-				}
-			}
-			if (choice === "Redeem once" || choice === "Always redeem") return actions;
-		} catch (error) {
-			logger.warn(`${source} prompt failed`, { error: String(error) });
-		}
-		return [];
-	}
-
-	/** Spend what each governing window allows outright, then ask about the unset ones. */
-	async #redeemConsentedResets(
-		provider: "openai-codex" | "anthropic",
-		trigger: CodexResetTrigger,
-		actions: (CodexResetAction | ClaudeResetAction)[],
-		coordinator: CodexAutoRedeemCoordinator,
-	): Promise<{ restoredCredentialIds: number[]; poolLimited: boolean }> {
-		const modes = resetWindowModes(provider, this.settings);
-		const approved = actions.filter(action => resetWindowMode(modes, action.window) === "yes");
-		const spent = await this.#executeResetActions(provider, trigger, approved, coordinator);
-		const unset = actions.filter(action => resetWindowMode(modes, action.window) === "unset");
-		const confirmed = await this.#confirmAutoRedeem(provider, unset, coordinator);
-		if (confirmed.length === 0) return spent;
-		const consented = await this.#executeResetActions(provider, trigger, confirmed, coordinator);
-		return {
-			restoredCredentialIds: [...spent.restoredCredentialIds, ...consented.restoredCredentialIds],
-			poolLimited: spent.poolLimited || consented.poolLimited,
-		};
-	}
-
-	#planCodexResets(
-		trigger: CodexResetTrigger,
-		reports: UsageReport[] | null,
-		identity: OAuthAccountIdentity | undefined,
-		coordinator: CodexAutoRedeemCoordinator,
-		activeBlockUnblockAtMs?: number,
-	): CodexResetPlan {
-		const cfg = cfgCodexResets.get(this.settings);
-		const model = this.model;
-		const plan = planCodexResetRedemptions({
-			nowMs: Date.now(),
-			trigger,
-			provider: model?.provider ?? "",
-			modelId: model?.id ?? "",
-			settings: resetPlanSettings(resetWindowModes("openai-codex", this.settings), cfg),
-			identity,
-			permitsCredential: credentialId =>
-				this.#modelRegistry.authStorage.sessions.permits("openai-codex", this.sessionId, credentialId),
-			reports,
-			attemptedKeys: coordinator.attemptedKeys,
-			deferredUntilByKey: coordinator.deferredUntilByKey,
-			lastAttemptAtByAccount: coordinator.lastAttemptAtByAccount,
-			activeBlockUnblockAtMs,
-		});
-		if (plan.skipped.length > 0) {
-			logger.debug("codex-auto-reset: plan", { trigger, actions: plan.actions.length, skipped: plan.skipped });
-		}
-		return plan;
-	}
-
-	#planClaudeResets(
-		trigger: CodexResetTrigger,
-		reports: UsageReport[] | null,
-		statuses: readonly ResetCreditAccountStatus[],
-		coordinator: CodexAutoRedeemCoordinator,
-		activeBlockUnblockAtMs?: number,
-	): ClaudeResetPlan {
-		const cfg = cfgClaudeResets.get(this.settings);
-		const model = this.model;
-		const plan = planClaudeResetRedemptions({
-			nowMs: Date.now(),
-			trigger,
-			provider: model?.provider ?? "",
-			modelId: model?.provider === "anthropic" ? model.id : "",
-			settings: resetPlanSettings(resetWindowModes("anthropic", this.settings), cfg),
-			reports,
-			statuses,
-			permitsCredential: credentialId =>
-				this.#modelRegistry.authStorage.sessions.permits("anthropic", this.sessionId, credentialId),
-			attemptedKeys: coordinator.attemptedKeys,
-			deferredUntilByKey: coordinator.deferredUntilByKey,
-			lastAttemptAtByAccount: coordinator.lastAttemptAtByAccount,
-			activeBlockUnblockAtMs,
-		});
-		if (plan.skipped.length > 0) {
-			logger.debug("claude-auto-reset: plan", { trigger, actions: plan.actions.length, skipped: plan.skipped });
-		}
-		return plan;
-	}
-
-	#adoptResetMarker(lockKey: string, marker: { state: string; atMs: number }): boolean {
-		if (
-			marker.state !== "reset" ||
-			!Number.isFinite(marker.atMs) ||
-			Date.now() - marker.atMs >= ATTEMPT_COOLDOWN_MS ||
-			marker.atMs <= (this.#adoptedResetMarkers.get(lockKey) ?? 0)
-		) {
-			return false;
-		}
-		this.#adoptedResetMarkers.set(lockKey, marker.atMs);
-		return true;
-	}
-
-	async #adoptRecentReset(
-		statuses: readonly ResetCreditAccountStatus[],
-		coordinator: CodexAutoRedeemCoordinator,
-	): Promise<number | undefined> {
-		for (const status of statuses) {
-			if (status.provider !== this.model?.provider) continue;
-			// A peer's reset of an account outside the session's pool cannot serve its retry.
-			if (!this.#modelRegistry.authStorage.sessions.permits(status.provider, this.sessionId, status.credentialId)) {
-				continue;
-			}
-			const lockKey = resetAccountLockKey(status);
-			if (!lockKey) continue;
-			const lockPath = resetLockPath(lockKey, coordinator.resetLockPath);
-			await fs.promises.mkdir(path.dirname(lockPath), { recursive: true });
-			const adopted = await withFileLock(
-				lockPath,
-				async () => this.#adoptResetMarker(lockKey, await readResetMarker(lockPath)),
-				{ retries: 300, retryDelayMs: 100 },
-			);
-			if (adopted) {
-				await this.#modelRegistry.authStorage.credentials.revalidate();
-				return status.credentialId;
-			}
-		}
-		return undefined;
-	}
-
-	/**
-	 * Shared consume executor for Codex and Claude plans. Attempt keys enter the
-	 * process-wide set before mutation, while nonterminal outcomes release and
-	 * defer the episode so a still-banked grant is not buried permanently.
-	 * Returns the credentials whose reset was spent or adopted from a peer, and
-	 * whether the session's account pool dropped a planned restore.
-	 */
-	async #executeResetActions(
-		provider: "openai-codex" | "anthropic",
-		trigger: CodexResetTrigger,
-		actions: readonly (CodexResetAction | ClaudeResetAction)[],
-		coordinator: CodexAutoRedeemCoordinator,
-	): Promise<{ restoredCredentialIds: number[]; poolLimited: boolean }> {
-		const authStorage = this.#modelRegistry.authStorage;
-		const providerLabel = provider === "anthropic" ? "Claude" : "Codex";
-		const source = provider === "anthropic" ? "claude-auto-reset" : "codex-auto-reset";
-		// Consent, earlier actions, the fence and the live listing all wait after
-		// planning: a restore the session's account pool no longer allows is dropped.
-		// Checked with no await before the redeem call.
-		const outsidePool = (action: CodexResetAction | ClaudeResetAction): boolean =>
-			action.reason === "blocked-account" &&
-			!authStorage.sessions.permits(provider, this.sessionId, action.target.credentialId);
-		const restored: number[] = [];
-		let poolLimited = false;
-		for (const action of actions) {
-			if (coordinator.attemptedKeys.has(action.attemptKey)) continue;
-			const previousAttemptAt = coordinator.lastAttemptAtByAccount.get(action.accountKey);
-			coordinator.attemptedKeys.add(action.attemptKey);
-			coordinator.lastAttemptAtByAccount.set(action.accountKey, Date.now());
-			const attempt = { trigger, target: action.target, reason: action.reason, window: action.window };
-			let outcome: ResetCreditRedeemOutcome | undefined;
-			let sharedReset = false;
-			let leftPool = false;
-			let fencedBy: string | undefined;
-			try {
-				const redeemOptions = {
-					target: action.target,
-					baseUrlResolver: (candidate: string) => this.#modelRegistry.getProviderBaseUrl?.(candidate),
-					// Caller cancellation must not leave an ambiguous consume in flight.
-					signal: AbortSignal.timeout(15_000),
-				};
-				const lockKey = resetAccountLockKey(action.target);
-				if (!lockKey) {
-					// An account without an upstream identity cannot share a cross-process fence.
-					leftPool = outsidePool(action);
-					if (!leftPool) outcome = await authStorage.resets.redeem(redeemOptions);
-				} else {
-					// The coordinator is process-local. Fence concurrent processes and
-					// remember a recent attempt so a late 429 cannot spend again.
-					outcome = await withResetFence<ResetCreditRedeemOutcome | undefined>(
-						resetLockPath(lockKey, coordinator.resetLockPath),
-						async marker => {
-							fencedBy = marker.state;
-							sharedReset = this.#adoptResetMarker(lockKey, marker);
-							if (sharedReset) await authStorage.credentials.revalidate();
-							return undefined;
-						},
-						async markedRedeem => {
-							// Claude's redeem revalidates its exact offer. Codex needs its
-							// balance rechecked after acquiring the cross-process fence.
-							if (provider === "openai-codex") {
-								const statuses = await this.listResetCredits(AbortSignal.timeout(10_000), provider);
-								const balance = checkCodexBalance(statuses, action.target.credentialId, action.availableCount);
-								if (balance === "spent") return undefined;
-								if (balance) return { ok: false, code: balance, provider } satisfies ResetCreditRedeemOutcome;
-							}
-							const { outcome: result, attemptedAt } = await markedRedeem(async () => {
-								// Checked after the pending marker is written, with no await before
-								// the redeem. A restore the pool no longer allows is never sent:
-								// report a no-op so the fence clears its marker, and drop it below.
-								leftPool = outsidePool(action);
-								if (leftPool) return { ok: false, code: "nothing_to_reset", provider };
-								return authStorage.resets.redeem(redeemOptions);
-							});
-							if (leftPool) return undefined;
-							if (result.code === "reset") this.#adoptedResetMarkers.set(lockKey, attemptedAt);
-							return result;
-						},
-					);
-				}
-			} catch (error) {
-				coordinator.attemptedKeys.delete(action.attemptKey);
-				coordinator.deferredUntilByKey.set(action.attemptKey, Date.now() + REDEEM_RETRY_DEFER_MS);
-				logger.warn(`${source}: redeem threw, deferred`, {
-					account: action.accountKey,
-					error: String(error),
-				});
-				logResetSpend({ ...attempt, code: "error", error: String(error) });
-				continue;
-			}
-			if (!outcome) {
-				logResetSpend({
-					...attempt,
-					code: leftPool ? "left_pool" : fencedBy !== undefined ? "fenced" : "balance_spent",
-					marker: fencedBy,
-				});
-				if (sharedReset) restored.push(action.target.credentialId);
-				if (leftPool) {
-					// Never attempted: the episode and cooldown stay free if the pool allows it again.
-					poolLimited = true;
-					coordinator.attemptedKeys.delete(action.attemptKey);
-					if (previousAttemptAt === undefined) coordinator.lastAttemptAtByAccount.delete(action.accountKey);
-					else coordinator.lastAttemptAtByAccount.set(action.accountKey, previousAttemptAt);
-					logger.debug(`${source}: restore dropped, account left the session's pool`, {
-						account: action.accountKey,
-					});
-				}
-				continue;
-			}
-			logResetSpend({ ...attempt, code: outcome.code, creditId: outcome.creditId, cleared: outcome.cleared });
-			if (!isTerminalRedeemOutcome(outcome.code)) {
-				coordinator.attemptedKeys.delete(action.attemptKey);
-				coordinator.deferredUntilByKey.set(action.attemptKey, Date.now() + REDEEM_RETRY_DEFER_MS);
-			}
-			switch (outcome.code) {
-				case "reset": {
-					restored.push(action.target.credentialId);
-					const left =
-						action.availableCount === undefined ? undefined : ` (${Math.max(0, action.availableCount - 1)} left)`;
-					const detail =
-						action.reason === "expiring-credit"
-							? `it was set to expire in ${formatDuration(action.expiresInMs ?? 0)}`
-							: outcome.cleared?.length
-								? `cleared ${outcome.cleared.map(formatUsageResetWindow).join(" + ")}; retrying now`
-								: "retrying now";
-					this.emitNotice(
-						"info",
-						`Auto-redeemed a saved ${providerLabel} rate-limit reset for ${action.label}${left ?? ""}; ${detail}.`,
-						source,
-					);
-					break;
-				}
-				case "already_redeemed":
-					this.emitNotice(
-						"warning",
-						`A saved ${providerLabel} reset for ${action.label} was already redeemed elsewhere.`,
-						source,
-					);
-					break;
-				case "no_credit":
-					logger.debug(`${source}: no_credit (snapshot/live mismatch)`, { account: action.accountKey });
-					break;
-				case "nothing_to_reset":
-					if (action.reason === "blocked-account") {
-						this.emitNotice(
-							"warning",
-							`${providerLabel} reset for ${action.label} reported nothing to reset; will retry later.`,
-							source,
-						);
-					} else {
-						logger.debug(`${source}: nothing_to_reset deferred`, { account: action.accountKey });
-					}
-					break;
-				default:
-					if (action.reason === "blocked-account") {
-						this.emitNotice(
-							"warning",
-							`${providerLabel} auto-redeem for ${action.label} failed (${outcome.code}); will retry later.`,
-							source,
-						);
-					} else {
-						logger.warn(`${source}: consume failed, deferred`, {
-							account: action.accountKey,
-							code: outcome.code,
-						});
-					}
-					break;
-			}
-		}
-		if (restored.length > 0) void this.fetchUsageReports();
-		return { restoredCredentialIds: restored, poolLimited };
-	}
-
-	async #maybeAutoRedeemReset(activeBlockUnblockAtMs?: number): Promise<ResetRecoveryResult> {
-		const provider = this.model?.provider;
-		if (provider !== "anthropic" && provider !== "openai-codex") return { restored: false };
-		const modes = resetWindowModes(provider, this.settings);
-		if (!resetWindowsEnabled(modes)) return { restored: false };
-		const coordinator = this.#resetCoordinator;
-		const authStorage = this.#modelRegistry.authStorage;
-		const identity = authStorage.oauth.identity(provider, this.sessionId);
-		const identityValue = (identity?.accountId ?? identity?.email ?? identity?.orgId)?.trim().toLowerCase();
-		if (!identityValue) return { restored: false };
-		const accountKey = `${provider}|${identity?.orgId?.trim().toLowerCase() ?? "-"}|${identityValue}`;
-		// A pass plans within its own session's account pool. A session joining it
-		// keeps its outcome only if the pass restored an account this session may
-		// use, or restored nothing without its pool excluding a candidate.
-		let existing = coordinator.inFlightByAccount.get(accountKey);
-		while (existing) {
-			const shared = await existing;
-			const serves = shared.restored
-				? shared.restoredCredentialIds?.some(id => authStorage.sessions.permits(provider, this.sessionId, id))
-				: !shared.poolLimited;
-			if (serves) return shared;
-			existing = coordinator.inFlightByAccount.get(accountKey);
-		}
-
-		const run = (async (): Promise<ResetRecoveryResult> => {
-			let reports: UsageReport[] | null = null;
-			if (provider === "openai-codex") {
-				await authStorage.usage.invalidate(provider);
-				reports = await this.fetchUsageReports();
-			}
-			// Claude's live reset listing includes the same response's quota
-			// windows; a second broker usage poll adds no evidence and can 429.
-			const statuses = await this.listResetCredits(AbortSignal.timeout(10_000), provider);
-			const plan =
-				provider === "anthropic"
-					? this.#planClaudeResets("blocked", reports, statuses, coordinator, activeBlockUnblockAtMs)
-					: this.#planCodexResets(
-							"blocked",
-							overlayLiveResetCredits(reports, statuses, { synthesizeActive: true, nowMs: Date.now() }),
-							identity,
-							coordinator,
-							activeBlockUnblockAtMs,
-						);
-			const poolLimited = plan.skipped.some(skip => skip.reason === "outside-account-pool");
-			if (plan.actions.length === 0) {
-				const adoptedId = await this.#adoptRecentReset(statuses, coordinator);
-				if (adoptedId !== undefined) return { restored: true, restoredCredentialIds: [adoptedId] };
-				let retryAfterMs: number | undefined;
-				if (provider === "anthropic" && Object.values(modes).includes("yes")) {
-					for (const status of statuses) {
-						if (!status.error || status.retryAfterMs === undefined || !Number.isFinite(status.retryAfterMs))
-							continue;
-						const delay = Math.max(0, status.retryAfterMs);
-						retryAfterMs = retryAfterMs === undefined ? delay : Math.min(retryAfterMs, delay);
-					}
-				}
-				return { restored: false, retryAfterMs, poolLimited };
-			}
-			const executed = await this.#redeemConsentedResets(provider, "blocked", plan.actions, coordinator);
-			return {
-				restored: executed.restoredCredentialIds.length > 0,
-				restoredCredentialIds: executed.restoredCredentialIds,
-				poolLimited: poolLimited || executed.poolLimited,
-			};
-		})()
-			.catch((error): ResetRecoveryResult => {
-				logger.warn("auto-reset: blocked pass failed", { provider, account: accountKey, error: String(error) });
-				return { restored: false };
-			})
-			.finally(() => coordinator.inFlightByAccount.delete(accountKey));
-		coordinator.inFlightByAccount.set(accountKey, run);
-		return run;
-	}
-
-	/**
-	 * One process-wide salvage sweep handles both providers, but plans and asks
-	 * consent independently. Last-chance expiry checks remain active even with
-	 * the broader salvage horizon disabled. Every candidate is refreshed through
-	 * its live listing before spend; a failed listing cannot fall back to stale usage.
-	 * Claude finds its candidates in the usage reports' reset inventory first, so a
-	 * sweep with nothing to salvage lists no Claude account.
-	 */
-	#maybeScheduleResetSweep(reports: UsageReport[]): void {
-		const coordinator = this.#resetCoordinator;
-		const codexEnabled =
-			resetWindowsEnabled(resetWindowModes("openai-codex", this.settings)) &&
-			reports.some(report => report.provider === "openai-codex");
-		const claudeEnabled =
-			resetWindowsEnabled(resetWindowModes("anthropic", this.settings)) &&
-			reports.some(report => report.provider === "anthropic");
-		if (!codexEnabled && !claudeEnabled) return;
-		if (coordinator.sweepInFlight || coordinator.inFlightByAccount.size > 0) return;
-		const now = Date.now();
-		if (now - coordinator.lastSweepAt < SWEEP_MIN_INTERVAL_MS) return;
-		coordinator.sweepInFlight = true;
-		coordinator.lastSweepAt = now;
-		coordinator.sweepPromise = (async () => {
-			if (codexEnabled) {
-				try {
-					const statuses = await this.listResetCredits(AbortSignal.timeout(10_000), "openai-codex");
-					const effectiveReports = overlayLiveResetCredits(reports, statuses);
-					const identity = this.#modelRegistry.authStorage.oauth.identity("openai-codex", this.sessionId);
-					const plan = this.#planCodexResets("sweep", effectiveReports, identity, coordinator);
-					await this.#redeemConsentedResets("openai-codex", "sweep", plan.actions, coordinator);
-				} catch (error) {
-					logger.warn("codex-auto-reset: salvage listing failed", { error: String(error) });
-				}
-			}
-			if (claudeEnabled) {
-				try {
-					const accounts = this.#modelRegistry.authStorage.oauth.accounts("anthropic", this.sessionId);
-					const candidates = this.#planClaudeResets(
-						"sweep",
-						reports,
-						claudeResetStatusesFromReports(accounts, reports),
-						coordinator,
-					);
-					const plan =
-						candidates.actions.length > 0
-							? this.#planClaudeResets(
-									"sweep",
-									reports,
-									await this.listResetCredits(AbortSignal.timeout(10_000), "anthropic"),
-									coordinator,
-								)
-							: candidates;
-					if (plan.actions.length > 0) {
-						await this.#redeemConsentedResets("anthropic", "sweep", plan.actions, coordinator);
-					}
-				} catch (error) {
-					logger.warn("claude-auto-reset: salvage listing failed", { error: String(error) });
-				}
-			}
-		})()
-			.catch(error => logger.warn("reset salvage sweep failed", { error: String(error) }))
-			.finally(() => {
-				coordinator.sweepInFlight = false;
-			});
 	}
 
 	/**

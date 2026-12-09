@@ -1,9 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import {
-	buildTransformedCodexRequestBody,
-	convertCodexResponsesMessages,
-	convertOpenAICodexResponsesTools,
-} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { encodeResponse, encodeStream, parseRequest } from "@oh-my-pi/pi-ai/providers/openai-responses-server";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import type { ResponseInput } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
@@ -11,7 +6,6 @@ import type { AssistantMessage, AssistantMessageEvent, Context, ModelSpec, ToolC
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import capturedCodex0154Tools from "./fixtures/codex-0154-additional-tools.json" with { type: "json" };
-import { createCodexModel } from "./helpers";
 import { assistant, eventsFor, readSse, type SseFrame, startMockGateway, streamOf, usage } from "./helpers/tai7";
 
 const responsesModel = (id: string, spec: Partial<ModelSpec<"openai-responses">> = {}) =>
@@ -38,7 +32,7 @@ const responsesAssistant = (content: AssistantMessage["content"], overrides: Par
 		timestamp: 1_700_000_000_000,
 		...overrides,
 	});
-const astra = () => createCodexModel("gpt-6-astra", { applyPatchToolType: "freeform" });
+const astra = () => responsesModel("gpt-6-astra", { applyPatchToolType: "freeform" });
 
 interface ResponsesItem {
 	type: string;
@@ -529,7 +523,7 @@ describe("openai-responses parseRequest", () => {
 		expect(replay).toEqual([nativeItem]);
 	});
 
-	it("replays Codex 0.154 additional_tools in original input order without top-level tools", () => {
+	it("keeps Codex 0.154 additional_tools as history items without top-level tools", () => {
 		const additionalToolsItem = capturedCodex0154Tools.additional_tools[0]!;
 		const parsed = parseRequest({
 			model: capturedCodex0154Tools.model,
@@ -537,16 +531,17 @@ describe("openai-responses parseRequest", () => {
 			tool_choice: capturedCodex0154Tools.tool_choice,
 			parallel_tool_calls: capturedCodex0154Tools.parallel_tool_calls,
 		});
-		expect(convertOpenAICodexResponsesTools(parsed.context.tools ?? [], astra())).toEqual([]);
-		const replayed = convertCodexResponsesMessages(astra(), parsed.context);
-		expect(replayed.filter(item => item.type === "additional_tools")).toHaveLength(1);
+		expect(parsed.context.tools).toBeUndefined();
 		// JSON import widens literals (`role: string`); compare values, not the wire union.
-		expect(replayed[0] as unknown).toEqual(additionalToolsItem);
+		expect(parsed.context.messages.map(message => message.role)).toEqual(["developer", "user"]);
+		expect(parsed.context.messages[0]).toMatchObject({
+			providerPayload: { type: "openaiResponsesHistory", items: [additionalToolsItem as unknown] },
+		});
 	});
 
 	it.each(["none", "required"] as const)(
 		"keeps tool_choice %s when tools arrive only as additional_tools",
-		async toolChoice => {
+		toolChoice => {
 			const parsed = parseRequest({
 				model: capturedCodex0154Tools.model,
 				input: [
@@ -557,9 +552,6 @@ describe("openai-responses parseRequest", () => {
 			});
 			expect(parsed.context.tools).toBeUndefined();
 			expect(parsed.options.toolChoice).toBe(toolChoice);
-			const body = await buildTransformedCodexRequestBody(astra(), parsed.context, { toolChoice });
-			expect(body.tool_choice).toBe(toolChoice);
-			expect(body.input?.some(item => item.type === "additional_tools")).toBe(true);
 		},
 	);
 
@@ -573,10 +565,10 @@ describe("openai-responses parseRequest", () => {
 			model: "gpt-6-astra",
 			input: [declare("functions"), { type: "message", role: "user", content: "hi" }, declare("clock")],
 		});
-		expect(convertCodexResponsesMessages(astra(), parsed.context)).toMatchObject([
-			declare("functions"),
+		expect(parsed.context.messages).toMatchObject([
+			{ role: "developer", providerPayload: { items: [declare("functions")] } },
 			{ role: "user" },
-			declare("clock"),
+			{ role: "developer", providerPayload: { items: [declare("clock")] } },
 		]);
 	});
 
@@ -592,7 +584,7 @@ describe("openai-responses parseRequest", () => {
 		]);
 		const frames = await encodeFrames(message, eventsFor(message, { argumentDeltas: false }));
 		expect(itemsOf(frames, "custom_tool_call")).toMatchObject([wireCall, wireCall]);
-		expect(convertCodexResponsesMessages(astra(), parsed.context)).toMatchObject([
+		expect(replayInput(parsed.context, astra())).toMatchObject([
 			{ ...wireCall, input: roundtrip[0]!.input },
 			{
 				type: "custom_tool_call_output",
@@ -619,9 +611,7 @@ describe("openai-responses parseRequest", () => {
 		if (message?.role !== "assistant") throw new Error("expected assistant function call");
 		expect(encodeResponse(message, "gpt-6-astra").output).toEqual([{ ...call, status: "completed" }]);
 		expect(
-			convertCodexResponsesMessages(createCodexModel("gpt-6-astra"), parsed.context).find(
-				item => item.type === "function_call",
-			),
+			replayInput(parsed.context, responsesModel("gpt-6-astra")).find(item => item.type === "function_call"),
 		).toMatchObject({ call_id: "call_wait", name: "wait", namespace: "functions" });
 	});
 });

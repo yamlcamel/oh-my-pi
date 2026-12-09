@@ -1,7 +1,6 @@
 import type { Api, AssistantMessage, ImageContent, Model } from "@oh-my-pi/pi-ai";
 import { renderDemotedThinking } from "@oh-my-pi/pi-ai/dialect/demotion";
 import { isFactoryDroidGeminiWire, keepsFactoryGeminiReasoning } from "@oh-my-pi/pi-ai/providers/factory-droid/gemini";
-import { ollamaChatDropsOwnThinking } from "@oh-my-pi/pi-ai/providers/ollama";
 import {
 	completionsDropsOwnThinking,
 	getReasoningOpaqueReplay,
@@ -358,7 +357,6 @@ export class Tokenizer {
 	readonly #filtersReasoningHistory: boolean;
 	/** Which turns the reader's encoder rebuilds a stripped reasoning item for, carrying the thinking text. */
 	readonly #rebuiltThinkingTurns: RebuiltThinkingTurns | null;
-	readonly #dropsOllamaThinking: boolean;
 	readonly #dropsCompletionsThinking: boolean;
 	readonly #opaqueReplayPolicy: "none" | "optional" | "always";
 	/** Claude's own API and prefix-bound hosts keep another model's signature from their deployment. */
@@ -410,7 +408,6 @@ export class Tokenizer {
 		this.#model = modelIdentity(model);
 		this.#filtersReasoningHistory = filtersReasoningHistory(model);
 		this.#rebuiltThinkingTurns = rebuiltThinkingTurns(model);
-		this.#dropsOllamaThinking = ollamaChatDropsOwnThinking(model);
 		this.#dropsCompletionsThinking = completionsDropsOwnThinking(model);
 		this.#opaqueReplayPolicy = opaqueReplayPolicy(model);
 		const compat = model?.compat;
@@ -697,12 +694,6 @@ export class Tokenizer {
 			return rebuilt ? natives.ThinkingReplay.Text : natives.ThinkingReplay.Dropped;
 		}
 		const reader = this.#reasoningReader;
-		if (reader?.api === "ollama-chat") {
-			// `transformMessages` drops another model's empty thinking and demotes
-			// the rest to visible text; only the reader's own thinking stays native.
-			if (!isSameModelTurn(message, reader)) return natives.ThinkingReplay.Demoted;
-			if (this.#dropsOllamaThinking) return natives.ThinkingReplay.Dropped;
-		}
 		// Chat-completions drops its own thinking unless LiteLLM replays it in
 		// `thinking_blocks` or signed `reasoning_details` text replays with it.
 		if (this.#dropsCompletionsThinking && reader !== undefined && isSameModelTurn(message, reader)) {
@@ -748,7 +739,6 @@ export class Tokenizer {
 			filtersReasoningHistory(model) === this.#filtersReasoningHistory &&
 			rebuiltThinkingTurns(model) === this.#rebuiltThinkingTurns &&
 			resolveThinkingReplayTokens(model ?? {}) === this.thinkingReplayTokens &&
-			ollamaChatDropsOwnThinking(model) === this.#dropsOllamaThinking &&
 			completionsDropsOwnThinking(model) === this.#dropsCompletionsThinking &&
 			opaqueReplayPolicy(model) === this.#opaqueReplayPolicy &&
 			(options?.nativeHistoryReplay ?? true) === this.nativeHistoryReplay

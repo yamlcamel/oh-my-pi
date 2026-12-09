@@ -78,7 +78,7 @@ describe("snapcompact archive overflow", () => {
 
 	it("keeps the latest user instruction for a reader without image input when frames overflow the budget", async () => {
 		const sessionManager = overflowingSession();
-		const textOnly: Model = { ...getBundledModel("anthropic", "claude-opus-5-5")!, input: ["text"] };
+		const textOnly: Model = { ...getBundledModel("github-copilot", "claude-opus-5.5")!, input: ["text"] };
 		const { session } = harness.createTestSession({ model: textOnly, sessionManager });
 		const messages = sessionManager.buildSessionContext({ maxFrameDataBytes: FRAME_DATA.length }).messages;
 

@@ -11,10 +11,6 @@ import {
 	isProviderEnabled,
 	setDisabledProviders,
 } from "@oh-my-pi/pi-coding-agent/capability";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { BeforeSubagentSpawnEvent } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import {
@@ -24,7 +20,6 @@ import {
 import * as planHandoff from "@oh-my-pi/pi-coding-agent/plan-mode/plan-handoff";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
-import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
 
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import { createEvalCustomTools } from "@oh-my-pi/pi-coding-agent/task/eval-tools";
@@ -907,46 +902,5 @@ describe("per-call model preflight", () => {
 		await expect(resolveEffectiveSubagentPolicy(call)).rejects.toThrow(
 			'Per-call model mock/target is not approved for agent "worker"',
 		);
-	});
-});
-
-describe("session upstream routing inheritance", () => {
-	it("preserves @upstream provider pinning on inherited subagent models", async () => {
-		const ROUTED = "openrouter/z-ai/glm-4.7@cerebras";
-		const routedModel = parseModelPattern(ROUTED, [getBundledModel("openrouter", "z-ai/glm-4.7")!]).model;
-
-		using dir = TempDir.createSync("omp-subagent-upstream-");
-		const authStorage = await AuthStorage.create(dir.join("auth.db"));
-		authStorage.keys.setRuntime("openrouter", "test-key");
-		const { session: parentSession } = await sdkModule.createAgentSession({
-			cwd: dir.path(),
-			authStorage,
-			settings: Settings.isolated({ "task.isolation.enabled": false }),
-			sessionManager: SessionManager.inMemory(dir.path()),
-			model: routedModel,
-			enableMCP: false,
-			enableLsp: false,
-			hasUI: false,
-		});
-
-		try {
-			const dispatched = captureDispatch({ agent: "task" });
-			const taskResult = await parentSession.getToolByName("task")!.execute("call-1", {
-				i: "run worker",
-				context: "test",
-				tasks: [{ name: "Worker", solutionSpace: "single", steps: ["do work"] }],
-			});
-			expect(taskResult.isError).toBeFalsy();
-			const manager = parentSession.asyncJobManager;
-			const job = manager?.getJob("Worker");
-			if (!manager || !job) throw new Error("Worker was not scheduled");
-			manager.acknowledgeDeliveries([job.id]);
-			await job.promise;
-			expect(job.status, job.errorText).toBe("completed");
-			expect(dispatched).toHaveLength(1);
-			expect(dispatched[0]).toMatchObject({ modelOverride: [ROUTED], parentActiveModelPattern: ROUTED });
-		} finally {
-			await parentSession.dispose();
-		}
 	});
 });

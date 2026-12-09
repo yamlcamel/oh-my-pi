@@ -62,8 +62,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const sol = () => bundledModel("openai-codex", "gpt-5.6-sol");
-const sonnet = () => bundledModel("anthropic", "claude-sonnet-4-5");
+// Relabeled onto the OpenAI service-tier family, which owns the `scale` and `flex` tiers.
+const sol = (): Model => ({ ...bundledModel("github-copilot", "gpt-5.6-sol"), provider: "openai" });
+const sonnet = () => bundledModel("github-copilot", "claude-sonnet-4.5");
 
 function preloaded(extensionPath: string, toolPath: string) {
 	const preloadedExtensionPaths = [extensionPath];
@@ -206,13 +207,13 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 		const fake = yieldingSession();
 		const appendSessionInit = vi.spyOn(fake.session.sessionManager, "appendSessionInit");
 		// A nested spawn's owner is a parent subagent whose advisor role overrides the root's.
-		const settings = Settings.isolated({ modelRoles: { advisor: "anthropic/claude-sonnet-4-5" } });
+		const settings = Settings.isolated({ modelRoles: { advisor: "github-copilot/claude-sonnet-4.5" } });
 
 		const { forwarded } = await spawnWith({ settings, agent: { ...taskAgent, advisor: "@advisor:high" } }, fake);
 
-		expect(forwarded?.settings?.getModelRole("advisor")).toBe("anthropic/claude-sonnet-4-5:high");
+		expect(forwarded?.settings?.getModelRole("advisor")).toBe("github-copilot/claude-sonnet-4.5:high");
 		expect(appendSessionInit).toHaveBeenCalledWith(
-			expect.objectContaining({ advisor: "anthropic/claude-sonnet-4-5:high" }),
+			expect.objectContaining({ advisor: "github-copilot/claude-sonnet-4.5:high" }),
 		);
 	});
 

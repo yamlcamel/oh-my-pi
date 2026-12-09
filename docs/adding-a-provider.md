@@ -18,9 +18,8 @@ A built-in provider is described in two halves:
   when the declarative engines cannot express the behavior.
 
 **Scope.** This is for a provider that reuses an existing wire API
-(`openai-completions`, `openai-responses`, `anthropic-messages`,
-`google-generative-ai`, …). Dispatch keys on `model.api`, not just
-`model.provider`. A new built-in wire protocol also needs its transport and
+(`openai-completions`, `openai-responses`, `anthropic-messages`). Dispatch keys on `model.api`, not
+just `model.provider`. A new built-in wire protocol also needs its transport and
 registration in `packages/ai/src/providers/register-builtins.ts`, dispatch in
 `stream.ts`, reserved API registration in `api-registry.ts`, and catalog API
 and compat/compiler definitions. Extensions can instead register a custom API.
@@ -49,12 +48,9 @@ factory only if the provider supports model listing.
    There is no hand-maintained `ALL` array or per-provider definition file in
    `packages/ai/src/registry/`.
 4. **If models are discoverable, add a factory to `MODEL_MANAGER_FACTORIES`**
-   in `packages/catalog/src/provider-models/descriptors.ts`. A simple
-   OpenAI-compatible gateway can call the exported
-   `createSimpleOpenAICompletionsOptions(providerId, baseUrl, config)` from
-   `provider-models/openai-compat.ts`. A KDL `discovery` node alone does not
-   create a runtime factory. The bespoke Google OAuth and Codex managers are
-   constructed by the coding-agent runtime instead.
+   in `packages/catalog/src/provider-models/descriptors.ts` (existing
+   factories live in `provider-models/openai-compat.ts` and `special.ts`). A
+   KDL `discovery` node alone does not create a runtime factory.
 5. **Regenerate compiled rules and the bundled catalog.** From the repo root,
    run `bun run gen:compat`, then `bun run gen:models` with the discovery
    credentials needed by the provider. `gen:compat` writes
@@ -91,9 +87,9 @@ auth "my-gateway" {
 
 The endpoint, limits, modalities, and per-million-token prices above are example
 values; use the provider's verified deployment contract. Examples under
-`packages/catalog/src/compat/rules/auth/` include `deepinfra.kdl` for API-key
-login with inference validation, `anthropic.kdl` for a declarative
-authorization-code flow, and `github-copilot.kdl` for a custom flow.
+`packages/catalog/src/compat/rules/auth/` include `stencil.kdl` for a declarative
+authorization-code flow, `factory-droid.kdl` for a declarative device-code flow,
+and `github-copilot.kdl` for a custom flow.
 
 ## Field reference
 
@@ -107,7 +103,7 @@ authorization-code flow, and `github-copilot.kdl` for a custom flow.
 | `allow-unauthenticated #true`               | Allows runtime discovery-manager creation without credentials. Does not by itself make hosted inference keyless.                                                                                                                         |
 | `dynamic-models-authoritative #true`        | Successful discovery replaces bundled provider models rather than retaining fallback-only IDs.                                                                                                                                           |
 | `skip-cross-provider-reference-fills #true` | Prevents generation from borrowing reasoning, modalities, and limits from same-ID rows on other providers.                                                                                                                               |
-| `keep-bundled-names #true`                  | Runtime discovery and its cache keep a bundled row's display name instead of the live one, so a model's name does not change once discovery lands. For hosts whose live names are slug-like (`openai-codex`).                            |
+| `keep-bundled-names #true`                  | Runtime discovery and its cache keep a bundled row's display name instead of the live one, so a model's name does not change once discovery lands. For hosts whose live names are slug-like.                                          |
 | `discovery label="…"`                       | Enables catalog generation for an entry with a discovery factory. Optional `oauth-provider`, `allow-unauthenticated`, and child `env` select generation credentials/policy.                                                              |
 | `seed api="…" base-url="…"`                 | Defines reviewed model rows; individual rows may override API and base URL. Each row needs `name`, `reasoning`, `input`, `cost`, and `limits`.                                                                                           |
 | Seed `bundle` / `precedence`                | `bundle="always"` is the default; `"fallback"` omits seeds after authoritative discovery, and `"empty"` emits them only if the provider has no rows. Default `precedence="upstream"` lets upstream rows win; `"seed"` pins the seed row. |
@@ -156,7 +152,8 @@ format for built-ins.
 - Heavy provider-local OAuth modules belong under `registry/oauth/` and must be
   reached through lazy hook imports, not eager registry imports.
 - Request/model/discovery shaping that truly needs code belongs in a
-  `ProviderTransport` and an entry in `registry.ts`'s `TRANSPORTS` table. Hooks
+  `ProviderTransport` (`registry/build.ts`) passed to `buildProviderDefinition`
+  from `registry.ts`. Hooks
   include `prepareModel`, `prepareRequest`, `mapSimpleOptions`, and
   `prepareModelDiscovery`.
 - Extensions register an `OAuthProviderInterface` through

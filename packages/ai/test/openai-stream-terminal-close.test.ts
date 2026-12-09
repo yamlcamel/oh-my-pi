@@ -4,9 +4,20 @@ import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-response
 import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
 import { mockFetch } from "./helpers/fetch-mock";
 import { userContext, gpt4oMini, chunk, deltaChunk } from "./helpers/tai8";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
-const responsesModel = getBundledModel<"openai-responses">("openai", "gpt-5-mini");
+const responsesModel = buildModel({
+	id: "gpt-5-mini",
+	name: "GPT-5 mini",
+	api: "openai-responses",
+	provider: "openai",
+	baseUrl: "https://api.openai.com/v1",
+	reasoning: true,
+	input: ["text", "image"],
+	cost: { input: 0.25, output: 2, cacheRead: 0.025, cacheWrite: 0 },
+	contextWindow: 400_000,
+	maxTokens: 128_000,
+});
 const context = userContext("Say hello");
 const update = deltaChunk({ role: "assistant", content: "Hello" });
 const stop = deltaChunk({}, "stop");

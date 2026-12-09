@@ -38,7 +38,6 @@ export type WebSearchGrounding = "anthropic" | "openai";
 export const RUNNER_APIS = [
 	"local-inference",
 	"web-search",
-	"openai-decisions",
 	"openai-images",
 	"openai-speech",
 	"openai-embeddings",
@@ -47,7 +46,6 @@ export const RUNNER_APIS = [
 /** Kind each single-purpose runner API serves; `local-inference` hosts several kinds. */
 export const RUNNER_API_KINDS: Record<Exclude<(typeof RUNNER_APIS)[number], "local-inference">, ModelKind> = {
 	"web-search": "search",
-	"openai-decisions": "judge",
 	"openai-images": "image",
 	"openai-speech": "tts",
 	"openai-embeddings": "embedding",
@@ -1762,24 +1760,6 @@ export interface Model<TApi extends Api = Api> {
 	 * `options.isOAuth = true` for the underlying provider call.
 	 */
 	isOAuth?: boolean;
-	/**
-	 * Amazon Bedrock Guardrail id or ARN attached to every Converse request for
-	 * this model. Set from `providers.amazon-bedrock.guardrailIdentifier`; the
-	 * streaming layer forwards it as `options.guardrailIdentifier` so accounts
-	 * that gate `bedrock:InvokeModel*` on the `bedrock:GuardrailIdentifier`
-	 * condition key stop returning an explicit deny.
-	 */
-	guardrailIdentifier?: string;
-	/** Bedrock guardrail version. Defaults to `"DRAFT"` at request time when unset. */
-	guardrailVersion?: string;
-	/** Bedrock guardrail trace verbosity. */
-	guardrailTrace?: "enabled" | "disabled" | "enabled_full";
-	/**
-	 * Bedrock invocation-log tags attached to every Converse request for this
-	 * model. Set from `providers.<provider>.requestMetadata`; the Bedrock
-	 * transport reads it directly and validates it against AWS's limits.
-	 */
-	requestMetadata?: Record<string, string>;
 }
 
 /**

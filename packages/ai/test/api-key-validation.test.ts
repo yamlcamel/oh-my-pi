@@ -7,11 +7,7 @@ import {
 	validateApiKeyAgainstModelsEndpoint,
 	validateOpenAICompatibleApiKey,
 } from "../src/registry/api-key-validation";
-import { getProviderDefinition } from "../src/registry/registry";
 import type { FetchImpl } from "../src/types";
-
-const loginQianfan = getProviderDefinition("qianfan")?.login;
-if (!loginQianfan) throw new Error("Qianfan login is not registered");
 
 type Validator = (fetch: FetchImpl) => Promise<void>;
 
@@ -95,21 +91,19 @@ describe("model-denied 401 triage", () => {
 			Response.json({ error: { code, message, type: "invalid_request_error" } }, { status: 401 });
 	const modelDenied = rejection("invalid_model", denied);
 
-	function qianfanValidator(fetch: FetchImpl, tolerateModelDenied?: boolean) {
+	function scopedValidator(fetch: FetchImpl, tolerateModelDenied?: boolean) {
 		return validateOpenAICompatibleApiKey({
-			provider: "qianfan",
-			apiKey: "bce-v3/ALTAK-test",
-			baseUrl: "https://qianfan.baidubce.com/v2",
-			model: "deepseek-v3.2",
+			provider: "scoped-provider",
+			apiKey: "scoped-test-key",
+			baseUrl: "https://scoped.example.test/v2",
+			model: "test-model",
 			fetch,
 			tolerateModelDenied,
 		});
 	}
 
-	it("tolerates model denial for a valid scoped key, including on Qianfan login", async () => {
-		await expect(qianfanValidator(modelDenied, true)).resolves.toBeUndefined();
-		const key = "bce-v3/ALTAK-valid-model-scoped-key";
-		await expect(loginQianfan({ onPrompt: async () => key, fetch: modelDenied })).resolves.toBe(key);
+	it("tolerates model denial for a valid scoped key", async () => {
+		await expect(scopedValidator(modelDenied, true)).resolves.toBeUndefined();
 	});
 
 	it.each([
@@ -118,10 +112,10 @@ describe("model-denied 401 triage", () => {
 	] as const)(
 		"surfaces %s when model denial is not tolerated or the key is invalid",
 		async (code, message, tolerate) => {
-			const error = await captureError(() => qianfanValidator(rejection(code, message), tolerate));
+			const error = await captureError(() => scopedValidator(rejection(code, message), tolerate));
 			expect(error).toBeInstanceOf(ProviderHttpError);
 			expect(error).toMatchObject({ status: 401, code });
-			expect(error.message).toContain("qianfan API key validation failed (401)");
+			expect(error.message).toContain("scoped-provider API key validation failed (401)");
 			expect(error.message).toContain(message);
 		},
 	);

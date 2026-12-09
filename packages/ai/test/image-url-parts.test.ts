@@ -3,12 +3,10 @@
 // Undecorated blocks keep the inline base64 forms byte-for-byte.
 import { describe, expect, it } from "bun:test";
 import { convertAnthropicMessages } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { convertMessages as convertGoogleMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
 import { convertResponsesInputContent } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import type { ImageContent, Model, ProviderFileReference } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { assistantMessage, gpt4oMini, toolResult } from "./helpers/tai8";
-import { scriptedChat, userMessage } from "./helpers/uai7";
+import type { ImageContent, ProviderFileReference } from "@oh-my-pi/pi-ai/types";
+import { gpt4oMini } from "./helpers/tai8";
+import { scriptedChat, testModel, userMessage } from "./helpers/uai7";
 
 const PNG_B64 = Buffer.from("not-actually-a-png, but bytes are opaque here").toString("base64");
 const BLOB_URL = "https://blobs.example.com/0123456789abcdef0123456789abcdef.png";
@@ -16,8 +14,13 @@ const image: ImageContent = { type: "image", data: PNG_B64, mimeType: "image/png
 const decorated = { ...image, url: BLOB_URL };
 const text = { type: "text", text: "what is in these?" } as const;
 const images = [text, decorated, image];
-const anthropic = getBundledModel("anthropic", "claude-sonnet-4-5") as Model<"anthropic-messages">;
-const google = getBundledModel("google", "gemini-2.5-flash") as Model<"google-generative-ai">;
+const anthropic = testModel({
+	id: "claude-sonnet-4-5",
+	api: "anthropic-messages",
+	provider: "anthropic",
+	baseUrl: "https://api.anthropic.com",
+	input: ["text", "image"],
+});
 const providerImage = (providerFile: ProviderFileReference) => ({ ...decorated, providerFile });
 
 function anthropicImages(...inputs: ImageContent[]) {
@@ -55,47 +58,12 @@ describe("image url parts", () => {
 		});
 	});
 
-	it("google prefers its provider file over the url and base64 payload", () => {
-		const uri = "https://generativelanguage.googleapis.com/v1/files/abc";
-		const contents = convertGoogleMessages(google, {
-			messages: [userMessage([text, providerImage({ provider: "google", uri })])],
-		});
-
-		expect(contents[0].parts?.find(part => part.fileData !== undefined)).toEqual({
-			fileData: {
-				fileUri: "https://generativelanguage.googleapis.com/v1/files/abc",
-				mimeType: "image/png",
-			},
-		});
-	});
-
 	it("responses input uses the url as image_url and a data URI otherwise", () => {
 		const converted = convertResponsesInputContent(images, true, true);
 
 		const imageParts = (converted ?? []).flatMap(part => (part.type === "input_image" ? [part] : []));
 		expect(imageParts[0].image_url).toBe(BLOB_URL);
 		expect(imageParts[1].image_url).toBe(`data:image/png;base64,${PNG_B64}`);
-	});
-
-	it("google emits fileData for decorated blocks in user turns and tool results", () => {
-		const id = "call_1";
-		const call = assistantMessage([{ type: "toolCall", id, name: "screenshot", arguments: {} }], {
-			api: google.api,
-			provider: google.provider,
-			model: google.id,
-		});
-		const result = toolResult(id, "", { toolName: "screenshot", content: [decorated] });
-		const contents = convertGoogleMessages(google, { messages: [userMessage(images), call, result] });
-
-		const userParts = contents[0].parts ?? [];
-		expect(userParts).toContainEqual({ fileData: { fileUri: BLOB_URL, mimeType: "image/png" } });
-		expect(userParts).toContainEqual({ inlineData: { mimeType: "image/png", data: PNG_B64 } });
-
-		const trailingParts = contents.flatMap(content => content.parts ?? []);
-		const fileDataParts = trailingParts.filter(part => part.fileData !== undefined);
-		// User turn + tool result each carry the decorated block as fileData.
-		expect(fileDataParts).toHaveLength(2);
-		expect(fileDataParts[1].fileData).toEqual({ fileUri: BLOB_URL, mimeType: "image/png" });
 	});
 
 	it("completions sends the url in image_url content parts", async () => {

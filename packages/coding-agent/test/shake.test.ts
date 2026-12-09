@@ -13,11 +13,10 @@ import type {
 	Usage,
 	UserMessage,
 } from "@oh-my-pi/pi-ai";
-import { type AgyConnection, AgyHost } from "@oh-my-pi/pi-ai/providers/antigravity-cli/host";
-import { StepWriter } from "@oh-my-pi/pi-ai/providers/antigravity-cli/step-writer";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -40,7 +39,6 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { SessionStatsTracker } from "@oh-my-pi/pi-coding-agent/session/session-stats";
 import { formatShakeSummary } from "@oh-my-pi/pi-coding-agent/session/compaction";
 import { TempDir } from "@oh-my-pi/pi-utils";
-import type { ContentBlock } from "@oh-my-pi/pi-utils/acp";
 
 const usage: Usage = {
 	input: 16,
@@ -61,8 +59,21 @@ function bundled(provider: string, id: string): Model {
 	return model;
 }
 
-const SONNET = bundled("anthropic", "claude-sonnet-4-5");
-const GLM47 = bundled("openrouter", "z-ai/glm-4.7");
+const SONNET = bundled("github-copilot", "claude-sonnet-4.5");
+const GPT52 = bundled("github-copilot", "gpt-5.2");
+/** A Responses host that replays native history on every request. */
+const RESPONSES_MODEL = buildModel({
+	id: "responses-model",
+	name: "Responses model",
+	api: "openai-responses",
+	provider: "responses-host",
+	baseUrl: "https://api.example.com/v1",
+	reasoning: true,
+	input: ["text"],
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	contextWindow: 200_000,
+	maxTokens: 32_000,
+});
 
 function assistant(
 	content: AssistantMessage["content"],
@@ -134,7 +145,7 @@ describe("AgentSession shake", () => {
 	beforeEach(async () => {
 		tempDir = TempDir.createSync("pi-shake-");
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "testauth.db"));
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		sessionManager = SessionManager.create(tempDir.path(), tempDir.path());
 		events = [];
 		const agent = new Agent({ initialState: { model: SONNET, systemPrompt: ["Test"], tools: [], messages: [] } });
@@ -542,7 +553,7 @@ describe("AgentSession shake", () => {
 		});
 
 		it("durably clears a surviving continuity note after its typed thinking was already shaken", async () => {
-			const model = bundled("openai", "gpt-5.2");
+			const model = GPT52;
 			session.agent.setModel(model);
 			const quote = "interrupted reasoning ".repeat(80);
 			const noteId = sessionManager.appendCustomMessageEntry(INTERRUPTED_THINKING_MESSAGE_TYPE, quote, false);
@@ -582,7 +593,7 @@ describe("AgentSession shake", () => {
 		it.each([true, false])(
 			"credits the quote only if replayed, not the demoted copy (eligible: %s)",
 			async eligible => {
-				const model = eligible ? bundled("openai", "gpt-5.2") : SONNET;
+				const model = eligible ? GPT52 : SONNET;
 				session.agent.setModel(model);
 				const reasoning = "my unfinished thought ".repeat(40);
 				sessionManager.appendMessage(
@@ -642,7 +653,7 @@ describe("AgentSession shake", () => {
 		});
 
 		it("does not credit thinking that the Responses request replays from native history", async () => {
-			const model = bundled("openrouter", "z-ai/glm-5.3-flash");
+			const model = RESPONSES_MODEL;
 			session.agent.setModel(model);
 			const prior = nativeTurn(
 				model,
@@ -683,142 +694,59 @@ describe("AgentSession shake", () => {
 			// A warmed-then-closed session: cold, but nothing in the items is bound to a connection.
 			{
 				name: "plaintext reasoning in a cold session",
-				model: bundled("openai", "gpt-5"),
+				model: bundled("github-copilot", "gpt-5"),
 				cold: true,
 				items: [
 					{ type: "reasoning", summary: [], content: [{ type: "reasoning_text", text: "plaintext reasoning" }] },
 					answerItem("answer", undefined),
 				],
 			},
-		])("reports replayed thinking of $name as kept and rewrites nothing", async ({ items, model = GLM47, cold }) => {
-			if (cold) {
-				const state: ProviderSessionState & { nativeHistoryReplayWarmed: boolean } = {
-					close: () => {},
-					nativeHistoryReplayWarmed: false,
-				};
-				session.agent.providerSessionState = new Map<string, ProviderSessionState>([
-					["openai-responses:openai", state],
-				]);
-			}
-			session.agent.setModel(model);
-			const replayed = nativeTurn(model, "reasoning the payload replays ".repeat(1_000), "answer", items, {
-				timestamp: Date.now() - 1,
-			});
-			sessionManager.appendMessage(replayed);
-			sessionManager.appendMessage(
-				assistant([{ type: "text", text: "latest answer" }], { usage: ANCHOR_USAGE }, model),
-			);
-			syncAgent();
-			expect(session.getContextUsage()?.tokens).toBe(20_000);
-			const contentBefore = structuredClone(replayed.content);
-			const spies = [
-				vi.spyOn(sessionManager, "rewriteEntries"),
-				vi.spyOn(session.agent, "replaceMessages"),
-				vi.spyOn(SessionStatsTracker.prototype, "recordAnchoredHistoryRewrite"),
-			];
-
-			const result = await session.shake("thinking");
-
-			expect(result).toMatchObject({ thinkingBlocksDropped: 0, thinkingBlocksKept: 1, tokensFreed: 0 });
-			expect(replayed.content).toEqual(contentBefore);
-			expect(session.getContextUsage()?.tokens).toBe(20_000);
-			// No rewrite at all: the transcript is what the wire already sends.
-			for (const spy of spies) expect(spy).not.toHaveBeenCalled();
-			// The wording is not part of this contract: it must say blocks were kept and must not claim a drop.
-			const summary = formatShakeSummary(result);
-			expect(summary).toContain("1 thinking block");
-			expect(summary).toContain("kept");
-			expect(summary).not.toContain("Dropped");
-		});
-
-		it("keeps live Antigravity thinking and sends only the next user message after block elisions", async () => {
-			const model = bundled("antigravity-cli", "gemini-4-neon");
-			session.agent.setModel(model);
-			const conversationId = crypto.randomUUID();
-			const prompts: ContentBlock[][] = [];
-			const stopped = Promise.withResolvers<number>();
-			const host = new AgyHost(tempDir.path(), {
-				startTransport: async options => {
-					const connection: AgyConnection = {
-						signal: new AbortController().signal,
-						initialize: async () => ({ protocolVersion: 1 }),
-						newSession: async () => ({ sessionId: conversationId }),
-						loadSession: async () => ({}),
-						closeSession: async () => ({}),
-						setSessionConfigOption: async () => ({ configOptions: [] }),
-						cancel: async () => {},
-						prompt: async ({ prompt, sessionId }) => {
-							prompts.push(prompt);
-							options.onUpdate({
-								sessionId,
-								update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "reasoning" } },
-							});
-							options.onUpdate({
-								sessionId,
-								update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "answer" } },
-							});
-							return { stopReason: "end_turn" };
-						},
+		])(
+			"reports replayed thinking of $name as kept and rewrites nothing",
+			async ({ items, model = RESPONSES_MODEL, cold }) => {
+				if (cold) {
+					const state: ProviderSessionState & { nativeHistoryReplayWarmed: boolean } = {
+						close: () => {},
+						nativeHistoryReplayWarmed: false,
 					};
-					return { connection, exited: stopped.promise, close: () => stopped.resolve(0) };
-				},
-			});
-			session.agent.providerSessionState?.set(`antigravity-acp:test:${session.sessionId}`, host);
-			const step = async () => {
-				const writer = new StepWriter(model, new AssistantMessageEventStream());
-				const messages = convertToLlm(sessionManager.buildSessionContext().messages, model);
-				await host.step(model, { messages }, {}, writer);
-				return writer.output;
-			};
-			try {
-				sessionManager.appendMessage(userText("start\n```ts\nconst old = true;\n```"));
-				sessionManager.appendCustomMessageEntry("notice", "<notice>\nold instructions\n</notice>", false);
-				const answer = await step();
-				sessionManager.appendMessage(answer);
+					session.agent.providerSessionState = new Map<string, ProviderSessionState>([
+						["openai-responses:openai", state],
+					]);
+				}
+				session.agent.setModel(model);
+				const replayed = nativeTurn(model, "reasoning the payload replays ".repeat(1_000), "answer", items, {
+					timestamp: Date.now() - 1,
+				});
+				sessionManager.appendMessage(replayed);
+				sessionManager.appendMessage(
+					assistant([{ type: "text", text: "latest answer" }], { usage: ANCHOR_USAGE }, model),
+				);
 				syncAgent();
+				expect(session.getContextUsage()?.tokens).toBe(20_000);
+				const contentBefore = structuredClone(replayed.content);
+				const spies = [
+					vi.spyOn(sessionManager, "rewriteEntries"),
+					vi.spyOn(session.agent, "replaceMessages"),
+					vi.spyOn(SessionStatsTracker.prototype, "recordAnchoredHistoryRewrite"),
+				];
 
-				const elision = await session.shake("elide", {
-					config: { ...RESCUE_SHAKE_CONFIG, fenceMinTokens: 1 },
-				});
-				expect(elision.blocksDropped).toBe(2);
-				expect(await session.shake("thinking")).toMatchObject({
-					thinkingBlocksDropped: 0,
-					thinkingBlocksKept: 1,
-					tokensFreed: 0,
-				});
-				sessionManager.appendMessage(userText("latest request"));
-				await step();
-				expect(prompts[1]).toEqual([{ type: "text", text: "latest request" }]);
-				host.close();
-				expect(await session.shake("thinking")).toMatchObject({ thinkingBlocksDropped: 1, thinkingBlocksKept: 0 });
-			} finally {
-				host.close();
-			}
-		});
+				const result = await session.shake("thinking");
 
-		// GitHub Copilot binds native items to one connection (an answer item with an id is bound), so the
-		// session starts cold and the turn is rebuilt from `content`: its thinking leaves the wire form.
-		it.each([
-			{ name: "answer-only", items: [answerItem("answer", "msg_x")] },
-			{ name: "encrypted-reasoning", items: [encryptedReasoning("rs_cold"), answerItem("answer")] },
-		])("drops thinking of an $name turn a cold session rebuilds from content", async ({ items }) => {
-			const model = bundled("github-copilot", "gpt-5.2");
-			session.agent.setModel(model);
-			const rebuilt = nativeTurn(model, "reasoning rebuilt from content ".repeat(1_000), "answer", items);
-			sessionManager.appendMessage(rebuilt);
-			syncAgent();
-			const before = session.agent.tokenizer.countMessage(rebuilt, PRUNE);
-
-			const result = await session.shake("thinking");
-
-			expect(result).toMatchObject({ thinkingBlocksDropped: 1, thinkingBlocksKept: 0 });
-			expect(rebuilt.content).toEqual([{ type: "text", text: "answer" }]);
-			expect(result.tokensFreed).toBeGreaterThan(0);
-			expect(result.tokensFreed).toBe(before - session.agent.tokenizer.countMessage(rebuilt, PRUNE));
-		});
+				expect(result).toMatchObject({ thinkingBlocksDropped: 0, thinkingBlocksKept: 1, tokensFreed: 0 });
+				expect(replayed.content).toEqual(contentBefore);
+				expect(session.getContextUsage()?.tokens).toBe(20_000);
+				// No rewrite at all: the transcript is what the wire already sends.
+				for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+				// The wording is not part of this contract: it must say blocks were kept and must not claim a drop.
+				const summary = formatShakeSummary(result);
+				expect(summary).toContain("1 thinking block");
+				expect(summary).toContain("kept");
+				expect(summary).not.toContain("Dropped");
+			},
+		);
 
 		it("keeps a replayed turn while dropping a rebuilt one, and persists the payload", async () => {
-			const model = GLM47;
+			const model = RESPONSES_MODEL;
 			session.agent.setModel(model);
 			const items = [encryptedReasoning("rs_turn"), answerItem("first answer")];
 			const replayed = nativeTurn(model, "first reasoning ".repeat(1_000), "first answer", items, {
@@ -826,7 +754,7 @@ describe("AgentSession shake", () => {
 			});
 			// Same provider and payload shape, but the turn belongs to another model.
 			const rebuilt = nativeTurn(model, "second reasoning ".repeat(1_000), "second answer", items, {
-				model: "z-ai/glm-4.6",
+				model: "gpt-5.1",
 				timestamp: Date.now() - 1,
 			});
 			sessionManager.appendMessage(replayed);
@@ -851,7 +779,7 @@ describe("AgentSession shake", () => {
 			expect(keptTurn?.model).toBe(model.id);
 			// The reasoning item and its answer item are still exactly what the request replays.
 			expect(keptTurn?.providerPayload).toMatchObject({ type: "openaiResponsesHistory", items });
-			expect(blockTypes(assistants.filter(message => message.model === "z-ai/glm-4.6"))).toEqual(["text"]);
+			expect(blockTypes(assistants.filter(message => message.model === "gpt-5.1"))).toEqual(["text"]);
 		});
 	});
 

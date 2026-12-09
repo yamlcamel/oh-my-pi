@@ -8,7 +8,6 @@ import {
 	type StoredAuthCredential,
 } from "@oh-my-pi/pi-ai/auth-storage";
 import type { CredentialRankingStrategy, UsageLimit, UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { claudeRankingStrategy } from "@oh-my-pi/pi-ai/usage/claude";
 import { logger } from "@oh-my-pi/pi-utils";
 import { TempDir } from "@oh-my-pi/pi-utils/temp";
 import { oauthCredential, seededAuthStore } from "./helpers/uai1";
@@ -565,83 +564,5 @@ describe("AuthStorage corrupt persisted block store", () => {
 		}
 		expect(broken).toHaveBeenCalledTimes(1);
 		expect(errorSpy).toHaveBeenCalledTimes(1);
-	});
-});
-
-describe("AuthStorage Claude tier reserve health", () => {
-	const storages: AuthStorage[] = [];
-	afterEach(() => {
-		for (const storage of storages) storage.close();
-		storages.length = 0;
-	});
-
-	const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-	const HOUR_MS = 60 * 60 * 1000;
-
-	function claudeLimit(opts: {
-		id: string;
-		windowId: "5h" | "7d";
-		usedFraction: number;
-		shared?: boolean;
-		tier?: string;
-		exhausted?: boolean;
-	}): UsageLimit {
-		const resetsAt = Date.now() + 3 * 24 * 60 * 60 * 1000;
-		return {
-			id: opts.id,
-			label: opts.id,
-			scope: {
-				provider: "anthropic",
-				windowId: opts.windowId,
-				...(opts.tier !== undefined ? { tier: opts.tier } : {}),
-				...(opts.shared !== undefined ? { shared: opts.shared } : {}),
-			},
-			window: {
-				id: opts.windowId,
-				label: opts.windowId,
-				durationMs: opts.windowId === "5h" ? 5 * HOUR_MS : WEEK_MS,
-				resetsAt,
-			},
-			amount: { usedFraction: opts.usedFraction, unit: "percent" },
-			status: opts.exhausted ? "exhausted" : "ok",
-		};
-	}
-
-	async function createClaudeStorage(reports: Record<string, UsageReport | null>): Promise<AuthStorage> {
-		const storage = new AuthStorage(makeStore([oauthRow(1)]), {
-			usageProviderResolver: provider => (provider === "anthropic" ? makeUsageProvider(reports) : undefined),
-			rankingStrategyResolver: provider => (provider === "anthropic" ? claudeRankingStrategy : undefined),
-			configValueResolver: async value => value,
-		});
-		await storage.credentials.reload();
-		storages.push(storage);
-		return storage;
-	}
-
-	function tieredReport(fableUsedFraction: number, exhausted = false): UsageReport {
-		return report("account-1", [
-			claudeLimit({ id: "anthropic:5h", windowId: "5h", usedFraction: 0.1, shared: true }),
-			claudeLimit({ id: "anthropic:7d", windowId: "7d", usedFraction: 0.72, shared: true }),
-			claudeLimit({
-				id: "anthropic:7d:fable",
-				windowId: "7d",
-				usedFraction: fableUsedFraction,
-				tier: "fable",
-				exhausted,
-			}),
-		]);
-	}
-
-	it.each([
-		{ modelId: "claude-fable-5", used: 0.96, state: "reserve", remaining: 0.04 },
-		{ modelId: "claude-fable-5", used: 0.85, state: "healthy", remaining: 0.15 },
-		{ modelId: "claude-opus-4-8", used: 0.96, state: "healthy", remaining: 0.28 },
-		{ modelId: "claude-fable-5", used: 1, state: "depleted", remaining: 0 },
-	])("reports $state for $modelId with Fable headroom used at $used", async ({ modelId, used, state, remaining }) => {
-		const storage = await createClaudeStorage({ "account-1": tieredReport(used, used === 1) });
-		const health = await storage.health.model("anthropic", { modelId, reserveFraction: 0.1 });
-		expect(health.state).toBe(state);
-		if (state === "depleted") expect(health.accounts[0]?.resetsAt).toBeGreaterThan(Date.now());
-		else expect(health.accounts[0]?.remainingFraction).toBeCloseTo(remaining);
 	});
 });

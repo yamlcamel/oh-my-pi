@@ -274,12 +274,12 @@ describe("buildSessionContext", () => {
 		});
 
 		it("stands on the previous readable boundary for a model that cannot replay the remote payload", () => {
-			const claude = getBundledModel("anthropic", "claude-sonnet-4-5");
-			const openai = getBundledModel("openai", "gpt-5.4");
+			const claude = getBundledModel("github-copilot", "claude-sonnet-4.5");
+			const openai = getBundledModel("github-copilot", "gpt-5.4-nano");
 			if (!claude || !openai) throw new Error("Expected bundled models");
 			const item = { type: "compaction", encrypted_content: "enc_123" };
 			const remote = {
-				openaiRemoteCompaction: { provider: "openai", replacementHistory: [item], compactionItem: item },
+				openaiRemoteCompaction: { provider: "github-copilot", replacementHistory: [item], compactionItem: item },
 			};
 			const entries: SessionEntry[] = [
 				msg("1", null, "user", "before local"),

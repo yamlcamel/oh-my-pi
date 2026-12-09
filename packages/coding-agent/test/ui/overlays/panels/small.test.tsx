@@ -5,9 +5,7 @@ import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import { KeybindingsManager, setKeybindings } from "../../../../src/config/keybindings/keybindings";
-import type { CodexResetFireworksEvent } from "../../../../src/modes/view-model/overlays/codex-reset-fireworks";
 import { BorderedLoader } from "../../../../src/ui/overlays/panels/bordered-loader";
-import { CodexResetFireworks } from "../../../../src/ui/overlays/panels/codex-reset-fireworks";
 import { ErrorBanner } from "../../../../src/ui/overlays/panels/error-banner";
 import { StatsNotice } from "../../../../src/ui/overlays/panels/stats-notice";
 import { signal } from "@oh-my-pi/pi-tui";
@@ -227,35 +225,6 @@ panelSuite({
 				"native close": d => void d.emit({ type: "action", key: "actions/close", act: "close", mods: [] }),
 				"native other": d => void d.emit({ type: "select", key: "", item: "x" }),
 			},
-		};
-	},
-});
-
-panelSuite({
-	dir: "overlays/codex-reset-fireworks",
-	mount(caseName) {
-		const event: CodexResetFireworksEvent =
-			caseName === "weekly"
-				? { kind: "unscheduled-weekly-reset" }
-				: {
-						kind: "saved-reset-banked",
-						added: caseName === "banked-one" ? 1 : 4,
-						available: caseName === "banked-one" ? 3 : 9,
-					};
-		let height = 36;
-		let now = CORPUS_NOW;
-		const frame = (d: Driver) => d.env.setNow((now += 80));
-		const steps: Record<string, (d: Driver) => void> = {
-			"rows 9": () => void (height = 9),
-			"rows 3": () => void (height = 3),
-			"rows 100": () => void (height = 100),
-			frame,
-		};
-		for (let i = 1; i <= 40; i++) steps[`frame ${i}`] = frame;
-		return {
-			view: () => <CodexResetFireworks event={event} startedAt={CORPUS_NOW} onClose={noop} />,
-			height: () => height,
-			steps,
 		};
 	},
 });

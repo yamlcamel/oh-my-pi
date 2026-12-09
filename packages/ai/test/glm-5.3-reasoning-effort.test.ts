@@ -10,21 +10,12 @@ const direct = modelFixture({
 	baseUrl: "https://api.fireworks.ai/inference/v1",
 	reasoning: true,
 });
-const anthropic = modelFixture({
-	id: "glm-5.3",
-	api: "anthropic-messages",
-	provider: "zai",
-	baseUrl: "https://api.z.ai/api/anthropic",
-	reasoning: true,
-});
-
-it.each([direct, anthropic])("derives the mandatory low/high/max ladder on $provider", model => {
-	expect(model.thinking).toMatchObject({
+it("derives the mandatory low/high/max ladder", () => {
+	expect(direct.thinking).toMatchObject({
 		efforts: [Effort.Low, Effort.High, Effort.Max],
 		requiresEffort: true,
 		defaultLevel: Effort.Max,
 	});
-	if (model === anthropic) expect(model.thinking?.mode).toBe("anthropic-budget-effort");
 });
 
 it.each([

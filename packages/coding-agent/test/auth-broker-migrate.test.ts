@@ -62,42 +62,31 @@ describe("auth-broker migrate", () => {
 
 	test("rerun skips an already-migrated org-only row instead of re-uploading a stale refresh token", async () => {
 		// Login recovered neither email nor account: the org id is the only identity the snapshot can echo back.
-		await seedLocal("anthropic", { refresh: "refresh-local-stale", orgId: TEAM_ORG, orgName: "Team" });
+		await seedLocal("factory-droid", { refresh: "refresh-local-stale", orgId: TEAM_ORG, orgName: "Team" });
 		expect(await migrate()).toContain("uploaded");
-		expect(broker.store.getOAuth("anthropic")).toMatchObject({ refresh: "refresh-local-stale", orgId: TEAM_ORG });
+		expect(broker.store.getOAuth("factory-droid")).toMatchObject({ refresh: "refresh-local-stale", orgId: TEAM_ORG });
 
 		// The broker rotates the token after migration; a rerun must not clobber it with the local copy.
-		await seedBroker("anthropic", { refresh: "refresh-rotated", orgId: TEAM_ORG, orgName: "Team" });
+		await seedBroker("factory-droid", { refresh: "refresh-rotated", orgId: TEAM_ORG, orgName: "Team" });
 		const secondRun = await migrate();
 		expect(secondRun).toContain("already on broker");
 		expect(secondRun).toContain("Nothing to migrate");
-		expect(broker.store.getOAuth("anthropic")?.refresh).toBe("refresh-rotated");
-		expect(broker.store.listAuthCredentials("anthropic")).toHaveLength(1);
-	});
-
-	test("uploads openai-codex accounts that only share a workspace id with an account on the broker", async () => {
-		const workspace = { accountId: "ws-team-2222", orgId: "ws-team-2222" };
-		await seedBroker("openai-codex", { email: "carol@example.com", refresh: "refresh-broker-carol", ...workspace });
-		await seedLocal("openai-codex", { email: "alice@example.com", refresh: "refresh-local-alice", ...workspace });
-		await migrate();
-		expect(broker.store.listAuthCredentials("openai-codex").map(row => row.credential)).toMatchObject([
-			{ email: "carol@example.com", refresh: "refresh-broker-carol" },
-			{ email: "alice@example.com", refresh: "refresh-local-alice" },
-		]);
+		expect(broker.store.getOAuth("factory-droid")?.refresh).toBe("refresh-rotated");
+		expect(broker.store.listAuthCredentials("factory-droid")).toHaveLength(1);
 	});
 
 	test.each([
 		{
 			// Stored before its email was recovered, so keyed by account: uploading would claim it and overwrite the token.
 			held: "an email-less row keyed by account",
-			provider: "anthropic",
+			provider: "factory-droid",
 			onBroker: { accountId: "acct-3333", orgId: TEAM_ORG, orgName: "Team" },
 			local: { email: "alice@example.com", accountId: "acct-3333", orgId: TEAM_ORG, orgName: "Team" },
 		},
 		{
 			// Only the local row carries an account id, so uploading would add a second row for the same account.
 			held: "a row keyed by email while the local one is keyed by account",
-			provider: "openai-codex",
+			provider: "github-copilot",
 			onBroker: { email: "alice@example.com" },
 			local: { email: "alice@example.com", accountId: "acct-4444" },
 		},

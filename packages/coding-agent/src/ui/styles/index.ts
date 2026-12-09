@@ -30,7 +30,6 @@ import "./panels/bordered-loader";
 import "./panels/btw-history-panel";
 import "./panels/btw";
 import "./panels/cleanse-panel";
-import "./panels/codex-reset-fireworks";
 import "./panels/common";
 import "./panels/context-viewer";
 import "./panels/error-banner";

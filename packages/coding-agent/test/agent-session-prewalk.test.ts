@@ -6,7 +6,6 @@ import { type Api, type Context, Effort, type Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { CustomToolAdapter } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools/wrapper";
 import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
@@ -55,7 +54,7 @@ describe("AgentSession prewalk", () => {
 	beforeAll(() => {
 		tempDir = TempDir.createSync("pi-prewalk-");
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
 	});
 
@@ -72,17 +71,8 @@ describe("AgentSession prewalk", () => {
 	});
 
 	function modelOrThrow(id: string): Model<Api> {
-		const model = getBundledModel("anthropic", id);
+		const model = getBundledModel("github-copilot", id);
 		if (!model) throw new Error(`Expected bundled model ${id}`);
-		return model;
-	}
-
-	/** `openrouter/z-ai/glm-4.7` pinned to an upstream route (`@name`, or `""` for the bare model). */
-	function routed(route: string): Model<Api> {
-		const row = getBundledModel("openrouter", "z-ai/glm-4.7");
-		if (!row) throw new Error("Expected bundled OpenRouter model");
-		const model = parseModelPattern(`openrouter/z-ai/glm-4.7${route}`, [row]).model;
-		if (!model) throw new Error(`Expected routed model ${route}`);
 		return model;
 	}
 
@@ -164,8 +154,8 @@ describe("AgentSession prewalk", () => {
 			modelRegistry?: ModelRegistry;
 		} = {},
 	) {
-		const primary = options.primary ?? modelOrThrow("claude-sonnet-4-5");
-		const target = options.target ?? modelOrThrow("claude-sonnet-4-6");
+		const primary = options.primary ?? modelOrThrow("claude-sonnet-4.5");
+		const target = options.target ?? modelOrThrow("claude-sonnet-4.6");
 		const effort = options.effort ?? Effort.High;
 		const settings = Settings.isolated({
 			"compaction.enabled": false,
@@ -174,7 +164,7 @@ describe("AgentSession prewalk", () => {
 			...options.settings,
 		});
 		// Resolution must honor role fallback lists and the target effort suffix.
-		settings.setModelRole("smol", `anthropic/missing-model,${target.provider}/${target.id}:low`);
+		settings.setModelRole("smol", `github-copilot/missing-model,${target.provider}/${target.id}:low`);
 		const mock = createMockModel({ responses });
 		const requested: string[] = [];
 		const requestedModels: Model[] = [];
@@ -246,61 +236,6 @@ describe("AgentSession prewalk", () => {
 		};
 	}
 
-	/** Holds `refreshSelectedModelMetadata` for `model` until released, so selections can race the load. */
-	function holdMetadataRefresh(model: Model) {
-		const loading = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		vi.spyOn(modelRegistry, "refreshSelectedModelMetadata").mockImplementation(async selected => {
-			if (selected.id === model.id) {
-				loading.resolve();
-				await release.promise;
-			}
-			return selected;
-		});
-		return { loading: loading.promise, release: release.resolve };
-	}
-
-	it.each(["main", "sub"] as const)(
-		"hands off a route-only %s prewalk and journals the selected route",
-		async agentKind => {
-			const source = routed("@cerebras");
-			const target = routed("@sambanova");
-			authStorage.keys.setRuntime("openrouter", "test-key");
-			const created = createSession(run("t", "todo", "write"), { primary: source, target, agentKind });
-			created.session.setThinkingLevel(Effort.Low);
-
-			await created.session.prompt("implement the plan");
-
-			expect(created.requestedModels.map(model => model.compat)).toEqual([
-				source.compat,
-				source.compat,
-				target.compat,
-			]);
-			expect(created.session.model?.compat).toMatchObject({ openRouterRouting: { only: ["sambanova"] } });
-			expect(created.session.sessionManager.getSessionLocalModelChange()).toMatchObject({
-				model: "openrouter/z-ai/glm-4.7@sambanova",
-				role: "prewalk",
-			});
-			expect(created.session.getPrewalkState()).toBeUndefined();
-			expect(created.nudges.at(-1)).toContain("prewalk-checklist");
-		},
-	);
-
-	it("rejects a different upstream for an existing arm without partially restarting", async () => {
-		const target = routed("@cerebras");
-		const other = routed("@sambanova");
-		const created = createSession([], { target });
-		const active = created.session.getPrewalkState();
-
-		expect(created.session.armPrewalk({ ...target }, Effort.Low)).toBe(true);
-		expect(created.session.armPrewalk(other, Effort.Low)).toBe(false);
-		expect(created.notices.at(-1)).toContain("@cerebras");
-		expect(await created.session.restartPrewalk(other, Effort.Medium, other, Effort.Low)).toBe("rejected");
-		expect(created.session.getPrewalkState()).toBe(active);
-		expect(created.session.model).toBe(created.primary);
-		expect(created.session.configuredThinkingLevel()).toBe(Effort.High);
-	});
-
 	it("journals a session-fitted prewalk target and restores its source and effort on /new", async () => {
 		// A custom row with its own window tiers, on a registry whose settings keep it standard: neither
 		// bundled catalog windows nor process-global settings decide the fit.
@@ -346,61 +281,6 @@ describe("AgentSession prewalk", () => {
 		expect(created.session.configuredThinkingLevel()).toBe(Effort.High);
 	});
 
-	it.each([
-		[
-			"a manual selection consumes the arm and reports the cancelled switch",
-			"select",
-			/^Prewalk: cancelled the switch/,
-		],
-		["/prewalk off cancels the switch with only the disarm notice", "off", /^Prewalk: disarmed/],
-	] as const)("while a configured handoff loads, %s", async (_case, action, notice) => {
-		const created = createSession([...run("t", "todo", "write"), ...run("later", "write")]);
-		const manual = modelOrThrow("claude-opus-4-6");
-		const { loading, release } = holdMetadataRefresh(created.target);
-		const task = created.session.prompt("task");
-		await loading;
-		try {
-			if (action === "select") await created.session.setModel(manual);
-			else created.session.disarmPrewalk();
-		} finally {
-			release();
-		}
-		await task;
-
-		const active = action === "select" ? manual : created.primary;
-		expect(created.session.model?.id).toBe(active.id);
-		expect(created.session.configuredThinkingLevel()).toBe(Effort.High);
-		expect(created.session.getPrewalkState()).toBeUndefined();
-		expect(created.nudges.flat()).not.toContain("prewalk-checklist");
-		expect(created.notices.filter(message => notice.test(message))).toHaveLength(1);
-		const otherOutcome = (message: string) => /^Prewalk: (switched|cancelled)/.test(message) && !notice.test(message);
-		expect(created.notices.some(otherOutcome)).toBe(false);
-		// The consumed arm does not fire again on a later implementation action.
-		const boundary = created.requested.length;
-		await created.session.prompt("later task");
-		expect(created.requested.slice(boundary)).toEqual([active.id, active.id]);
-	});
-
-	it("/new keeps a selection made while the planning model loads instead of restoring over it", async () => {
-		const created = createSession(run("t", "todo", "write"));
-		await created.session.prompt("task");
-		expect(created.session.model?.id).toBe(created.target.id);
-		const { loading, release } = holdMetadataRefresh(created.primary);
-		const reset = created.session.newSession();
-		await loading;
-		const manual = modelOrThrow("claude-opus-4-6");
-		try {
-			await created.session.setModel(manual);
-			created.session.setThinkingLevel(Effort.Medium);
-		} finally {
-			release();
-		}
-		expect(await reset).toBe(true);
-
-		expect(created.session.model?.id).toBe(manual.id);
-		expect(created.session.configuredThinkingLevel()).toBe(Effort.Medium);
-	});
-
 	it("resumes on the handoff target while retry-role lookup keeps the assigned role", async () => {
 		const created = createSession(run("t", "todo", "write"));
 		const manager = created.session.sessionManager;
@@ -416,24 +296,8 @@ describe("AgentSession prewalk", () => {
 		expect(manager.getLastModelChangeRole({ skipEphemeral: true })).toBe("slow");
 	});
 
-	it.each([
-		["a literal model ID that looks like the recorded pin", "openrouter/z-ai/glm-4.7@sambanova", "literal", true],
-		["a legacy bare journal restored on the bare model", "openrouter/z-ai/glm-4.7", "", false],
-		["a legacy bare journal restored on a different pinned upstream", "openrouter/z-ai/glm-4.7", "@cerebras", true],
-	] as const)("restoring a prewalk journal: %s", (_case, journal, restored, armed) => {
-		const target = routed("@sambanova");
-		const bare = routed("");
-		const primary = restored === "literal" ? { ...bare, id: `${bare.id}@sambanova` } : routed(restored);
-		const manager = SessionManager.inMemory(tempDir.path());
-		manager.appendModelChange(journal, "prewalk");
-		const created = createSession([], { sessionManager: manager, primary, target });
-
-		expect(created.session.model?.id).toBe(primary.id);
-		expect(created.session.getPrewalkState()?.target.compat).toEqual(armed ? target.compat : undefined);
-	});
-
 	it("/new restores the prewalk source and effort after automatic fallback and primary restoration, then requires a fresh todo", async () => {
-		const fallback = modelOrThrow("claude-opus-4-6");
+		const fallback = modelOrThrow("claude-opus-4.6");
 		const created = createSession([
 			...run("old", "todo", "write"),
 			{ throw: "rate limit exceeded retry-after-ms=200" },
@@ -494,7 +358,7 @@ describe("AgentSession prewalk", () => {
 
 	it("/new restores planning effort after an effort-only prewalk on the same model", async () => {
 		const created = createSession(twoHandoffs(), {
-			target: modelOrThrow("claude-sonnet-4-5"),
+			target: modelOrThrow("claude-sonnet-4.5"),
 		});
 		await created.session.prompt("old task");
 		expect(created.session.thinkingLevel).toBe(Effort.Low);
@@ -507,7 +371,7 @@ describe("AgentSession prewalk", () => {
 	});
 
 	it("/new resolves the configured target instead of reusing a custom startup target", async () => {
-		const startupTarget = modelOrThrow("claude-opus-4-6");
+		const startupTarget = modelOrThrow("claude-opus-4.6");
 		const created = createSession(twoHandoffs(), {
 			startupTarget,
 		});
@@ -578,7 +442,7 @@ describe("AgentSession prewalk", () => {
 	it("/new preserves a deliberate manual model selection after prewalk handoff", async () => {
 		const created = createSession(twoHandoffs());
 		await created.session.prompt("old task");
-		const manual = modelOrThrow("claude-opus-4-6");
+		const manual = modelOrThrow("claude-opus-4.6");
 		await created.session.setModel(manual);
 		created.session.setThinkingLevel(Effort.Medium);
 		expect(await created.session.newSession()).toBe(true);
@@ -757,8 +621,8 @@ describe("AgentSession prewalk", () => {
 	});
 
 	it.each([
-		{ readOnlyHint: true, thirdTurnModel: "claude-sonnet-4-5" },
-		{ readOnlyHint: false, thirdTurnModel: "claude-sonnet-4-6" },
+		{ readOnlyHint: true, thirdTurnModel: "claude-sonnet-4.5" },
+		{ readOnlyHint: false, thirdTurnModel: "claude-sonnet-4.6" },
 	])(
 		"keeps write approval while honoring MCP readOnlyHint=$readOnlyHint at the prewalk gate",
 		async ({ readOnlyHint, thirdTurnModel }) => {
@@ -950,7 +814,7 @@ describe("AgentSession prewalk", () => {
 			into: Effort.Medium,
 		});
 		const { primary, target, settings, session: active } = created;
-		settings.setModelRole("default", `anthropic/missing-model,${primary.provider}/${primary.id}:medium`);
+		settings.setModelRole("default", `github-copilot/missing-model,${primary.provider}/${primary.id}:medium`);
 		settings.setModelRole("smol", `${target.provider}/${target.id}:medium`);
 		const { run: command, showStatus } = slash(created);
 
@@ -984,8 +848,8 @@ describe("AgentSession prewalk", () => {
 	}
 
 	it("prewalk.from and prewalk.into drive every bare /prewalk restart", async () => {
-		const primary = modelOrThrow("claude-sonnet-4-5");
-		const target = modelOrThrow("claude-sonnet-4-6");
+		const primary = modelOrThrow("claude-sonnet-4.5");
+		const target = modelOrThrow("claude-sonnet-4.6");
 		// Both roles resolve to `target`, so the role defaults would plan on `target` and never hand off.
 		const fixture = createSelectorFixture(target, { default: target, smol: target });
 		const from = `${primary.provider}/${primary.id}:medium`;
@@ -1005,8 +869,8 @@ describe("AgentSession prewalk", () => {
 	});
 
 	it("/prewalk arguments override the configured pair for that command only", async () => {
-		const primary = modelOrThrow("claude-sonnet-4-5");
-		const target = modelOrThrow("claude-sonnet-4-6");
+		const primary = modelOrThrow("claude-sonnet-4.5");
+		const target = modelOrThrow("claude-sonnet-4.6");
 		// Both roles resolve to `primary`, so the configured defaults hand off nowhere.
 		const {
 			session: active,
@@ -1043,8 +907,8 @@ describe("AgentSession prewalk", () => {
 	});
 
 	it("/prewalk accepts ^ model references for into and from", async () => {
-		const primary = modelOrThrow("claude-sonnet-4-5");
-		const target = modelOrThrow("claude-sonnet-4-6");
+		const primary = modelOrThrow("claude-sonnet-4.5");
+		const target = modelOrThrow("claude-sonnet-4.6");
 		const {
 			session: active,
 			showStatus,
@@ -1082,12 +946,12 @@ describe("AgentSession prewalk", () => {
 	// [case, model, session effort, prewalk effort, effort after the run, announced as no-op]
 	it.each<[string, string, ConfiguredThinkingLevel, ConfiguredThinkingLevel, Effort | undefined, boolean]>([
 		// Regression (#6659): a same-model target at a cheaper effort is a real downgrade, not a no-op.
-		["an effort-only downgrade", "claude-sonnet-4-5", Effort.Medium, Effort.Low, Effort.Low, false],
-		["a genuine no-op", "claude-sonnet-4-5", Effort.Medium, Effort.Medium, Effort.Medium, true],
-		// claude-sonnet-4-6 caps at high, so an xhigh target resolves back to the active effort.
-		["a target effort clamped to the active one", "claude-sonnet-4-6", Effort.High, Effort.XHigh, Effort.High, true],
+		["an effort-only downgrade", "claude-sonnet-4.5", Effort.Medium, Effort.Low, Effort.Low, false],
+		["a genuine no-op", "claude-sonnet-4.5", Effort.Medium, Effort.Medium, Effort.Medium, true],
+		// claude-sonnet-4.6 caps at high, so an xhigh target resolves back to the active effort.
+		["a target effort clamped to the active one", "claude-sonnet-4.6", Effort.High, Effort.XHigh, Effort.High, true],
 		// `auto` and `:inherit` both resolve to an undefined effort, but `:inherit` clears per-turn classification.
-		["clearing auto mode via :inherit", "claude-sonnet-4-5", AUTO_THINKING, ThinkingLevel.Inherit, undefined, false],
+		["clearing auto mode via :inherit", "claude-sonnet-4.5", AUTO_THINKING, ThinkingLevel.Inherit, undefined, false],
 	])("same-model prewalk on %s", async (_case, model, effort, into, after, noop) => {
 		const same = modelOrThrow(model);
 		const created = createSession(run("t", "record", "write"), {
@@ -1122,7 +986,7 @@ describe("AgentSession prewalk", () => {
 			{ prewalk: "off", plan: false },
 			{ prewalk: "a no-op", plan: false },
 		] as const)("with prewalk $prewalk, the plan nudge replaces the prelude: $plan", async ({ prewalk, plan }) => {
-			const primary = modelOrThrow("claude-sonnet-4-5");
+			const primary = modelOrThrow("claude-sonnet-4.5");
 			const tools = [recordTool, writeTool, todoTool];
 			const created = createSession(run("t", "todo", "record", "write"), {
 				armed: prewalk !== "off",

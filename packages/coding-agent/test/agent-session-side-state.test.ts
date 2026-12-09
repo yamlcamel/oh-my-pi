@@ -48,14 +48,19 @@ type ResponsesState = ProviderSessionState & { chains: Map<string, unknown> };
 /** Overrides the reply to the `n`th request (1-based); `undefined` answers with a completed stream. */
 type Respond = (n: number, init?: RequestInit) => Response | undefined | Promise<Response | undefined>;
 
+/** A bundled Responses model served by a made-up host. */
+function responsesHostModel(id = "gpt-5.4-nano"): Model {
+	return { ...getBundledModel("github-copilot", id)!, provider: "responses-host" };
+}
+
 describe("one-shot side request state", () => {
 	const harness = useSessionHarness();
 	beforeAll(() => {
-		harness.authStorage.keys.setRuntime("openai", "test-key");
+		harness.authStorage.keys.setRuntime("responses-host", "test-key");
 	});
 
 	/** A session whose side requests and `main` turns share one recording Responses `fetch`. */
-	function rig(respond?: Respond, model = getBundledModel("openai", "gpt-5-mini"), statefulResponses = true) {
+	function rig(respond?: Respond, model: Model = responsesHostModel(), statefulResponses = true) {
 		const responsesModel = model as Model<"openai-responses">;
 		const bodies: RequestBody[] = [];
 		const fetch: FetchImpl = async (_url, init) => {
@@ -79,7 +84,8 @@ describe("one-shot side request state", () => {
 				{ systemPrompt: ["system prompt"], messages },
 				{ ...streamOptions, sessionId, providerSessionState, reasoning },
 			).result();
-		const chains = () => (session.providerSessionState.get("openai-responses:openai") as ResponsesState).chains.size;
+		const chains = () =>
+			(session.providerSessionState.get(`openai-responses:${model.provider}`) as ResponsesState).chains.size;
 		return { session, bodies, main, chains };
 	}
 
@@ -175,7 +181,7 @@ describe("one-shot side request state", () => {
 	});
 
 	it("replays the main conversation's effort updates on side requests and minimizes effort as one more update", async () => {
-		const { session, bodies, main } = rig(undefined, getBundledModel("openai", "gpt-6-astra"), false);
+		const { session, bodies, main } = rig(undefined, responsesHostModel("gpt-6-astra"), false);
 		const first = userMessage("Main question");
 		const firstReply = await main([first], "high");
 		const second = userMessage("Follow-up");

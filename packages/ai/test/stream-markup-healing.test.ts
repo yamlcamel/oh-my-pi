@@ -17,7 +17,6 @@ import {
 } from "@oh-my-pi/pi-ai/utils/stream-markup-healing";
 import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 import { minimaxTokenPlanOpenAIModel } from "./helpers";
 import { sseResponse } from "./helpers/tai12";
@@ -29,12 +28,7 @@ interface SseChoiceDelta {
 	tool_calls?: { index: number; id?: string; type?: "function"; function?: { name?: string; arguments?: string } }[];
 }
 
-function model<A extends "openai-completions" | "ollama-chat">(
-	api: A,
-	provider: string,
-	id: string,
-	baseUrl: string,
-): Model<A> {
+function model<A extends "openai-completions">(api: A, provider: string, id: string, baseUrl: string): Model<A> {
 	return buildModel({
 		id,
 		name: id,
@@ -139,7 +133,12 @@ const readTool: Tool = {
 
 // OpenRouter-hosted Kimi K2: the model-id gate engages without the kimi-code OAuth paths.
 const kimi = model("openai-completions", "openrouter", "moonshotai/kimi-k2", "https://openrouter.ai/api/v1");
-const nanoDeepseek = getBundledModel<"openai-completions">("nanogpt", "deepseek/deepseek-v4-pro");
+const gatewayDeepseek = model(
+	"openai-completions",
+	"custom-gateway",
+	"deepseek/deepseek-v4-pro",
+	"https://gateway.example.com/v1",
+);
 const kimiSection = (...calls: [string, unknown][]) =>
 	`<|tool_calls_section_begin|>${calls
 		.map(
@@ -163,7 +162,7 @@ it("preserves a parse-error sentinel through Kimi markup healing", async () => {
 describe("StreamMarkupHealing pattern selection", () => {
 	it("routes tool-call leaks to their grammar and everything else to thinking", () => {
 		const pattern = (provider: string, id: string) =>
-			getStreamMarkupHealingPattern(model("ollama-chat", provider, id, "http://localhost:11434"));
+			getStreamMarkupHealingPattern(model("openai-completions", provider, id, "http://localhost:11434"));
 		expect(pattern("openrouter", "moonshotai/kimi-k2")).toBe("kimi");
 		expect(pattern("ollama-cloud", "deepseek-v4-pro")).toBe("dsml");
 		expect(pattern("nanogpt", "deepseek/deepseek-v4-pro")).toBe("dsml");
@@ -200,7 +199,7 @@ describe("openai-completions leaked thinking healing", () => {
 	// runs; routed through stream() so both gates are exercised.
 	it("leaves a leaked fence intact for the official OpenAI endpoint", async () => {
 		const leaked = "```thinking\nWeigh the options.\n```\nFinal answer.";
-		const official = buildModel({ ...getBundledModel("openai", "gpt-5.5"), api: "openai-completions" });
+		const official = model("openai-completions", "openai", "gpt-5.5", "https://api.openai.com/v1");
 		const result = await stream(official, userContext(), {
 			apiKey: "test",
 			fetch: sseFetch(contentDeltas(leaked)),
@@ -656,50 +655,6 @@ describe("Kimi K2 leaked markup healing", () => {
 	});
 });
 
-describe("Ollama provider DSML envelope healing", () => {
-	const deepseekCloud = model("ollama-chat", "ollama-cloud", "deepseek-v4-pro", "https://ollama.com");
-	/** Ollama NDJSON fetch: one content line per string, then a done line. */
-	const ndjsonFetch = (modelId: string, contents: string[]): FetchImpl => {
-		const lines = [
-			...contents.map(content => ({ model: modelId, message: { role: "assistant", content }, done: false })),
-			{ model: modelId, done: true, done_reason: "stop", prompt_eval_count: 1, eval_count: 1 },
-		];
-		return async () =>
-			new Response(`${lines.map(line => JSON.stringify(line)).join("\n")}\n`, {
-				headers: { "content-type": "application/x-ndjson" },
-			});
-	};
-
-	it("emits a healed tool call, suppresses leaked text, and promotes stop", async () => {
-		const fetch = ndjsonFetch("deepseek-v4-pro", [
-			" 精神精神\n\n",
-			`${REPORTED_DSML_LEAK}\nThat should give us the package list.`,
-		]);
-		const result = await stream(deepseekCloud, userContext(), { apiKey: "test-key", fetch }).result();
-
-		expect(result.content.map(block => (block.type === "text" ? block.text : block.type))).toEqual([
-			" 精神精神\n\n",
-			"toolCall",
-			"\nThat should give us the package list.",
-		]);
-		const [call] = summarize(result).calls;
-		expect(call?.name).toBe("bash");
-		expect(call?.arguments).toMatchObject(REPORTED_ARGS);
-		expect(String(call?.arguments.command)).toContain("docker run");
-		expect(result.stopReason).toBe("toolUse");
-	});
-
-	it("leaves non-DeepSeek Ollama content untouched", async () => {
-		const prose = "Inline `<｜literal｜>` token in prose.";
-		const result = await stream({ ...deepseekCloud, id: "gpt-oss:120b", name: "GPT OSS 120B" }, userContext(), {
-			apiKey: "test-key",
-			fetch: ndjsonFetch("gpt-oss:120b", [prose]),
-		}).result();
-		expect(summarize(result).text).toBe(prose);
-		expect(result.stopReason).toBe("stop");
-	});
-});
-
 describe("OpenAI completions MiniMax thinking healing", () => {
 	const healedThinking = (thinking: string, thinkingSignature?: string) => ({
 		type: "thinking" as const,
@@ -758,34 +713,10 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 		expect(result.stopReason).toBe("toolUse");
 	});
 
-	it("heals NanoGPT-hosted DeepSeek V4 Pro DSML leaks (issue #1488)", async () => {
-		let payload: Record<string, unknown> | undefined;
-		const result = await complete(nanoDeepseek, contentDeltas("Checking.\n", REPORTED_DSML_LEAK), "stop", {
-			tools: [bashTool],
-			reasoning: "high",
-			onPayload: value => {
-				payload = value as Record<string, unknown>;
-			},
-		});
-
-		// `:tools` triggers NanoGPT's server-side parser, which 502s on DeepSeek payloads: route plainly and heal.
-		expect(payload).toMatchObject({
-			model: "deepseek/deepseek-v4-pro",
-			reasoning_effort: "high",
-			tools: expect.any(Array),
-		});
-		const { text, calls } = summarize(result);
-		expect(text).toBe("Checking.\n");
-		expect(calls).toEqual([
-			expect.objectContaining({ name: "bash", arguments: expect.objectContaining(REPORTED_ARGS) }),
-		]);
-		expect(result.stopReason).toBe("toolUse");
-	});
-
-	it("dispatches a Fireworks DeepSeek V4.1 Flash call written in re-spelled template tokens", async () => {
+	it("dispatches a DeepSeek V4.1 Flash call written in re-spelled template tokens", async () => {
 		const leak = RESPELLED_LEAKS["dropped bar, doubled section close"];
 		const result = await complete(
-			getBundledModel<"openai-completions">("fireworks", "deepseek-v4.1-flash"),
+			model("openai-completions", "custom-gateway", "deepseek-v4.1-flash", "https://gateway.example.com/v1"),
 			contentDeltas(leak.slice(0, 40), leak.slice(40)),
 			"stop",
 			{ tools: [bashTool] },
@@ -846,7 +777,7 @@ describe("OpenAI completions provider DSML envelope healing", () => {
 		],
 	])("%s", async (_name, chunks, expected) => {
 		const result = await complete(
-			nanoDeepseek,
+			gatewayDeepseek,
 			chunks.map(tool_calls => ({ tool_calls })),
 			"tool_calls",
 			{ tools: [readTool] },

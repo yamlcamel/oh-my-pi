@@ -4,7 +4,7 @@ import { anthropicSlowModeLanes } from "@oh-my-pi/pi-coding-agent/session/anthro
 import { stubTool, useSessionHarness } from "./helpers/agent-session-9";
 
 const LANE = "cred:wrap-up-session-test";
-const h = useSessionHarness();
+const h = useSessionHarness({ anthropic: "test-key" });
 afterEach(() => anthropicSlowModeLanes.lane(LANE).reset());
 
 /** Two tool turns then a stop, on a Claude account already running on the wrap-up allowance; returns each turn's wrap-up hint count. */

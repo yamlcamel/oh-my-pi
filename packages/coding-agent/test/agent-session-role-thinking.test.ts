@@ -29,7 +29,7 @@ describe("AgentSession role model thinking behavior", () => {
 	beforeAll(async () => {
 		fixtureDir = TempDir.createSync("pi-role-thinking-fixture-");
 		authStorage = await AuthStorage.create(path.join(fixtureDir.path(), "testauth.db"));
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		authStorage.keys.setRuntime("openai", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, path.join(fixtureDir.path(), "models.yml"));
 	});
@@ -46,16 +46,16 @@ describe("AgentSession role model thinking behavior", () => {
 		fixtureDir.removeSync();
 	});
 
-	const sonnet45 = () => anthropic("claude-sonnet-4-5");
-	const sonnet46 = () => anthropic("claude-sonnet-4-6");
+	const sonnet45 = () => claude("claude-sonnet-4.5");
+	const sonnet46 = () => claude("claude-sonnet-4.6");
 	const selector = (model: Model) => `${model.provider}/${model.id}`;
 	const classifier = () => vi.spyOn(autoThinkingClassifier, "classifyDifficulty");
 	const thinkingEntries = () =>
 		session.sessionManager.getEntries().filter(entry => entry.type === "thinking_level_change");
 
-	function anthropic(id: string): Model {
-		const model = getBundledModel("anthropic", id);
-		if (!model) throw new Error(`Expected anthropic model ${id} to exist`);
+	function claude(id: string): Model {
+		const model = getBundledModel("github-copilot", id);
+		if (!model) throw new Error(`Expected bundled model ${id} to exist`);
 		return model;
 	}
 
@@ -157,10 +157,10 @@ describe("AgentSession role model thinking behavior", () => {
 		});
 		const cycle = () => session.cycleRoleModels(["default", "slow"]);
 
-		expect(await cycle()).toMatchObject({ role: "slow", model: { id: "claude-sonnet-4-6" }, thinkingLevel: "off" });
+		expect(await cycle()).toMatchObject({ role: "slow", model: { id: "claude-sonnet-4.6" }, thinkingLevel: "off" });
 		expect(session.thinkingLevel).toBe("off");
 		session.setThinkingLevel(Effort.High);
-		expect(await cycle()).toMatchObject({ role: "default", model: { id: "claude-sonnet-4-5" } });
+		expect(await cycle()).toMatchObject({ role: "default", model: { id: "claude-sonnet-4.5" } });
 		expect(session.thinkingLevel).toBe(Effort.High);
 		expect(await cycle()).toMatchObject({ role: "slow", thinkingLevel: "off" });
 		expect(session.thinkingLevel).toBe("off");
@@ -174,13 +174,13 @@ describe("AgentSession role model thinking behavior", () => {
 
 		expect(await session.cycleRoleModels(["default", "smol"])).toMatchObject({
 			role: "smol",
-			model: { id: "claude-sonnet-4-6" },
+			model: { id: "claude-sonnet-4.6" },
 		});
 		expect(session.configuredThinkingLevel()).toBe(AUTO_THINKING);
 	});
 
 	it("applies slow role thinking even when plan shares the same model", async () => {
-		const opus = selector(anthropic("claude-opus-4-5"));
+		const opus = selector(claude("claude-opus-4.5"));
 		createSession({
 			thinking: Effort.Medium,
 			roles: {
@@ -196,7 +196,7 @@ describe("AgentSession role model thinking behavior", () => {
 		expect(session.thinkingLevel).toBe(Effort.Low);
 		expect(await cycle()).toMatchObject({
 			role: "slow",
-			model: { id: "claude-opus-4-5" },
+			model: { id: "claude-opus-4.5" },
 			thinkingLevel: Effort.High,
 		});
 		expect(session.thinkingLevel).toBe(Effort.High);
@@ -204,7 +204,7 @@ describe("AgentSession role model thinking behavior", () => {
 
 	it.each([
 		// An unresolvable previous model keeps its explicit role thinking.
-		{ role: "anthropic/nonexistent-model:off", suffix: ":off" },
+		{ role: "github-copilot/nonexistent-model:off", suffix: ":off" },
 		// Literal `:max`/`:auto` model ids are not effort suffixes and must not be inherited.
 		{ role: "a:max", id: "a:max", available: true, suffix: "" },
 		{ role: "a:max", id: "a:max", available: false, suffix: "" },
@@ -227,10 +227,10 @@ describe("AgentSession role model thinking behavior", () => {
 
 	it.each([
 		// sonnet-4-6 has no xhigh; budget-mode sonnet-4-5 tops out at xhigh.
-		["claude-sonnet-4-6", Effort.XHigh, Effort.High],
-		["claude-sonnet-4-5", Effort.Max, Effort.XHigh],
+		["claude-sonnet-4.6", Effort.XHigh, Effort.High],
+		["claude-sonnet-4.5", Effort.Max, Effort.XHigh],
 	])("clamps unsupported selections on %s (%s → %s)", (modelId, requested, expected) => {
-		createSession({ model: anthropic(modelId) });
+		createSession({ model: claude(modelId) });
 		session.setThinkingLevel(requested);
 
 		expect(session.thinkingLevel).toBe(expected);
@@ -291,7 +291,7 @@ describe("AgentSession role model thinking behavior", () => {
 	});
 
 	it("cycles through max as the final tier on a max-capable model", () => {
-		createSession({ model: anthropic("claude-opus-4-7"), thinking: Effort.XHigh });
+		createSession({ model: claude("claude-opus-4.8"), thinking: Effort.XHigh });
 
 		expect(session.getAvailableThinkingLevels().at(-1)).toBe(Effort.Max);
 		session.setThinkingLevel(Effort.XHigh);
@@ -338,7 +338,7 @@ describe("AgentSession role model thinking behavior", () => {
 	});
 
 	it("drops a classification that finishes after another model is selected", async () => {
-		autoSession(anthropic("claude-opus-4-7"));
+		autoSession(claude("claude-opus-4.8"));
 		const picked = sonnet45();
 		await promptWhileClassifying("Plan the storage migration", Effort.Max, () => session.setModel(picked));
 
@@ -459,11 +459,11 @@ describe("AgentSession role model thinking behavior", () => {
 
 	it.each([
 		// sonnet-4-5 has no max tier, so the ultrathink jump clamps to xhigh.
-		["claude-sonnet-4-5", Effort.XHigh],
-		["claude-opus-4-7", Effort.Max],
+		["claude-sonnet-4.5", Effort.XHigh],
+		["claude-opus-4.8", Effort.Max],
 	])("maps ultrathink prompts on %s to %s", async (modelId, expected) => {
 		const classifierSpy = classifier().mockResolvedValue(Effort.Low);
-		autoSession(anthropic(modelId));
+		autoSession(claude(modelId));
 		await session.prompt("ultrathink through the unsafe refactor");
 
 		expect(classifierSpy).not.toHaveBeenCalled();
@@ -471,8 +471,8 @@ describe("AgentSession role model thinking behavior", () => {
 	});
 
 	it("keeps auto effectively off for non-reasoning models", async () => {
-		const model = getBundledModel("openai", "gpt-4o-mini");
-		if (!model) throw new Error("Expected bundled gpt-4o-mini model");
+		const model = getBundledModel("github-copilot", "gpt-4o");
+		if (!model) throw new Error("Expected bundled gpt-4o model");
 		createSession({ model, auto: true });
 		vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
 		const classifierSpy = classifier().mockResolvedValue(Effort.XHigh);
@@ -497,9 +497,9 @@ describe("AgentSession role model thinking behavior", () => {
 		expect(cycle?.currentIndex).toBe(0);
 		expect(await session.cycleRoleModels(["default", "slow"])).toMatchObject({
 			role: "slow",
-			model: { id: "claude-sonnet-4-6" },
+			model: { id: "claude-sonnet-4.6" },
 		});
-		expect(session.model?.id).toBe("claude-sonnet-4-6");
+		expect(session.model?.id).toBe("claude-sonnet-4.6");
 	});
 
 	it("does not carry the previous session's auto-resolved level across /new (#13383)", async () => {

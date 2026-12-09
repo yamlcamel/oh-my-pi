@@ -25,6 +25,7 @@ describe("advisor stale tool-result eviction", () => {
 		tempDir = TempDir.createSync("pi-advisor-tool-result-eviction-");
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 	});
 
 	afterEach(async () => {

@@ -11,7 +11,6 @@ import { type } from "@oh-my-pi/omptype";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { buildOpenAiNativeHistory } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Context, ImageContent, Message } from "@oh-my-pi/pi-ai";
-import { convertMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
 import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type {
 	ResponseFileSearchToolCall,
@@ -1803,7 +1802,6 @@ describe("assistant replay thought signatures", () => {
 	it("drops the functionCall signature when obfuscation rewrites the tool call arguments", () => {
 		const secret = "REPLAY_SIGNATURE_SECRET_1234";
 		const obfuscator = new SecretObfuscator([plain(secret)]);
-		const model = getBundledModel<"google-generative-ai">("google", "gemini-3.5-flash");
 		const message = assistant(
 			[
 				{
@@ -1821,7 +1819,12 @@ describe("assistant replay thought signatures", () => {
 					thoughtSignature: "c2lnbmVkLXVudG91Y2hlZC1jYWxs",
 				},
 			],
-			{ api: model.api, provider: model.provider, model: model.id, stopReason: "toolUse" },
+			{
+				api: "openai-completions",
+				provider: "github-copilot",
+				model: "gemini-3-pro-preview",
+				stopReason: "toolUse",
+			},
 		);
 
 		const [obfuscated] = obfuscateMessages(obfuscator, [message]) as [AssistantMessage];
@@ -1832,14 +1835,6 @@ describe("assistant replay thought signatures", () => {
 		expect(JSON.stringify(rewritten.arguments)).not.toContain(secret);
 		expect(rewritten.thoughtSignature).toBeUndefined();
 		expect(untouched.thoughtSignature).toBe("c2lnbmVkLXVudG91Y2hlZC1jYWxs");
-
-		// On the wire the rewritten call falls back to the provider's unsigned rules.
-		const contents = convertMessages(model, { systemPrompt: [], messages: [obfuscated] });
-		const [rewrittenPart, untouchedPart] = contents.find(entry => entry.role === "model")?.parts ?? [];
-		expect(rewrittenPart?.functionCall?.name).toBe("bash");
-		expect(String(rewrittenPart?.functionCall?.args?.command)).not.toContain(secret);
-		expect(rewrittenPart?.thoughtSignature).not.toBe("c2lnbmVkLW9yaWdpbmFsLWNhbGw=");
-		expect(untouchedPart?.thoughtSignature).toBe("c2lnbmVkLXVudG91Y2hlZC1jYWxs");
 
 		expect(deobfuscateToolArguments(obfuscator, rewritten.arguments)).toEqual({
 			command: `deploy --token ${secret}`,
@@ -2119,8 +2114,8 @@ describe("native replay secret obfuscation", () => {
 			} satisfies ResponseInputItem.AdditionalTools,
 		},
 	])("discovers regex values only in $source ($kind) before encoding earlier history", ({ source, item }) => {
-		const model = getBundledModel<"openai-responses">("openai", "gpt-5.4");
-		if (!model || model.api !== "openai-responses") throw new Error("Expected bundled OpenAI Responses model");
+		const model = getBundledModel<"openai-responses">("github-copilot", "gpt-5.4-nano");
+		if (!model || model.api !== "openai-responses") throw new Error("Expected bundled Responses model");
 		const obfuscator = tokCollision({ mode: "replace", replacement: "[hidden]" });
 		const stale = obfuscator.obfuscate("remember OTHERSECRET");
 		expect(stale).toContain("TOKABC123_");

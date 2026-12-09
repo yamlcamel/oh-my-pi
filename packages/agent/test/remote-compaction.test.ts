@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
-import type { ServerWebSocket } from "bun";
 import { ThinkingLevel, Tokenizer } from "@oh-my-pi/pi-agent-core";
 import {
 	type CompactionPreparation,
@@ -22,51 +21,21 @@ import {
 	requestCompactionV2Streaming,
 	requestOpenAiRemoteCompaction,
 	requestRemoteCompaction,
+	type ResponsesCompactionBody,
 	shouldUseCompactionV2Streaming,
 	shouldUseOpenAiRemoteCompaction,
 	trimRemoteCompactionInputToContextWindow,
 } from "@oh-my-pi/pi-agent-core/compaction/openai";
 import * as ai from "@oh-my-pi/pi-ai";
-import { NO_AUTH_SENTINEL } from "@oh-my-pi/pi-ai/auth-retry";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import { clearAwsCredentialCache } from "@oh-my-pi/pi-ai/providers/aws-credentials";
-import {
-	buildTransformedCodexRequestBody,
-	type OpenAICodexCompactionBody,
-} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
-import { buildParams, getOpenAIResponsesProviderSessionState } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { getOpenAIPromptCacheKey } from "@oh-my-pi/pi-ai/providers/openai-shared";
-import { getOpenAICodexTransportDetails } from "@oh-my-pi/pi-ai/providers/openai-codex-state";
-import type {
-	AssistantMessage,
-	CodexCompactionContext,
-	FetchImpl,
-	Model,
-	ProviderSessionState,
-	SimpleStreamOptions,
-	ToolResultMessage,
-	UserMessage,
-} from "@oh-my-pi/pi-ai/types";
-import { __resetProxyCache } from "@oh-my-pi/pi-ai/utils/proxy";
+import type { AssistantMessage, FetchImpl, Model, ToolResultMessage, UserMessage } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import type { Api, ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import * as piUtils from "@oh-my-pi/pi-utils";
 
 const { isRecord } = piUtils;
 const TEST_INSTALLATION_ID = "00000000-0000-4000-8000-000000000001";
-const TEST_CODEX_COMPACTION: CodexCompactionContext = {
-	operationId: "compaction-operation-1",
-	trigger: "auto",
-	reason: "context_limit",
-	phase: "pre_turn",
-	strategy: "memento",
-};
-const CODEX_RESIDENCY_TOKEN = `header.${Buffer.from(
-	JSON.stringify({
-		"https://api.openai.com/auth": { chatgpt_account_id: "acct-test", chatgpt_data_residency: "us" },
-	}),
-).toString("base64url")}.signature`;
 const ZERO_USAGE = {
 	input: 0,
 	output: 0,
@@ -110,18 +79,6 @@ function v2Model(overrides: Partial<ModelSpec<"openai-responses">> = {}): Model<
 	return makeOpenAiModel({ remoteCompaction: V2_ON, ...overrides });
 }
 
-/** The same model re-routed through the ChatGPT Codex backend. */
-function asCodexModel(base: Model<"openai-responses">): Model {
-	return {
-		...base,
-		api: "openai-codex-responses",
-		provider: "openai-codex",
-		baseUrl: "https://chatgpt.example/backend-api",
-		preferWebsockets: false,
-		remoteCompaction: { enabled: true, api: "openai-codex-responses", v2StreamingEnabled: true },
-	};
-}
-
 function userInput(text = "real user"): Record<string, unknown> {
 	return { type: "message", role: "user", content: [{ type: "input_text", text }] };
 }
@@ -134,7 +91,7 @@ function turnBody(
 	input: unknown[],
 	instructions: string,
 	context?: { sessionId?: string; promptCacheKey?: string },
-): OpenAICodexCompactionBody {
+): ResponsesCompactionBody {
 	const promptCacheKey = getOpenAIPromptCacheKey(context);
 	return {
 		model: model.id,
@@ -175,7 +132,7 @@ function v1Response(encryptedContent = "enc"): Response {
 	return Response.json({ output: [{ type: "compaction", encrypted_content: encryptedContent }] });
 }
 
-/** A streamed assistant text turn, terminated the way the Codex backend ends a response. */
+/** A streamed assistant text turn, terminated with `response.done`. */
 function assistantTextEvents(text: string, id: string): Array<Record<string, unknown>> {
 	const item = { type: "message", id: `message-${id}`, role: "assistant" };
 	return [
@@ -272,27 +229,6 @@ async function compactBothProtocols(model: Model, apiKey: string, fetch: FetchIm
 	);
 }
 
-async function withEnv<T>(
-	env: Record<string, string | undefined>,
-	run: () => Promise<T>,
-	reset: () => void = () => {},
-): Promise<T> {
-	const previous = Object.keys(env).map(key => [key, Bun.env[key]] as const);
-	const apply = (entries: Iterable<readonly [string, string | undefined]>) => {
-		for (const [key, value] of entries) {
-			if (value === undefined) delete Bun.env[key];
-			else Bun.env[key] = value;
-		}
-		reset();
-	};
-	apply(Object.entries(env));
-	try {
-		return await run();
-	} finally {
-		apply(previous);
-	}
-}
-
 function assistantMsg(content: AssistantMessage["content"], extra: Partial<AssistantMessage> = {}): AssistantMessage {
 	return {
 		role: "assistant",
@@ -358,7 +294,7 @@ function headerValues(headers: Headers, ...names: string[]): Record<string, stri
 	return Object.fromEntries(names.map(name => [name, headers.get(name)]));
 }
 
-/** A compaction setup for one native protocol: V1, V2 streaming, or V2 over the Codex backend. */
+/** A compaction setup for one native protocol: V1 or V2 streaming. */
 function protocolCase(
 	protocol: string,
 	overrides: Partial<CompactionPreparation> = {},
@@ -368,7 +304,7 @@ function protocolCase(
 	const base = makeOpenAiModel({ remoteCompaction: { enabled: true, v2StreamingEnabled: streaming }, ...spec });
 	return {
 		streaming,
-		model: protocol === "codex-v2" ? asCodexModel(base) : base,
+		model: base,
 		preparation: makePreparation(overrides, { remoteStreamingV2Enabled: streaming }),
 	};
 }
@@ -391,86 +327,21 @@ function textsOf(input: Array<Record<string, unknown>>): string[] {
 	);
 }
 
-function closeSessions(state: Map<string, ProviderSessionState>): void {
-	for (const session of state.values()) session.close();
-	state.clear();
-}
-
 function trim(input: Array<Record<string, unknown>>, contextWindow: number, tokenizer = new Tokenizer()) {
 	return trimRemoteCompactionInputToContextWindow(input, tokenizer, contextWindow, "compact");
 }
 
-interface CodexSocketServer {
-	/** Model `baseUrl` that routes the Codex transport to this server. */
-	baseUrl: string;
-	/** Requests received per connection, in connection order. */
-	connections: Array<Array<Record<string, unknown>>>;
-	/** Per connection, resolved once the server sees it close. */
-	closes: Array<PromiseWithResolvers<void>>;
-	closedIndexes: Set<number>;
-}
-
-type CodexSocketResponder = (
-	emit: (event: Record<string, unknown>) => void,
-	request: Record<string, unknown>,
-	socket: ServerWebSocket<{ index: number }>,
-) => void;
-
-/** A local Codex WebSocket backend; each upgrade's handshake carries `x-codex-turn-state: compaction-state-<index>`. */
-async function withCodexSocketServer(
-	respond: CodexSocketResponder,
-	run: (server: CodexSocketServer, providerSessionState: Map<string, ProviderSessionState>) => Promise<void>,
-): Promise<void> {
-	const connections: Array<Array<Record<string, unknown>>> = [];
-	const closes: Array<PromiseWithResolvers<void>> = [];
-	const closedIndexes = new Set<number>();
-	const server = Bun.serve<{ index: number }>({
-		hostname: "127.0.0.1",
-		port: 0,
-		fetch(request, server) {
-			const index = connections.length;
-			const headers = { "x-codex-turn-state": `compaction-state-${index}` };
-			if (!server.upgrade(request, { data: { index }, headers })) return new Response("no upgrade", { status: 400 });
-			connections.push([]);
-			closes.push(Promise.withResolvers<void>());
-			return undefined;
-		},
-		websocket: {
-			message(socket, message) {
-				const request: unknown = JSON.parse(String(message));
-				if (!isRecord(request)) throw new Error("Expected Codex WebSocket request object");
-				connections[socket.data.index]!.push(request);
-				respond(event => socket.send(JSON.stringify(event)), request, socket);
-			},
-			close(socket) {
-				closedIndexes.add(socket.data.index);
-				closes[socket.data.index]?.resolve();
-			},
-		},
-	});
-	const providerSessionState = new Map<string, ProviderSessionState>();
-	try {
-		await run(
-			{ baseUrl: `${server.url.origin}/backend-api`, connections, closes, closedIndexes },
-			providerSessionState,
-		);
-	} finally {
-		closeSessions(providerSessionState);
-		await server.stop(true);
-	}
-}
-
-// Codex carries native responses-API items on `providerPayload`. The history
+// A Responses provider carries native items on `providerPayload`. The history
 // builder reads call ids from there (not the message content blocks), so each
 // turn pairs a content `toolCall` (kept by `transformMessages` so the matching
 // result survives) with a `providerPayload` function/custom call of the same id.
 // `dt: true` appends to the running history; `dt: false` is a full snapshot that
 // replaces it.
-const CODEX_MODEL = makeOpenAiModel({ provider: "openai-codex" });
-const CODEX_IMAGE_MODEL = makeOpenAiModel({ provider: "openai-codex", input: ["text", "image"] });
+const RESPONSES_MODEL = makeOpenAiModel({ provider: "responses-provider" });
+const RESPONSES_IMAGE_MODEL = makeOpenAiModel({ provider: "responses-provider", input: ["text", "image"] });
 const BLOB_REF = `blob:sha256:${"a".repeat(64)}`;
 
-function codexAssistant(calls: Array<{ callId: string; custom?: boolean }>, dt: boolean): AssistantMessage {
+function nativeAssistant(calls: Array<{ callId: string; custom?: boolean }>, dt: boolean): AssistantMessage {
 	const content = calls.map(c => ({
 		type: "toolCall" as const,
 		id: `${c.callId}|${c.custom ? "ctc" : "fc"}_${c.callId}`,
@@ -498,8 +369,13 @@ function codexAssistant(calls: Array<{ callId: string; custom?: boolean }>, dt: 
 				},
 	);
 	return assistantMsg(content, {
-		provider: "openai-codex",
-		providerPayload: { type: "openaiResponsesHistory", provider: "openai-codex", ...(dt ? { dt: true } : {}), items },
+		provider: "responses-provider",
+		providerPayload: {
+			type: "openaiResponsesHistory",
+			provider: "responses-provider",
+			...(dt ? { dt: true } : {}),
+			items,
+		},
 	} as Partial<AssistantMessage>);
 }
 
@@ -515,7 +391,12 @@ function nativeHistoryMessage(items: Array<Record<string, unknown>>, dt = false)
 		role: "user",
 		content: "",
 		timestamp: Date.now(),
-		providerPayload: { type: "openaiResponsesHistory", provider: "openai-codex", ...(dt ? { dt: true } : {}), items },
+		providerPayload: {
+			type: "openaiResponsesHistory",
+			provider: "responses-provider",
+			...(dt ? { dt: true } : {}),
+			items,
+		},
 	} as unknown as UserMessage;
 }
 
@@ -571,8 +452,8 @@ describe("buildOpenAiNativeHistory", () => {
 		]);
 
 		const items = buildOpenAiNativeHistory(
-			[codexAssistant([{ callId: "call_image" }], true), result],
-			CODEX_IMAGE_MODEL,
+			[nativeAssistant([{ callId: "call_image" }], true), result],
+			RESPONSES_IMAGE_MODEL,
 			undefined,
 			true,
 		);
@@ -614,7 +495,7 @@ describe("buildOpenAiNativeHistory", () => {
 	])("%s", (_name, messages, previous, content) => {
 		const original = structuredClone(previous);
 
-		const items = buildOpenAiNativeHistory(messages, CODEX_IMAGE_MODEL, previous);
+		const items = buildOpenAiNativeHistory(messages, RESPONSES_IMAGE_MODEL, previous);
 
 		expect(items[0]?.content).toEqual(content);
 		expect(JSON.stringify(items)).not.toContain(BLOB_REF);
@@ -689,8 +570,8 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 		["custom_tool_call", true],
 	])("registers %s ids carried in providerPayload so outputs use the matching wire shape", (type, custom) => {
 		const items = buildOpenAiNativeHistory(
-			[codexAssistant([{ callId: "call_1", custom }], true), toolResultFor("call_1", custom)],
-			CODEX_MODEL,
+			[nativeAssistant([{ callId: "call_1", custom }], true), toolResultFor("call_1", custom)],
+			RESPONSES_MODEL,
 		);
 		expect(callIdPairs(items)).toEqual([
 			[type, "call_1"],
@@ -702,13 +583,13 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 	test("a full-snapshot providerPayload resets known call ids so stale outputs are dropped", () => {
 		const items = buildOpenAiNativeHistory(
 			[
-				codexAssistant([{ callId: "call_old" }], true),
+				nativeAssistant([{ callId: "call_old" }], true),
 				// dt: false → splices the running history; call_old's function_call is gone.
-				codexAssistant([{ callId: "call_new" }], false),
+				nativeAssistant([{ callId: "call_new" }], false),
 				toolResultFor("call_old"),
 				toolResultFor("call_new"),
 			],
-			CODEX_MODEL,
+			RESPONSES_MODEL,
 		);
 		const outputs = items.filter(item => item.type === "function_call_output").map(item => item.call_id);
 		expect(outputs).toEqual(["call_new"]);
@@ -716,7 +597,7 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 
 	test("drops stored native calls with malformed names and the outputs that answer them", () => {
 		const invocationName = 'bash\0arg_key="command"\0arg_value="ls"';
-		const assistant = codexAssistant([{ callId: "call_bad" }, { callId: "call_ok" }], true);
+		const assistant = nativeAssistant([{ callId: "call_bad" }, { callId: "call_ok" }], true);
 		const badBlock = assistant.content[0];
 		if (badBlock?.type !== "toolCall") throw new Error("expected tool call");
 		badBlock.name = invocationName;
@@ -732,7 +613,7 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 
 		const items = buildOpenAiNativeHistory(
 			[replacementHistory, assistant, toolResultFor("call_bad"), toolResultFor("call_ok")],
-			CODEX_MODEL,
+			RESPONSES_MODEL,
 		);
 
 		expect(callIdPairs(items)).toEqual([
@@ -744,9 +625,9 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 	});
 
 	test("drops backend-only passthrough metadata from stored native items", () => {
-		// Codex 400s `Unknown parameter: 'input[N].internal_chat_message_metadata_passthrough.content_token_count'`.
+		// The API 400s `Unknown parameter: 'input[N].internal_chat_message_metadata_passthrough.content_token_count'`.
 		const metadata = { content_token_count: 74, turn_id: "turn_1" };
-		const assistant = codexAssistant([{ callId: "call_a" }, { callId: "call_b" }], true);
+		const assistant = nativeAssistant([{ callId: "call_a" }, { callId: "call_b" }], true);
 		const payload = assistant.providerPayload;
 		if (payload?.type !== "openaiResponsesHistory") throw new Error("expected native history");
 		payload.items[1]!.internal_chat_message_metadata_passthrough = metadata;
@@ -756,7 +637,7 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 
 		const items = buildOpenAiNativeHistory(
 			[assistant, toolResultFor("call_a"), toolResultFor("call_b")],
-			CODEX_MODEL,
+			RESPONSES_MODEL,
 			previousReplacementHistory,
 		);
 
@@ -781,7 +662,7 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 			{ type: "function_call_output", call_id: shared, output: "file contents" },
 		]);
 
-		const items = buildOpenAiNativeHistory([history], CODEX_MODEL);
+		const items = buildOpenAiNativeHistory([history], RESPONSES_MODEL);
 
 		expect(items.map(item => [item.type, item.call_id, item.output ?? item.name])).toEqual([
 			["custom_tool_call_output", shared, "unrelated custom orphan"],
@@ -799,7 +680,7 @@ describe("buildOpenAiNativeHistory call-id tracking", () => {
 			{ type: "function_call_output", call_id: shared, output: "file contents" },
 		]);
 
-		const items = buildOpenAiNativeHistory([history], CODEX_MODEL);
+		const items = buildOpenAiNativeHistory([history], RESPONSES_MODEL);
 
 		expect(items.map(item => [item.type, item.role, item.call_id, item.name ?? item.output])).toEqual([
 			["message", "developer", undefined, undefined],
@@ -973,7 +854,7 @@ describe("remote compaction input forwarding", () => {
 	const smallImage = { type: "input_image", detail: "auto", image_url: "data:image/png;base64,AAAA" };
 
 	// Base64 ciphertext tokenizes far above what the provider bills for it;
-	// counting it refused Codex histories that the server accepts.
+	// counting it refused histories that the server accepts.
 	const encrypted = Buffer.from(Array.from({ length: 3_000 }, (_, index) => (index * 131 + 7) % 256)).toString(
 		"base64",
 	);
@@ -1149,49 +1030,8 @@ describe("requestCompactionV2Streaming", () => {
 				type: "message",
 				role: "developer",
 				content: [{ type: "input_text", text: main.instructions }],
-				internal_chat_message_metadata_passthrough: { content_item_kinds: ["model.base_instructions"] },
 			});
 		}
-	});
-
-	test("sends the Azure normal-turn prefix in V2 compaction", async () => {
-		const model = makeModel("azure-openai-responses", {
-			provider: "azure-openai",
-			baseUrl: "https://example-resource.openai.azure.com/openai/v1",
-			remoteCompaction: V2_ON,
-		});
-		const systemPrompt = ["base instructions", "workspace instructions"];
-		const callId = "call_read_1|fc_read_1";
-		const messages = [
-			{ role: "user" as const, content: "Start the turn", timestamp: 1 },
-			assistantMsg(
-				[
-					{ type: "text", text: "Reading it." },
-					{ type: "toolCall", id: callId, name: "read", arguments: { path: "/tmp/x" } },
-				],
-				{ api: model.api, provider: model.provider, model: model.id, timestamp: 2 },
-			),
-			toolResultMsg(callId, [{ type: "text", text: "file body" }], { timestamp: 3 }),
-			{ role: "user" as const, content: "Continue", timestamp: 4 },
-		];
-		const { fetch, requests } = recordFetch((_url, attempt) =>
-			attempt === 1 ? sseResponse(assistantTextEvents("ack", "main")) : compactionSse(),
-		);
-
-		const response = await ai
-			.streamSimple(model, { systemPrompt, messages }, { apiKey: "azure-key", fetch })
-			.result();
-		expect(response.stopReason).toBe("stop");
-		await compact(v2Preparation({ messagesToSummarize: messages }), model, "azure-key", undefined, undefined, {
-			fetch,
-			remoteSystemPrompt: systemPrompt,
-		});
-
-		expect(requests).toHaveLength(2);
-		const [{ body: main }, { body: v2 }] = requests;
-		expect(main.input).toContainEqual(expect.objectContaining({ role: "assistant", status: "completed" }));
-		expect(v2.input?.at(-1)).toEqual({ type: "compaction_trigger" });
-		expect(JSON.stringify(v2.input?.slice(0, main.input?.length))).toBe(JSON.stringify(main.input));
 	});
 
 	test("omits reasoning from Responses V2 compaction when thinking is Off", async () => {
@@ -1204,7 +1044,7 @@ describe("requestCompactionV2Streaming", () => {
 		expect(requests[0]!.body.include).toBeUndefined();
 	});
 
-	test("posts a compaction_trigger Responses stream and installs Codex-style replacement history", async () => {
+	test("posts a compaction_trigger Responses stream and installs the returned replacement history", async () => {
 		const userItem = userInput();
 		const compactionItem = { type: "compaction", encrypted_content: "enc_123" };
 		const assistantItem = { type: "message", role: "assistant", content: [{ type: "output_text", text: "ignored" }] };
@@ -1263,86 +1103,6 @@ describe("requestCompactionV2Streaming", () => {
 		});
 	});
 
-	// The affinity decision resolves against the id actually sent (the override
-	// beats both the active id and a stale requestModelId) on the lane it is sent to.
-	test.each<[string, Partial<ModelSpec<Api>>, string | undefined, string]>([
-		["shares the Go sibling cache-affinity key", { id: "muse-spark-1.2-contributor" }, "parent:task", "parent:task"],
-		["keeps the child id without an explicit cache key", { id: "muse-spark-1.2-contributor" }, undefined, "child-1"],
-		// deepseek-v4-pro is opted for shared caching only on its NATIVE openai-completions lane.
-		[
-			"keeps the child id when a native Completions model compacts on an overridden Responses endpoint",
-			{ id: "deepseek-v4-pro", api: "openai-completions", remoteCompaction: { api: "openai-responses" } },
-			"parent:task",
-			"child-1",
-		],
-		[
-			"keeps the child id when the remote compaction model override is unverified",
-			{
-				id: "muse-spark-1.3-contributor",
-				requestModelId: "muse-spark-1.2-contributor",
-				remoteCompaction: { model: "muse-spark-1.3" },
-			},
-			"parent:task",
-			"child-1",
-		],
-		[
-			"shares the family key when the remote compaction model override is opted in",
-			{
-				id: "muse-spark-1.3",
-				requestModelId: "muse-spark-1.2",
-				remoteCompaction: { model: "muse-spark-1.3-contributor" },
-			},
-			"parent:task",
-			"parent:task",
-		],
-		// A custom provider declaring `providerType: "opencode-go"` resolves catalog rules through the backend type.
-		[
-			"resolves the family key for a custom Go backend through its override",
-			{
-				provider: "team-go",
-				providerType: "opencode-go",
-				id: "muse-spark-1.3",
-				baseUrl: "https://team-go.example/v1",
-				remoteCompaction: { model: "muse-spark-1.3-contributor" },
-			},
-			"parent:task",
-			"parent:task",
-		],
-		// The alias's own policy resolves through its verified requestModelId;
-		// compaction sends the unverified alias itself and drops requestModelId.
-		[
-			"keeps the child id when a Go alias compacts under its own unverified id",
-			{
-				id: "review-memo-compact-alias",
-				requestModelId: "gpt-6-luna",
-				remoteCompaction: { model: "review-memo-compact-alias" },
-			},
-			"parent:task",
-			"child-1",
-		],
-	])("%s", async (_name, spec, key, header) => {
-		const model = makeModel<Api>(spec.api ?? "openai-responses", {
-			...GO,
-			...spec,
-			remoteCompaction: { ...V2_ON, ...spec.remoteCompaction },
-		});
-		// The primary session's policy lookup primes the catalog memo before compaction runs.
-		resolveCatalogPolicy(model);
-		const { fetch, requests } = recordFetch();
-
-		await requestCompactionV2Streaming(
-			model,
-			"test-key",
-			v2Request(model, { sessionId: "child-1", promptCacheKey: key }),
-			undefined,
-			{ fetch },
-		);
-
-		expect(requests.map(request => request.headers.get("x-opencode-session"))).toEqual([header]);
-		expect(requests[0]?.url.endsWith("/responses")).toBe(true);
-		expect(requests[0]?.body.model).toBe(spec.remoteCompaction?.model ?? spec.id);
-	});
-
 	test.each<[string, () => Response | Promise<Response>]>([
 		...["The socket connection was closed unexpectedly", "socket connection closed unexpectedly"].map(
 			message => [message, () => Promise.reject(new Error(message))] as [string, () => Promise<Response>],
@@ -1359,48 +1119,6 @@ describe("requestCompactionV2Streaming", () => {
 
 		expect(requests).toHaveLength(2);
 		expect(result.compactionItem).toEqual({ type: "compaction", encrypted_content: "enc_123" });
-	});
-
-	test("does not select Codex's unsupported V1 compact endpoint by default or without explicit opt-in", () => {
-		expect(shouldUseOpenAiRemoteCompaction(v2Model({ provider: "openai-codex" }))).toBe(false);
-		const customCodex = makeModel("openai-codex-responses", {
-			provider: "custom-provider",
-			baseUrl: "https://compact.example/v1",
-			remoteCompaction: {
-				api: "openai-codex-responses",
-				endpoint: "https://compact.example/v1/responses/compact",
-			},
-		});
-		expect(shouldUseOpenAiRemoteCompaction(customCodex)).toBe(false);
-	});
-
-	test("negotiates Codex V2 compaction for an explicit Responses endpoint", async () => {
-		const model = makeModel<Api>("openai-responses", {
-			id: "gpt-6.2-sol",
-			baseUrl: "https://responses.example/v1",
-			remoteCompaction: {
-				...V2_ON,
-				api: "openai-codex-responses",
-				v2Endpoint: "https://compact.example/v1/responses",
-			},
-		});
-		const { fetch, requests } = recordFetch();
-
-		const promptCacheKey = "codex-override-thread";
-		const request = v2Request(model, { promptCacheKey });
-		await requestCompactionV2Streaming(model, CODEX_RESIDENCY_TOKEN, request, undefined, { fetch });
-
-		const [{ headers, body }] = requests;
-		expect(headers.get("x-codex-beta-features")).toBe("remote_compaction_v2");
-		expect(headers.get("x-openai-internal-codex-residency")).toBe("us");
-		expect(body.client_metadata?.["x-codex-installation-id"]).toBe(TEST_INSTALLATION_ID);
-		expect(body.input?.[0]).toEqual({
-			id: `msg_${Bun.randomUUIDv5("instructions", Bun.randomUUIDv5(promptCacheKey, "oid"))}`,
-			type: "message",
-			role: "developer",
-			content: [{ type: "input_text", text: "instructions" }],
-			internal_chat_message_metadata_passthrough: { content_item_kinds: ["model.base_instructions"] },
-		});
 	});
 
 	test.each([
@@ -1450,506 +1168,6 @@ describe("requestCompactionV2Streaming", () => {
 	});
 });
 
-describe("Responses Lite remote compaction", () => {
-	const MID_TURN = { ...TEST_CODEX_COMPACTION, phase: "mid_turn" as const };
-	const LOCAL_ONLY = { remoteEnabled: false, remoteStreamingV2Enabled: false };
-	// Lite is a session transport choice: normal turns and compaction both read it here.
-	let previousLite: string | undefined;
-	beforeEach(() => {
-		previousLite = Bun.env.PI_CODEX_RESPONSES_LITE;
-		Bun.env.PI_CODEX_RESPONSES_LITE = "1";
-	});
-	afterEach(() => {
-		if (previousLite === undefined) delete Bun.env.PI_CODEX_RESPONSES_LITE;
-		else Bun.env.PI_CODEX_RESPONSES_LITE = previousLite;
-	});
-
-	function makeCodexLiteModel(
-		overrides: Partial<ModelSpec<"openai-codex-responses">> = {},
-	): Model<"openai-codex-responses"> {
-		return makeModel("openai-codex-responses", {
-			id: "gpt-5.6-terra",
-			provider: "openai-codex",
-			baseUrl: "https://chatgpt.example/backend-api",
-			preferWebsockets: false,
-			input: ["text", "image"],
-			contextWindow: 372000,
-			useResponsesLite: true,
-			remoteCompaction: { enabled: true, api: "openai-codex-responses", v2StreamingEnabled: true },
-			...overrides,
-		});
-	}
-
-	function liteRequest(model: Model, sessionId?: string) {
-		return buildCompactionV2Request(model, turnBody(model, INPUT, "compact instructions", { sessionId }), {
-			sessionId,
-		});
-	}
-
-	function expectCompactionTurn(value: unknown, implementation: string): Record<string, unknown> {
-		const metadata: unknown = JSON.parse(String(value));
-		if (!isRecord(metadata)) throw new Error("expected Codex turn metadata object");
-		expect(metadata).toMatchObject({
-			request_kind: "compaction",
-			compaction: {
-				trigger: "auto",
-				reason: "context_limit",
-				implementation,
-				phase: "pre_turn",
-				strategy: "memento",
-			},
-		});
-		return metadata;
-	}
-
-	/** Runs a primary streamed turn, as the session does before compacting. */
-	function startTurn(model: Model, options: SimpleStreamOptions) {
-		const messages: UserMessage[] = [{ role: "user", content: "Start the turn", timestamp: Date.now() }];
-		return ai.streamSimple(model, { systemPrompt: ["You are a helpful assistant."], messages }, options).result();
-	}
-
-	test("V1 and V2 compaction send the lite header, input-item instructions, and classified turn metadata", async () => {
-		const model = makeCodexLiteModel();
-		const sessionId = "codex-compaction-session";
-		const { fetch, requests } = recordFetch();
-		const options = { fetch, providerSessionState: new Map(), codexCompaction: TEST_CODEX_COMPACTION };
-
-		await requestOpenAiRemoteCompaction(model, CODEX_RESIDENCY_TOKEN, INPUT, "compact instructions", undefined, {
-			...options,
-			sessionId,
-		});
-		expect(shouldUseCompactionV2Streaming(model)).toBe(true);
-		await requestCompactionV2Streaming(
-			model,
-			CODEX_RESIDENCY_TOKEN,
-			liteRequest(model, sessionId),
-			undefined,
-			options,
-		);
-
-		expect(requests).toHaveLength(2);
-		for (const { headers, body } of requests) {
-			expect(
-				headerValues(headers, "x-openai-internal-codex-responses-lite", "x-openai-internal-codex-residency"),
-			).toEqual({
-				"x-openai-internal-codex-responses-lite": "true",
-				"x-openai-internal-codex-residency": "us",
-			});
-			expect(body).toMatchObject({ reasoning: { context: "all_turns" }, include: ["reasoning.encrypted_content"] });
-			expect(body.instructions).toBeUndefined();
-			expect(body.input?.slice(0, 2)).toMatchObject([
-				{ type: "additional_tools", role: "developer", tools: [] },
-				{
-					type: "message",
-					role: "developer",
-					content: [{ type: "input_text", text: "compact instructions" }],
-					internal_chat_message_metadata_passthrough: { content_item_kinds: ["model.base_instructions"] },
-				},
-			]);
-		}
-		const [v1, v2] = requests;
-		expect(v1.body.client_metadata).toBeUndefined();
-		expect(headerValues(v1.headers, "x-codex-installation-id", "session-id")).toEqual({
-			"x-codex-installation-id": TEST_INSTALLATION_ID,
-			"session-id": sessionId,
-		});
-		expectCompactionTurn(v1.headers.get("x-codex-turn-metadata"), "responses_compact");
-
-		expect(v2.headers.get("x-codex-installation-id")).toBeNull();
-		expect(v2.body.client_metadata).toMatchObject({
-			"x-codex-installation-id": TEST_INSTALLATION_ID,
-			session_id: v2.headers.get("session-id"),
-			thread_id: v2.headers.get("thread-id"),
-		});
-		expectCompactionTurn(v2.body.client_metadata?.["x-codex-turn-metadata"], "responses_compaction_v2");
-		expect(v2.body.input?.at(-1)).toEqual({ type: "compaction_trigger" });
-	});
-
-	test.each([false, true])(
-		"V2 compaction matches the normal turn's shape on a Lite-flagged model (Lite session: %s)",
-		async responsesLite => {
-			Bun.env.PI_CODEX_RESPONSES_LITE = responsesLite ? "1" : "0";
-			const model = makeCodexLiteModel();
-			const systemPrompt = ["base instructions", "workspace instructions"];
-			const sessionId = "codex-cache-session";
-			const messages: UserMessage[] = [
-				{ role: "user", content: "first user request", timestamp: 1 },
-				{ role: "user", content: "second user request", timestamp: 2 },
-			];
-			const normalBody = await buildTransformedCodexRequestBody(
-				model,
-				{ systemPrompt, messages },
-				{ sessionId, forceReasoningOff: true },
-			);
-			const { fetch, requests } = recordFetch();
-
-			await compact(
-				v2Preparation({ messagesToSummarize: [messages[0]], recentMessages: [messages[1]] }),
-				model,
-				CODEX_RESIDENCY_TOKEN,
-				undefined,
-				undefined,
-				{ fetch, remoteSystemPrompt: systemPrompt, sessionId, thinkingLevel: ThinkingLevel.Off },
-			);
-
-			const { body, headers } = requests[0]!;
-			expect(headers.get("x-openai-internal-codex-responses-lite")).toBe(responsesLite ? "true" : null);
-			expect(JSON.stringify(body.input?.slice(0, -1))).toBe(JSON.stringify(normalBody.input));
-			expect(body.tools).toEqual(normalBody.tools);
-			expect(body.instructions).toEqual(normalBody.instructions);
-			expect(body.reasoning).toEqual(normalBody.reasoning);
-			expect(body.reasoning?.effort).toBe("none");
-		},
-	);
-
-	test("V2 compaction replays native Codex calls with a normal turn's statuses", async () => {
-		Bun.env.PI_CODEX_RESPONSES_LITE = "0";
-		const model = makeCodexLiteModel();
-		const systemPrompt = ["base instructions"];
-		const sessionId = "codex-status-session";
-		const callId = "call_status|fc_status";
-		const items = [
-			{ type: "reasoning", id: "rs_status", summary: [], encrypted_content: "enc_status" },
-			{
-				type: "function_call",
-				id: "fc_status",
-				call_id: "call_status",
-				name: "read",
-				arguments: "{}",
-				status: "completed",
-			},
-		];
-		const turn = assistantMsg([{ type: "toolCall", id: callId, name: "read", arguments: {} }], {
-			api: model.api,
-			provider: model.provider,
-			model: model.id,
-			providerPayload: { type: "openaiResponsesHistory", provider: model.provider, dt: true, items },
-		});
-		const messages: Array<UserMessage | AssistantMessage | ToolResultMessage> = [
-			{ role: "user", content: "first user request", timestamp: 1 },
-			turn,
-			toolResultMsg(callId, [{ type: "text", text: "result" }]),
-			{ role: "user", content: "second user request", timestamp: 2 },
-		];
-		const normalBody = await buildTransformedCodexRequestBody(
-			model,
-			{ systemPrompt, messages },
-			{ sessionId, forceReasoningOff: true },
-		);
-		const { fetch, requests } = recordFetch();
-
-		await compact(
-			v2Preparation({ messagesToSummarize: messages.slice(0, 3), recentMessages: messages.slice(3) }),
-			model,
-			CODEX_RESIDENCY_TOKEN,
-			undefined,
-			undefined,
-			{ fetch, remoteSystemPrompt: systemPrompt, sessionId, thinkingLevel: ThinkingLevel.Off },
-		);
-
-		const { body } = requests[0]!;
-		expect(body.input).toContainEqual(expect.objectContaining({ type: "function_call", status: "completed" }));
-		expect(JSON.stringify(body.input?.slice(0, -1))).toBe(JSON.stringify(normalBody.input));
-	});
-
-	test("V2 compaction sends the normal turn's text verbosity so the cached prefix matches", async () => {
-		Bun.env.PI_CODEX_RESPONSES_LITE = "0";
-		const model = makeCodexLiteModel();
-		const systemPrompt = ["base instructions"];
-		const sessionId = "codex-verbosity-session";
-		const messages: UserMessage[] = [{ role: "user", content: "first user request", timestamp: 1 }];
-		const normalBody = await buildTransformedCodexRequestBody(
-			model,
-			{ systemPrompt, messages },
-			{ sessionId, forceReasoningOff: true, textVerbosity: "low" },
-		);
-		const { fetch, requests } = recordFetch();
-
-		await compact(
-			v2Preparation({ messagesToSummarize: messages }),
-			model,
-			CODEX_RESIDENCY_TOKEN,
-			undefined,
-			undefined,
-			{
-				fetch,
-				remoteSystemPrompt: systemPrompt,
-				sessionId,
-				thinkingLevel: ThinkingLevel.Off,
-				textVerbosity: "low",
-			},
-		);
-
-		expect(normalBody.text).toMatchObject({ verbosity: "low" });
-		expect(requests[0]!.body.text).toEqual(normalBody.text);
-	});
-
-	test("V2 compaction replays a mid-session effort change and leaves the session's controls alone", async () => {
-		Bun.env.PI_CODEX_RESPONSES_LITE = "0";
-		const model = makeCodexLiteModel({ id: "gpt-6-astra" });
-		const systemPrompt = ["base instructions"];
-		const live = { sessionId: "codex-effort-session", providerSessionState: new Map<string, ProviderSessionState>() };
-		const turn = (messages: UserMessage[], reasoning: "low" | "high") =>
-			buildTransformedCodexRequestBody(model, { systemPrompt, messages }, { ...live, reasoning });
-		const users = ["one", "two", "three"].map((content, i): UserMessage => ({
-			role: "user",
-			content,
-			timestamp: i + 1,
-		}));
-		const effortItems = (input: unknown[] | undefined) =>
-			(input ?? []).filter(item => isRecord(item) && item.type === "configuration_update");
-
-		await turn(users.slice(0, 1), "low");
-		const switched = await turn(users.slice(0, 2), "high");
-		const { fetch, requests } = recordFetch();
-		await compact(
-			v2Preparation({ messagesToSummarize: users.slice(0, 2) }),
-			model,
-			CODEX_RESIDENCY_TOKEN,
-			undefined,
-			undefined,
-			{
-				fetch,
-				remoteSystemPrompt: systemPrompt,
-				...live,
-				codexCompaction: TEST_CODEX_COMPACTION,
-				// Compaction's own effort differs from the session's: it must not become a recorded change.
-				thinkingLevel: ThinkingLevel.Medium,
-			},
-		);
-		const next = await turn(users, "high");
-
-		const { body } = requests[0]!;
-		expect(effortItems(switched.input)).toEqual([{ type: "configuration_update", reasoning: { effort: "high" } }]);
-		expect(body.reasoning?.effort).toBe(switched.reasoning?.effort);
-		expect(JSON.stringify(body.input?.slice(0, switched.input?.length))).toBe(JSON.stringify(switched.input));
-		expect(effortItems(next.input)).toEqual(effortItems(switched.input));
-	});
-
-	test("Responses V2 compaction replays a mid-session effort change", async () => {
-		const model = v2Model({ id: "gpt-6-astra" });
-		const systemPrompt = ["base instructions"];
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const options = { sessionId: "responses-effort-session", promptCacheKey: "responses-effort-session" };
-		const state = getOpenAIResponsesProviderSessionState(model, providerSessionState);
-		const users = ["one", "two"].map((content, i): UserMessage => ({ role: "user", content, timestamp: i + 1 }));
-		buildParams(model, { systemPrompt, messages: users.slice(0, 1) }, { ...options, reasoning: "low" }, state);
-		const { params: switched } = buildParams(
-			model,
-			{ systemPrompt, messages: users },
-			{ ...options, reasoning: "high" },
-			state,
-		);
-		const { fetch, requests } = recordFetch();
-
-		await runCompact(v2Preparation({ messagesToSummarize: users }), model, {
-			fetch,
-			remoteSystemPrompt: systemPrompt,
-			sessionId: options.sessionId,
-			promptCacheKey: options.promptCacheKey,
-			providerSessionState,
-			thinkingLevel: ThinkingLevel.High,
-		});
-
-		const { body } = requests[0]!;
-		expect(switched.input).toContainEqual({ type: "configuration_update", reasoning: { effort: "high" } });
-		expect(body.reasoning?.effort).toBe(switched.reasoning?.effort);
-		expect(body.input).toContainEqual({ type: "configuration_update", reasoning: { effort: "high" } });
-	});
-
-	test("V2 compaction rides the live Lite WebSocket in the turn's shape and resets its append baseline", async () => {
-		const respond: CodexSocketResponder = (emit, request) => {
-			const events = JSON.stringify(request.input).includes('"compaction_trigger"')
-				? compactionEvents("enc-websocket", undefined, "response.done")
-				: assistantTextEvents("live response", "live-turn");
-			for (const event of events) emit(event);
-		};
-		await withCodexSocketServer(respond, async ({ baseUrl, connections }, providerSessionState) => {
-			const model = makeCodexLiteModel({ preferWebsockets: true, baseUrl });
-			const sessionId = "codex-websocket-compaction";
-			const { fetch, requests } = recordFetch();
-			const transport = { fetch, sessionId, preferWebsockets: true, providerSessionState };
-			expect((await startTurn(model, { ...transport, apiKey: "test-key" })).stopReason).toBe("stop");
-
-			const result = await requestCompactionV2Streaming(
-				model,
-				"test-key",
-				liteRequest(model, sessionId),
-				undefined,
-				{
-					...transport,
-					codexCompaction: TEST_CODEX_COMPACTION,
-				},
-			);
-
-			expect(requests).toHaveLength(0);
-			expect(connections.map(sent => sent.length)).toEqual([2]);
-			const [live, compaction] = connections[0]!;
-			for (const sent of [live!, compaction!]) {
-				expect(sent).toMatchObject({
-					type: "response.create",
-					parallel_tool_calls: false,
-					reasoning: { context: "all_turns" },
-				});
-				expect(sent.instructions).toBeUndefined();
-				expect(Array.isArray(sent.input) ? sent.input[0] : sent.input).toEqual({
-					type: "additional_tools",
-					role: "developer",
-					tools: [],
-				});
-			}
-			expect(JSON.stringify(compaction.input)).toEndWith('{"type":"compaction_trigger"}]');
-			expect(result.compactionItem).toEqual({ type: "compaction", encrypted_content: "enc-websocket" });
-			expect(getOpenAICodexTransportDetails(model, { sessionId, providerSessionState })).toMatchObject({
-				lastTransport: "websocket",
-				websocketConnected: true,
-				canAppend: false,
-			});
-		});
-	});
-
-	test("V2 compaction discards partial WebSocket output before SSE replay", async () => {
-		const respond: CodexSocketResponder = (emit, _request, socket) => {
-			emit(compactionEvents("enc-partial-websocket")[0]!);
-			socket.terminate();
-		};
-		await withCodexSocketServer(respond, async ({ baseUrl, connections }, providerSessionState) => {
-			const model = makeCodexLiteModel({ preferWebsockets: true, baseUrl });
-			const sessionId = "codex-websocket-fallback";
-			const { fetch, requests } = recordFetch(() => compactionSse("enc-sse"));
-
-			const result = await requestCompactionV2Streaming(
-				model,
-				"test-key",
-				liteRequest(model, sessionId),
-				undefined,
-				{
-					fetch,
-					preferWebsockets: true,
-					providerSessionState,
-					codexCompaction: TEST_CODEX_COMPACTION,
-				},
-			);
-
-			expect([connections.length, requests.length]).toEqual([1, 1]);
-			expect(result.compactionItem).toEqual({ type: "compaction", encrypted_content: "enc-sse" });
-			expect(getOpenAICodexTransportDetails(model, { sessionId, providerSessionState })).toMatchObject({
-				lastTransport: "sse",
-				websocketDisabled: true,
-			});
-		});
-	});
-
-	test("V2 compaction over WebSocket keeps the first mid-turn x-codex-turn-state", async () => {
-		let responseCount = 0;
-		// A later turn-state value must not replace the turn's first sticky token.
-		const respond: CodexSocketResponder = emit => {
-			responseCount++;
-			for (const state of [`turn-state-${responseCount}`, "later-turn-state"]) {
-				emit({ type: "response.metadata", headers: { "x-codex-turn-state": state } });
-			}
-			for (const event of compactionEvents(`enc-${responseCount}`, undefined, "response.done")) emit(event);
-		};
-		await withCodexSocketServer(respond, async ({ baseUrl, connections }, providerSessionState) => {
-			const model = makeCodexLiteModel({ preferWebsockets: true, baseUrl });
-			const sessionId = "codex-websocket-turn-state";
-			const options = { preferWebsockets: true, providerSessionState, codexCompaction: MID_TURN };
-			await requestCompactionV2Streaming(model, "test-key", liteRequest(model, sessionId), undefined, options);
-			await requestCompactionV2Streaming(model, "test-key", liteRequest(model, sessionId), undefined, options);
-
-			expect(connections.map(sent => sent.length)).toEqual([2]);
-			expect(connections[0]![1]).toMatchObject({ client_metadata: { "x-codex-turn-state": "turn-state-1" } });
-			expect(getOpenAICodexTransportDetails(model, { sessionId, providerSessionState })).toMatchObject({
-				hasTurnState: true,
-			});
-		});
-	});
-
-	test("V2 compaction rolls back SSE metadata when the attempt fails", async () => {
-		const model = makeCodexLiteModel();
-		const providerSessionState = new Map<string, ProviderSessionState>();
-		const request = liteRequest(model, "codex-sse-failed-turn-state");
-		const { fetch, requests } = recordFetch((_url, attempt) =>
-			attempt === 1
-				? sseResponse([
-						{ type: "response.metadata", headers: { "x-codex-turn-state": "discarded-turn-state" } },
-						{
-							type: "response.failed",
-							response: { error: { code: "data_residency_mismatch", message: "wrong route" } },
-						},
-					])
-				: compactionSse("enc-replay"),
-		);
-		const options = { fetch, preferWebsockets: false, providerSessionState, codexCompaction: MID_TURN };
-		try {
-			await expect(requestCompactionV2Streaming(model, "test-key", request, undefined, options)).rejects.toThrow(
-				"data_residency_mismatch",
-			);
-			await requestCompactionV2Streaming(model, "test-key", request, undefined, options);
-
-			expect(requests).toHaveLength(2);
-			expect(requests[1]?.body.client_metadata?.["x-codex-turn-state"]).toBeUndefined();
-		} finally {
-			closeSessions(providerSessionState);
-		}
-	});
-
-	test("compact fan-out keeps local Codex summaries on one classified turn", async () => {
-		const { fetch, requests } = recordFetch(() => sseResponse(assistantTextEvents("local summary", "summary")));
-
-		const result = await runCompact(makePreparation({}, LOCAL_ONLY), makeCodexLiteModel(), {
-			fetch,
-			sessionId: "codex-compaction-session",
-			providerSessionState: new Map(),
-			codexCompaction: TEST_CODEX_COMPACTION,
-		});
-
-		expect(result.summary).toContain("local summary");
-		expect(requests).toHaveLength(2);
-		const turnIds = requests.map(({ headers, body }) => {
-			expect(headers.get("x-codex-installation-id")).toBeNull();
-			expect(body.client_metadata?.["x-codex-installation-id"]).toBe(TEST_INSTALLATION_ID);
-			return expectCompactionTurn(body.client_metadata?.["x-codex-turn-metadata"], "responses").turn_id;
-		});
-		expect(typeof turnIds[0]).toBe("string");
-		expect(new Set(turnIds).size).toBe(1);
-	});
-
-	test("local Codex compaction isolates and closes transient websocket sessions", async () => {
-		let responseCount = 0;
-		const respond: CodexSocketResponder = emit => {
-			const text = ++responseCount === 1 ? "main response" : "local summary";
-			for (const event of assistantTextEvents(text, String(responseCount))) emit(event);
-		};
-		await withCodexSocketServer(respond, async ({ baseUrl, closes, closedIndexes }, providerSessionState) => {
-			const model = makeCodexLiteModel({ preferWebsockets: true, baseUrl });
-			const sessionId = "agent-compaction-isolation";
-			const { fetch, requests } = recordFetch();
-			const transport = { fetch, sessionId, providerSessionState };
-			// A response observer, like the session's telemetry, makes the transport read the upgrade headers.
-			const main = await startTurn(model, { ...transport, apiKey: "test-key", onResponse: async () => {} });
-			expect(main.stopReason).toBe("stop");
-			expect(closes).toHaveLength(1);
-
-			const result = await runCompact(makePreparation({}, LOCAL_ONLY), model, {
-				...transport,
-				codexCompaction: TEST_CODEX_COMPACTION,
-			});
-
-			expect(result.summary).toContain("local summary");
-			expect(requests).toHaveLength(0);
-			expect(closes).toHaveLength(3);
-			// Server-side close events: a transient socket left open hangs here until the test times out.
-			await Promise.all([closes[1]!.promise, closes[2]!.promise]);
-			expect(closedIndexes.has(0)).toBe(false);
-			expect(getOpenAICodexTransportDetails(model, { sessionId, providerSessionState })).toMatchObject({
-				websocketConnected: true,
-				hasTurnState: true,
-			});
-		});
-	});
-});
-
 describe("requestOpenAiRemoteCompaction", () => {
 	test("uses configured OpenAI-compatible compaction for custom providers", async () => {
 		const model = makeOpenAiModel({
@@ -1972,29 +1190,6 @@ describe("requestOpenAiRemoteCompaction", () => {
 		]);
 	});
 
-	test("keeps the LiteLLM conversation session header on V1 and V2 compaction unless configured", async () => {
-		const { fetch, requests } = recordFetch();
-		const litellm = (headers?: Record<string, string>) =>
-			v2Model({ provider: "litellm", baseUrl: "https://litellm.example/v1", headers });
-
-		for (const headers of [undefined, { "X-LiteLLM-Session-Id": "run-42" }]) {
-			await requestOpenAiRemoteCompaction(litellm(headers), "test-key", INPUT, "instructions", undefined, {
-				fetch,
-				sessionId: "session-1",
-			});
-		}
-		const model = litellm();
-		await requestCompactionV2Streaming(model, "test-key", v2Request(model, { sessionId: "session-1" }), undefined, {
-			fetch,
-		});
-
-		expect(requests.map(request => request.headers.get("x-litellm-session-id"))).toEqual([
-			"session-1",
-			"run-42",
-			"session-1",
-		]);
-	});
-
 	test("sends a registered model's resolved headers on V1 and V2 compaction", async () => {
 		// models.yml and extension providers keep their headers in `resolveHeaders` only.
 		const model = {
@@ -2007,31 +1202,6 @@ describe("requestOpenAiRemoteCompaction", () => {
 		await compactBothProtocols(model, "test-key", fetch);
 
 		expect(requests.map(request => request.headers.get("cf-access-token"))).toEqual(["minted", "minted"]);
-	});
-
-	test("uses Azure request shape for Azure Responses remote compaction", async () => {
-		const model = makeModel("azure-openai-responses", {
-			provider: "azure-openai",
-			baseUrl: "https://example-resource.openai.azure.com/openai/v1",
-			headers: { "x-custom-header": "custom" },
-			remoteCompaction: { enabled: true, api: "azure-openai-responses", model: "gpt-5-compact" },
-		});
-		const { fetch, requests } = recordFetch(() => v1Response());
-
-		expect(shouldUseOpenAiRemoteCompaction(model)).toBe(true);
-		await withEnv({ AZURE_OPENAI_DEPLOYMENT_NAME_MAP: "gpt-5-compact=azure-gpt-5-compact" }, () =>
-			requestOpenAiRemoteCompaction(model, "azure-key", INPUT, "instructions", undefined, { fetch }),
-		);
-
-		const [{ url, headers, body }] = requests;
-		expect(url).toBe("https://example-resource.openai.azure.com/openai/v1/responses/compact?api-version=v1");
-		expect(headerValues(headers, "api-key", "authorization", "content-type", "x-custom-header")).toEqual({
-			"api-key": "azure-key",
-			authorization: null,
-			"content-type": "application/json",
-			"x-custom-header": "custom",
-		});
-		expect(body.model).toBe("azure-gpt-5-compact");
 	});
 
 	test("a never-responding endpoint rejects with TimeoutError instead of hanging", async () => {
@@ -2192,71 +1362,65 @@ describe("compact() remote compaction", () => {
 		expect(cost.total).toBeCloseTo((50 * 2 + 800 * 0.2 + 150 * 2.5 + 40 * 10) / 1_000_000, 12);
 	});
 
-	test.each(["v1", "v2", "codex-v2"])(
-		"preserves local summary history when entering native replay (%s)",
-		async protocol => {
-			const { streaming, model, preparation } = protocolCase(protocol, {
-				previousSummary: "Archived decision: use port 4242.",
-			});
-			const { fetch, requests } = recordFetch((_url, attempt) => {
-				const item = `history-${attempt}`;
-				return streaming ? compactionSse(item) : v1Response(item);
-			});
+	test.each(["v1", "v2"])("preserves local summary history when entering native replay (%s)", async protocol => {
+		const { streaming, model, preparation } = protocolCase(protocol, {
+			previousSummary: "Archived decision: use port 4242.",
+		});
+		const { fetch, requests } = recordFetch((_url, attempt) => {
+			const item = `history-${attempt}`;
+			return streaming ? compactionSse(item) : v1Response(item);
+		});
 
-			const first = await runCompact(preparation, model, { fetch });
-			const firstInput = JSON.stringify(requests[0]?.body.input);
-			expect(firstInput.match(/Archived decision: use port 4242\./g)).toHaveLength(1);
-			expect(firstInput).toContain("long history");
-			expect(firstInput).toContain("recent");
+		const first = await runCompact(preparation, model, { fetch });
+		const firstInput = JSON.stringify(requests[0]?.body.input);
+		expect(firstInput.match(/Archived decision: use port 4242\./g)).toHaveLength(1);
+		expect(firstInput).toContain("long history");
+		expect(firstInput).toContain("recent");
 
-			await runCompact(
-				{ ...preparation, previousSummary: first.summary, previousPreserveData: first.preserveData },
-				model,
-				{ fetch },
-			);
-			const secondInput = JSON.stringify(requests[1]?.body.input);
-			expect(secondInput.match(/history-1/g)).toHaveLength(1);
-			expect(secondInput).not.toContain(first.summary);
-			expect(secondInput).not.toContain(preparation.previousSummary);
-		},
-	);
+		await runCompact(
+			{ ...preparation, previousSummary: first.summary, previousPreserveData: first.preserveData },
+			model,
+			{ fetch },
+		);
+		const secondInput = JSON.stringify(requests[1]?.body.input);
+		expect(secondInput.match(/history-1/g)).toHaveLength(1);
+		expect(secondInput).not.toContain(first.summary);
+		expect(secondInput).not.toContain(preparation.previousSummary);
+	});
 
-	test.each(["v1", "v2", "codex-v2"])(
-		"sends the live turn's transformed history and system prompt (%s)",
-		async protocol => {
-			const { streaming, model, preparation } = protocolCase(protocol);
-			const { fetch, requests } = recordFetch((_url, attempt) => {
-				const item = `history-${attempt}`;
-				return streaming ? compactionSse(item) : v1Response(item);
-			});
-			const reminder = "Today: 2026-12-06; current working directory: '/repo'.";
-			// Mirrors the host: request-time transforms add a reminder to the first plain user turn.
-			const buildProviderContext: SummaryOptions["buildProviderContext"] = async (summarized, retained) => {
-				const messages = defaultConvertToLlm(summarized);
-				const first = messages.findIndex(message => message.role === "user" && !message.providerPayload);
-				const target = messages[first] as UserMessage;
-				messages[first] = { ...target, content: `${reminder}\n${String(target.content)}` };
-				expect(retained).toHaveLength(0);
-				return { systemPrompt: ["LIVE SYSTEM"], messages, tools: [] };
-			};
+	test.each(["v1", "v2"])("sends the live turn's transformed history and system prompt (%s)", async protocol => {
+		const { streaming, model, preparation } = protocolCase(protocol);
+		const { fetch, requests } = recordFetch((_url, attempt) => {
+			const item = `history-${attempt}`;
+			return streaming ? compactionSse(item) : v1Response(item);
+		});
+		const reminder = "Today: 2026-12-06; current working directory: '/repo'.";
+		// Mirrors the host: request-time transforms add a reminder to the first plain user turn.
+		const buildProviderContext: SummaryOptions["buildProviderContext"] = async (summarized, retained) => {
+			const messages = defaultConvertToLlm(summarized);
+			const first = messages.findIndex(message => message.role === "user" && !message.providerPayload);
+			const target = messages[first] as UserMessage;
+			messages[first] = { ...target, content: `${reminder}\n${String(target.content)}` };
+			expect(retained).toHaveLength(0);
+			return { systemPrompt: ["LIVE SYSTEM"], messages, tools: [] };
+		};
 
-			const first = await runCompact(preparation, model, { fetch, buildProviderContext });
-			await runCompact(
-				{ ...preparation, previousSummary: first.summary, previousPreserveData: first.preserveData },
-				model,
-				{ fetch, buildProviderContext },
-			);
+		const first = await runCompact(preparation, model, { fetch, buildProviderContext });
+		await runCompact(
+			{ ...preparation, previousSummary: first.summary, previousPreserveData: first.preserveData },
+			model,
+			{ fetch, buildProviderContext },
+		);
 
-			for (const request of requests) {
-				// V2 carries the instructions in `input`; V1 in `instructions`.
-				const body = JSON.stringify(request.body);
-				expect(body).toContain("LIVE SYSTEM");
-				expect(body.match(/current working directory/g)).toHaveLength(1);
-			}
-			// The replacement history rides in the live summary, never twice.
-			expect(JSON.stringify(requests[1]?.body.input).match(/history-1/g)).toHaveLength(1);
-		},
-	);
+		for (const request of requests) {
+			// V2 carries the instructions in `input`; V1 in `instructions`.
+			const body = JSON.stringify(request.body);
+			expect(body).toContain("LIVE SYSTEM");
+			expect(body.match(/current working directory/g)).toHaveLength(1);
+		}
+		// The replacement history rides in the live summary, never twice.
+		expect(JSON.stringify(requests[1]?.body.input).match(/history-1/g)).toHaveLength(1);
+	});
 
 	test("sends V2 tools without forcing a tool choice an ordinary turn leaves unset", async () => {
 		const { model, preparation } = protocolCase("v2");
@@ -2334,21 +1498,21 @@ describe("compact() remote compaction", () => {
 		expect(AIError.retriable(id)).toBe(false);
 	});
 
-	test.each([
-		["v2", true],
-		["codex-v2", false],
-	] as const)("claims a V1 fallback only when V1 runs (%s)", async (protocol, fallsBackToV1) => {
-		const warn = vi.spyOn(piUtils.logger, "warn");
-		const { model, preparation } = protocolCase(protocol);
-		const { fetch, requests } = recordFetch(v2Fails(400));
+	test.each([["v2", true]] as const)(
+		"claims a V1 fallback only when V1 runs (%s)",
+		async (protocol, fallsBackToV1) => {
+			const warn = vi.spyOn(piUtils.logger, "warn");
+			const { model, preparation } = protocolCase(protocol);
+			const { fetch, requests } = recordFetch(v2Fails(400));
 
-		await runCompact(preparation, model, { fetch }).catch(() => undefined);
+			await runCompact(preparation, model, { fetch }).catch(() => undefined);
 
-		const ranV1 = requests.some(request => request.url.endsWith("/responses/compact"));
-		const claimedV1 = warn.mock.calls.some(([message]) => message.includes("falling back to V1"));
-		expect(ranV1).toBe(fallsBackToV1);
-		expect(claimedV1).toBe(ranV1);
-	});
+			const ranV1 = requests.some(request => request.url.endsWith("/responses/compact"));
+			const claimedV1 = warn.mock.calls.some(([message]) => message.includes("falling back to V1"));
+			expect(ranV1).toBe(fallsBackToV1);
+			expect(claimedV1).toBe(ranV1);
+		},
+	);
 
 	test("streams V2 compaction before V1 when both settings and model opt in", async () => {
 		const completeSpy = mockLocalSummary();
@@ -2381,7 +1545,7 @@ describe("compact() remote compaction", () => {
 		expect(requests).toHaveLength(1);
 		const { body } = requests[0]!;
 		const input = body.input ?? [];
-		// Codex V2 shape: every conversation turn survives translation and the trigger is the final item.
+		// V2 shape: every conversation turn survives translation and the trigger is the final item.
 		expect(input.at(-1)).toEqual({ type: "compaction_trigger" });
 		expect(textsOf(input)).toEqual(
 			expect.arrayContaining(["first user request", "assistant visible answer", "second user request"]),
@@ -2403,7 +1567,7 @@ describe("compact() remote compaction", () => {
 		expect(completeSpy).not.toHaveBeenCalled();
 	});
 
-	test.each(["v2", "codex-v2"])(
+	test.each(["v2"])(
 		"retains only user-written turns, as serialized, in V2 replacement history (%s)",
 		async protocol => {
 			const compactionItem = { type: "compaction", encrypted_content: "enc_v2" };
@@ -2613,7 +1777,9 @@ describe("compact() remote compaction", () => {
 		// encoder drops the OpenAI replay payload, so the stranded originals are
 		// re-expanded even though an OpenAI smol role could still replay the blob.
 		expect(summarized(anthropicActive)).toContain("ORIGINAL ALPHA port 4242");
-		expect(summarized(makeOpenAiModel({ id: "gpt-5-mini" }))).not.toContain("ORIGINAL ALPHA port 4242");
+		expect(summarized(makeOpenAiModel({ id: "gpt-5-mini", remoteCompaction: { enabled: true } }))).not.toContain(
+			"ORIGINAL ALPHA port 4242",
+		);
 	});
 
 	test.each([
@@ -2636,48 +1802,6 @@ describe("compact() remote compaction", () => {
 		},
 	);
 
-	test("V2-fail fallback to V1 skips generic summarization and carries the explicit family key", async () => {
-		// The V1 fallback re-enters the opted Go lane without V2's request
-		// context: the explicit prompt-cache key must reach BOTH the gateway
-		// session header and the Responses body key, exactly as V2 sends them.
-		const completeSpy = mockLocalSummary();
-		const model = v2Model({ ...GO, id: "muse-spark-1.2-contributor" });
-		expect(resolveCatalogPolicy(model).sharedPromptCache).toBe(true);
-		const { fetch, requests } = recordFetch(v2Fails(502));
-
-		const result = await runCompact(v2Preparation(), model, {
-			fetch,
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-		});
-
-		expect(requests[0]?.url.endsWith("/responses")).toBe(true);
-		const v1 = requests.at(-1);
-		expect(v1?.url.endsWith("/responses/compact")).toBe(true);
-		expect(result.shortSummary).toBe("Remote compaction");
-		expect(completeSpy).not.toHaveBeenCalled();
-		expect(v1?.headers.get("x-opencode-session")).toBe("parent:task");
-		expect(v1?.body.prompt_cache_key).toBe("parent:task");
-	});
-
-	test("an explicit undefined remote key keeps the family key off the remote compaction request", async () => {
-		// The active lane is opted in, but the caller gated the remote target and
-		// found no key; compact() must not substitute the active-lane key.
-		mockLocalSummary();
-		const { fetch, requests } = recordFetch(v2Fails(502));
-
-		await runCompact(v2Preparation(), v2Model({ ...GO, id: "muse-spark-1.2-contributor" }), {
-			fetch,
-			sessionId: "child-1",
-			promptCacheKey: "parent:task",
-			remotePromptCacheKey: undefined,
-		});
-
-		// V2 (with its transient retries) and the V1 fallback all stay child-scoped.
-		expect(new Set(requests.map(request => request.headers.get("x-opencode-session")))).toEqual(new Set(["child-1"]));
-		expect(requests.map(request => request.body.prompt_cache_key)).not.toContain("parent:task");
-	});
-
 	test("user abort during the remote compact request rejects without falling back to local summarization", async () => {
 		// Esc is a cancellation, not a remote failure: local summarization must not run.
 		const completeSpy = mockLocalSummary();
@@ -2688,7 +1812,14 @@ describe("compact() remote compaction", () => {
 		};
 
 		await expect(
-			compact(makePreparation(), makeOpenAiModel(), "test-key", undefined, controller.signal, { fetch }),
+			compact(
+				makePreparation(),
+				makeOpenAiModel({ remoteCompaction: { enabled: true } }),
+				"test-key",
+				undefined,
+				controller.signal,
+				{ fetch },
+			),
 		).rejects.toThrow();
 		expect(completeSpy).not.toHaveBeenCalled();
 	});
@@ -2788,160 +1919,9 @@ describe("compact() remote compaction", () => {
 		const completeSpy = mockLocalSummary();
 		const { fetch } = recordFetch(() => new Response("nope", { status: 500, statusText: "Internal Server Error" }));
 
-		await expect(runCompact(makePreparation(), makeOpenAiModel(), { fetch })).rejects.toThrow(
-			"Remote compaction failed",
-		);
+		await expect(
+			runCompact(makePreparation(), makeOpenAiModel({ remoteCompaction: { enabled: true } }), { fetch }),
+		).rejects.toThrow("Remote compaction failed");
 		expect(completeSpy).not.toHaveBeenCalled();
-	});
-});
-
-describe("Amazon Bedrock OpenAI routes", () => {
-	const AWS_ENV_CLEARED = Object.fromEntries(
-		[
-			"AWS_REGION",
-			"AWS_DEFAULT_REGION",
-			"AWS_PROFILE",
-			"AWS_BEARER_TOKEN_BEDROCK",
-			"AWS_ACCESS_KEY_ID",
-			"AWS_SECRET_ACCESS_KEY",
-			"AWS_SESSION_TOKEN",
-			"AWS_CONFIG_FILE",
-			"AWS_SHARED_CREDENTIALS_FILE",
-			"AWS_EC2_METADATA_DISABLED",
-		].map(key => [key, undefined]),
-	);
-	const RUNTIME_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1";
-
-	function withAwsEnv<T>(env: Record<string, string>, run: () => Promise<T>): Promise<T> {
-		return withEnv({ ...AWS_ENV_CLEARED, ...env }, run, clearAwsCredentialCache);
-	}
-
-	function makeBedrockModel(
-		baseUrl: string,
-		overrides: Partial<ModelSpec<"openai-responses">> = {},
-	): Model<"openai-responses"> {
-		return makeOpenAiModel({ id: "us.openai.gpt-6-astra", provider: "bedrock-openai", baseUrl, ...overrides });
-	}
-
-	const mantleModel = () =>
-		makeOpenAiModel({
-			id: "openai.gpt-6-sol",
-			provider: "bedrock-mantle",
-			baseUrl: "https://bedrock-mantle.{region}.api.aws/openai/v1",
-		});
-
-	const RUNTIME_HOST = "bedrock-runtime.us-east-1.amazonaws.com";
-	const VPCE = "vpce-0a1b2c3d4e5f67890-abcd1234";
-	test.each([
-		["bedrock-runtime", RUNTIME_URL, true],
-		["templated bedrock-mantle", "https://bedrock-mantle.{region}.api.aws/openai/v1", true],
-		["non-Bedrock custom host", "https://llm.example.com/openai/v1", false],
-		["proxy embedding the Bedrock host", `https://proxy.example.com/${RUNTIME_HOST}/openai/v1`, false],
-		["Bedrock Anthropic route", `https://${RUNTIME_HOST}/anthropic`, false],
-		["Bedrock root", `https://${RUNTIME_HOST}`, false],
-		["bedrock-runtime FIPS", "https://bedrock-runtime-fips.us-gov-west-1.amazonaws.com/openai/v1", true],
-		["bedrock-mantle documented /v1 base", "https://bedrock-mantle.us-east-1.api.aws/v1", true],
-		// Only Mantle serves the OpenAI APIs at `/v1`; runtime keeps them under `/openai`.
-		["bedrock-runtime /v1", `https://${RUNTIME_HOST}/v1`, false],
-		["bedrock-runtime PrivateLink", `https://${VPCE}.bedrock-runtime.us-east-1.vpce.amazonaws.com/openai/v1`, true],
-		[
-			"bedrock-mantle zonal PrivateLink",
-			`https://${VPCE}-us-east-1a.bedrock-mantle.us-east-1.vpce.amazonaws.com/v1`,
-			true,
-		],
-		[
-			"another PrivateLink service",
-			`https://${VPCE}.bedrock-agent-runtime.us-east-1.vpce.amazonaws.com/openai/v1`,
-			false,
-		],
-		["plain HTTP", `http://${RUNTIME_HOST}/openai/v1`, false],
-	] as const)(
-		"enables native V1 and V2 compaction without opt-in only on OpenAI routes: %s",
-		(_route, baseUrl, expected) => {
-			const model = makeBedrockModel(baseUrl);
-			expect(shouldUseOpenAiRemoteCompaction(model)).toBe(expected);
-			expect(shouldUseCompactionV2Streaming(model)).toBe(expected);
-		},
-	);
-
-	test.each([
-		[
-			"the Chat Completions API",
-			makeModel("openai-completions", { provider: "bedrock-openai", baseUrl: RUNTIME_URL }),
-			false,
-			false,
-		],
-		["an explicit disable", makeBedrockModel(RUNTIME_URL, { remoteCompaction: { enabled: false } }), false, false],
-		[
-			"an explicit V2 disable",
-			makeBedrockModel(RUNTIME_URL, { remoteCompaction: { v2StreamingEnabled: false } }),
-			true,
-			false,
-		],
-	] as const)("narrows the Bedrock default for %s", (_name, model, v1, v2) => {
-		expect(shouldUseOpenAiRemoteCompaction(model)).toBe(v1);
-		expect(shouldUseCompactionV2Streaming(model)).toBe(v2);
-	});
-
-	test("sends V1 compaction for a templated Mantle model to the regional endpoint with the bearer token", async () => {
-		const { fetch, requests } = recordFetch();
-
-		await withAwsEnv({ AWS_REGION: "eu-west-2" }, () =>
-			requestOpenAiRemoteCompaction(mantleModel(), "mantle-token", INPUT, "instructions", undefined, { fetch }),
-		);
-
-		expect(requests[0]?.url).toBe("https://bedrock-mantle.eu-west-2.api.aws/openai/v1/responses/compact");
-		expect(requests[0]?.headers.get("authorization")).toBe("Bearer mantle-token");
-	});
-
-	test("signs V2 compaction for a templated Mantle model with SigV4 when no bearer token exists", async () => {
-		const model = mantleModel();
-		const { fetch, requests } = recordFetch();
-
-		await withAwsEnv(
-			{
-				AWS_REGION: "us-west-2",
-				AWS_ACCESS_KEY_ID: "AKIDEXAMPLE",
-				AWS_SECRET_ACCESS_KEY: "secret",
-				AWS_CONFIG_FILE: "/nonexistent/aws-config",
-				AWS_SHARED_CREDENTIALS_FILE: "/nonexistent/aws-credentials",
-				AWS_EC2_METADATA_DISABLED: "true",
-			},
-			() => requestCompactionV2Streaming(model, NO_AUTH_SENTINEL, v2Request(model), undefined, { fetch }),
-		);
-
-		expect(requests[0]?.url).toBe("https://bedrock-mantle.us-west-2.api.aws/openai/v1/responses");
-		expect(requests[0]?.headers.get("authorization")).toContain("/us-west-2/bedrock-mantle/aws4_request");
-	});
-
-	test("sends lazily resolved configured headers instead of a keyless bearer", async () => {
-		const model: Model<"openai-responses"> = {
-			...makeBedrockModel(RUNTIME_URL, { provider: "bedrock-lazy-headers" }),
-			resolveHeaders: async () => ({ Authorization: "Bearer lazy-token" }),
-		};
-		const { fetch, requests } = recordFetch();
-
-		await compactBothProtocols(model, NO_AUTH_SENTINEL, fetch);
-
-		expect(requests.map(request => request.headers.get("authorization"))).toEqual([
-			"Bearer lazy-token",
-			"Bearer lazy-token",
-		]);
-	});
-
-	test("routes compaction through the provider proxy", async () => {
-		const model = makeBedrockModel(RUNTIME_URL, { provider: "compaction-proxy-test" });
-		const { fetch, requests } = recordFetch();
-
-		await withEnv(
-			{ PI_PROXY_COMPACTION_PROXY_TEST: "http://proxy.example.test:8080" },
-			() => compactBothProtocols(model, "test-key", fetch),
-			__resetProxyCache,
-		);
-
-		expect(requests.map(request => request.proxy)).toEqual([
-			"http://proxy.example.test:8080",
-			"http://proxy.example.test:8080",
-		]);
 	});
 });

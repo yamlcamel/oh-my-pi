@@ -40,22 +40,10 @@ import type { Api, FetchImpl, KnownApi, Model, Provider, ThinkingBudgets, Usage 
 import type { RichTextPart } from "@oh-my-pi/pi-wire";
 import type { ApiKey } from "./auth-retry";
 import type { OAuthRequestIdentity } from "./auth/types";
-import type { BedrockOptions } from "./providers/amazon-bedrock";
 import type { AnthropicOptions } from "./providers/anthropic";
-import type { AntigravityCliOptions } from "./providers/antigravity-cli";
 import type { FallbackParam, MessageCreateParamsStreaming, StopDetails } from "./providers/anthropic-wire";
-import type { AzureOpenAIResponsesOptions } from "./providers/azure-openai-responses";
 import type { CursorOptions } from "./providers/cursor";
-import type { AppleFoundationModelsOptions } from "./providers/apple-foundation-models";
-import type { DevinOptions } from "./providers/devin";
 import type { FactoryDroidOptions } from "./providers/factory-droid";
-import type { GitLabDuoWorkflowOptions } from "./providers/gitlab-duo-workflow";
-import type { GoogleOptions } from "./providers/google";
-import type { GoogleInteractionsOptions } from "./providers/google-interactions";
-import type { GoogleVertexOptions } from "./providers/google-vertex";
-import type { KiroOptions } from "./providers/kiro/stream";
-import type { OllamaChatOptions } from "./providers/ollama";
-import type { OpenAICodexResponsesOptions } from "./providers/openai-codex-responses";
 import type { OpenAICompletionsOptions } from "./providers/openai-completions";
 import type { OpenAIResponsesOptions } from "./providers/openai-responses";
 import type { kStreamingPartialJson } from "./utils/block-symbols";
@@ -78,23 +66,10 @@ export const OPENAI_MAX_OUTPUT_TOKENS = 64000;
 
 export interface ApiOptionsMap {
 	"anthropic-messages": AnthropicOptions;
-	"bedrock-converse-stream": BedrockOptions;
 	"openai-completions": OpenAICompletionsOptions;
 	"openai-responses": OpenAIResponsesOptions;
-	openrouter: OpenAIResponsesOptions | OpenAICompletionsOptions;
-	"openai-codex-responses": OpenAICodexResponsesOptions;
-	"azure-openai-responses": AzureOpenAIResponsesOptions;
-	"google-generative-ai": GoogleOptions;
-	"google-vertex": GoogleVertexOptions;
-	"google-interactions": GoogleInteractionsOptions;
-	"kiro-api": KiroOptions;
-	"ollama-chat": OllamaChatOptions;
 	"cursor-agent": CursorOptions;
 	"factory-droid-agent": FactoryDroidOptions;
-	"gitlab-duo-agent": GitLabDuoWorkflowOptions;
-	"devin-agent": DevinOptions;
-	"antigravity-acp": AntigravityCliOptions;
-	"apple-foundation-models": AppleFoundationModelsOptions;
 }
 // Compile-time exhaustiveness check - this will fail if ApiOptionsMap doesn't have all KnownApi keys
 type _CheckExhaustive =
@@ -496,30 +471,6 @@ export interface RawSseEvent {
 	comment?: string;
 }
 
-/** Lifecycle fields shared by every Codex compaction implementation. */
-export interface CodexCompactionContext {
-	/** Stable only for one logical compaction, including parallel summary calls. */
-	operationId: string;
-	trigger: "manual" | "auto";
-	reason: "user_requested" | "context_limit" | "model_downshift" | "comp_hash_changed";
-	phase: "standalone_turn" | "pre_turn" | "mid_turn";
-	strategy: "memento" | "prefix_compaction";
-}
-
-/** Canonical nested metadata serialized into the Codex turn envelope. */
-export interface CodexCompactionMetadata {
-	trigger: "manual" | "auto";
-	reason: "user_requested" | "context_limit" | "model_downshift" | "comp_hash_changed";
-	implementation: "responses" | "responses_compaction_v2" | "responses_compact";
-	phase: "standalone_turn" | "pre_turn" | "mid_turn";
-	strategy: "memento" | "prefix_compaction";
-}
-
-/** Dispatch context combining canonical metadata with its local operation identity. */
-export interface CodexCompactionRequestContext extends CodexCompactionMetadata {
-	operationId: string;
-}
-
 /** On-demand compaction request (`compact-2026-09-04` beta). */
 export interface AnthropicCompactionRequest {
 	/** Custom summarization prompt; replaces the API default entirely when set. */
@@ -706,13 +657,6 @@ export interface StreamOptions {
 	 */
 	storeResponses?: boolean;
 	/**
-	 * Request the Daybreak Blue cyber access program on Codex when the account
-	 * is eligible (see `openai-codex/access-programs.ts`). `false` omits
-	 * `access_programs`. Unset falls back to the host's
-	 * `configureCodexAccessPrograms` default, else on. Ignored elsewhere.
-	 */
-	codexAccessPrograms?: boolean;
-	/**
 	 * Disable native reasoning when the caller supplies an external scratchpad.
 	 * OpenAI Responses emits `reasoning: { effort: "none" }`; Anthropic and
 	 * Google transports use their native thinking-off controls.
@@ -755,8 +699,6 @@ export interface StreamOptions {
 	 * with the caller for its next request.
 	 */
 	liveSteering?: LiveSteering;
-	/** Canonical Codex compaction classification; ignored by other providers. */
-	codexCompaction?: CodexCompactionRequestContext;
 	/**
 	 * Optional per-provider concurrent request cap for LLM stream calls. Keys are
 	 * provider ids (`model.provider`); positive numeric values cap in-flight
@@ -840,13 +782,6 @@ export interface StreamOptions {
 	 * built-in provider (the shared stream forwarder in `register-builtins`).
 	 */
 	stallSignal?: AbortSignal;
-	/**
-	 * Optional cap on Codex SSE pre-response attempts, including the initial
-	 * request. WebSocket retries and outer agent retries have separate budgets.
-	 * Finite values below `1` and non-finite values are clamped to one request;
-	 * omission preserves the provider default.
-	 */
-	codexSseMaxAttempts?: number;
 	/**
 	 * Optional retry delay hook for tests and transports that need custom scheduling.
 	 */
@@ -991,29 +926,10 @@ export interface SimpleStreamOptions extends Omit<StreamOptions, "apiKey"> {
 	cursorOnToolResult?: CursorToolResultHandler;
 	/** The caller's client runs every tool: Cursor offers them all as MCP tools and hands each call off to it. */
 	cursorExternalToolExecutor?: boolean;
-	/**
-	 * Amazon Bedrock Guardrail settings forwarded through transports that do not
-	 * dispatch directly to the Bedrock provider. Model-level values take
-	 * precedence when both are present.
-	 */
-	guardrailIdentifier?: string;
-	guardrailVersion?: string;
-	guardrailTrace?: "enabled" | "disabled" | "enabled_full";
-	/**
-	 * Bedrock invocation-log tags forwarded through transports that do not dispatch
-	 * directly to the Bedrock provider. Unlike the guardrail fields above, these
-	 * MERGE per key with the model's own `requestMetadata` (these win) rather than
-	 * replacing it wholesale — they are independent attribution tags, not one value.
-	 */
-	requestMetadata?: Record<string, string>;
 	/** Optional tool choice override for compatible providers */
 	toolChoice?: ToolChoice;
 	/** OpenAI service tier for processing priority/cost control. Ignored by non-OpenAI providers. */
 	serviceTier?: ServiceTier;
-	/** Explicit Kimi Code API format override; omitted uses live per-model protocol metadata. */
-	kimiApiFormat?: "openai" | "anthropic";
-	/** API format for Synthetic provider: "openai" or "anthropic" (default: "openai") */
-	syntheticApiFormat?: "openai" | "anthropic";
 	/** Standard Responses is opt-in and catalog-gated; either model/request false vetoes true. Codex keeps its independent policy. */
 	preferWebsockets?: boolean;
 	/**
@@ -1026,12 +942,6 @@ export interface SimpleStreamOptions extends Omit<StreamOptions, "apiKey"> {
 	 * or the catalog entry already names the variant).
 	 */
 	openrouterVariant?: string;
-	/**
-	 * Caller-owned Google context-cache resource name. Forwarded only to the
-	 * direct Gemini GenerateContent and Vertex GenerateContent APIs; all other
-	 * providers ignore it. Callers own the cache lifecycle and compatibility.
-	 */
-	cachedContent?: string;
 	/**
 	 * Anthropic `server-side-fallback-2026-06-01` fallback chain (top-level
 	 * `fallbacks` request field). Opt-in ONLY — leaving this undefined is

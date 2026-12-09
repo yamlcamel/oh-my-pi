@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { clearCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
 import {
@@ -12,6 +11,7 @@ import {
 import type { Context, Model, RawSseEvent } from "@oh-my-pi/pi-ai/types";
 import { textEvents } from "./helpers/tai10-anthropic";
 import { testModel } from "./helpers/uai2";
+import { gpt4oMini } from "./helpers/tai8";
 
 function context(): Context {
 	return {
@@ -161,7 +161,7 @@ describe("provider in-flight request limits", () => {
 
 	test("holds a completions permit until a trailing [DONE] reaches the gateway", async () => {
 		const model: Model<"openai-completions"> = {
-			...getBundledModel<"openai-completions">("openai", "gpt-4o-mini"),
+			...gpt4oMini,
 			provider: "tests",
 			api: "openai-completions",
 			baseUrl: "https://example.test/v1",

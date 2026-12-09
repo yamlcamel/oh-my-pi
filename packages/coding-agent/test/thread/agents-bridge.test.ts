@@ -53,7 +53,7 @@ function liveRef(id: string): AgentRef {
 }
 
 async function mainSession(id: string, sessionAgents?: AgentDefinition[]): Promise<AgentSession> {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 	if (!model) throw new Error("bundled model missing");
 	const mock = createMockModel({ handler: () => ({ content: ["Done"] }) });
 	const agent = new Agent({
@@ -63,7 +63,7 @@ async function mainSession(id: string, sessionAgents?: AgentDefinition[]): Promi
 		streamFn: mock.stream,
 	});
 	const authStorage = await AuthStorage.create(":memory:");
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const session = new AgentSession({
 		agent,
 		sessionManager: SessionManager.inMemory(),
@@ -268,7 +268,7 @@ describe("agent bridging across subagent workers", () => {
 			mainSession("Parent", [
 				{
 					name: "m1",
-					model: ["anthropic/claude-sonnet-4-6"],
+					model: ["github-copilot/claude-sonnet-4.6"],
 					thinkingLevel: ThinkingLevel.Medium,
 					description: "User-tagged model",
 					systemPrompt: "",
@@ -290,7 +290,7 @@ describe("agent bridging across subagent workers", () => {
 		});
 
 		let spawns = "task";
-		cfgTaskAgentModelOverrides.override(parent.settings, { task: "anthropic/claude-sonnet-4-5" });
+		cfgTaskAgentModelOverrides.override(parent.settings, { task: "github-copilot/claude-sonnet-4.5" });
 		const write = new WriteTool({
 			cwd: parent.sessionManager.getCwd(),
 			hasUI: false,
@@ -306,23 +306,23 @@ describe("agent bridging across subagent workers", () => {
 
 		await expect(set("Parent.Child/model", "m1:max")).rejects.toThrow("Allowed: task");
 		await expect(set("Foreign/effort", "high")).rejects.toThrow("only yourself or a direct child");
-		expect(remote.model?.id).toBe("claude-sonnet-4-5");
+		expect(remote.model?.id).toBe("claude-sonnet-4.5");
 
 		spawns = "task,m1";
 		const model = await set("Parent.Child/model", "m1:max");
 		expect(model.content[0]).toMatchObject({
-			text: expect.stringContaining("anthropic/claude-sonnet-4-6 (effort: high)"),
+			text: expect.stringContaining("github-copilot/claude-sonnet-4.6 (effort: high)"),
 		});
 		const effort = await set("Parent.Child/effort", "minimal");
 		expect(effort.content[0]).toMatchObject({
-			text: expect.stringContaining("anthropic/claude-sonnet-4-6 (effort: low)"),
+			text: expect.stringContaining("github-copilot/claude-sonnet-4.6 (effort: low)"),
 		});
 		expect(await probe.prompt("Parent.Child", "Check the settings for this turn")).toEqual({
-			model: "claude-sonnet-4-6",
+			model: "claude-sonnet-4.6",
 			effort: ThinkingLevel.Low,
 		});
 		await set("Parent.Child/model", "task:off");
-		expect(remote.model?.id).toBe("claude-sonnet-4-5");
+		expect(remote.model?.id).toBe("claude-sonnet-4.5");
 		expect(remote.thinkingLevel).toBe(ThinkingLevel.Off);
 	}, 20_000);
 

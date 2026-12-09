@@ -17,6 +17,7 @@ const model = (id: string, baseUrl = "https://api.anthropic.com") =>
 		provider: "anthropic",
 		baseUrl,
 		reasoning: true,
+		compat: { firstPartyProvider: true },
 	});
 const context = { messages: [userMessage("Hi")] };
 function capture(

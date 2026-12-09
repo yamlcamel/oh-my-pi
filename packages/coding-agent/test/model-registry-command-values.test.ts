@@ -165,16 +165,16 @@ describe("ModelRegistry command-resolved models.yml values", () => {
 
 	test("provider apiKey and headers resolve from command stdout", async () => {
 		const registry = registryWith({
-			anthropic: {
-				baseUrl: "https://anthropic-proxy.example.com/v1",
+			"github-copilot": {
+				baseUrl: "https://copilot-proxy.example.com/v1",
 				apiKey: stdoutCommand("cmd-api-key"),
 				authHeader: true,
 				headers: { "X-Api-Key": stdoutCommand("cmd-header") },
 			},
 		});
-		expect(registry.hasCommandBackedApiKey("anthropic")).toBe(true);
-		expect(registry.hasCommandBackedApiKey("openai")).toBe(false);
-		const models = registry.getAll().filter(model => model.provider === "anthropic");
+		expect(registry.hasCommandBackedApiKey("github-copilot")).toBe(true);
+		expect(registry.hasCommandBackedApiKey("cursor")).toBe(false);
+		const models = registry.getAll().filter(model => model.provider === "github-copilot");
 
 		expect(models.length).toBeGreaterThan(1);
 		for (const model of models) {

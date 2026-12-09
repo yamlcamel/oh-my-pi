@@ -127,7 +127,7 @@ describe("interactive /mcp test", () => {
 				connectServers: vi.fn(async () => {
 					syncStarted.resolve();
 					await syncGate.promise;
-					return { tools: [], errors: new Map<string, string>(), connectedServers: [], exaApiKeys: [] };
+					return { tools: [], errors: new Map<string, string>(), connectedServers: [] };
 				}),
 			},
 		});

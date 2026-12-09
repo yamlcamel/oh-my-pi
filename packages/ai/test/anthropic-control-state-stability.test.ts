@@ -9,6 +9,14 @@ const MODEL = testModel("anthropic-messages", "anthropic", "claude-fable-5-1", {
 	input: ["text", "image"],
 	contextWindow: 1_000_000,
 	maxTokens: 128_000,
+	compat: {
+		supportsMidConversationToolChanges: true,
+		supportsMidConversationSystem: true,
+		supportsTurnScopedSystem: true,
+		supportsThinkingBindingControls: true,
+		supportsPerMessageEffort: true,
+		supportsThinkingDisplayUpdates: true,
+	},
 });
 
 type WireMessage = { role: string; content: unknown; output_config?: { effort?: string } };

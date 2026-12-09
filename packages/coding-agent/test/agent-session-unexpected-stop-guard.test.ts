@@ -30,7 +30,7 @@ const recordTool: AgentTool<typeof recordToolSchema, { value: string }> = {
 const cleanups: (() => Promise<void>)[] = [];
 const sharedAuthStorage = createInMemoryAuthStorage();
 sharedAuthStorage.keys.setRuntime("mock", "test-key");
-sharedAuthStorage.keys.setRuntime("anthropic", "test-key");
+sharedAuthStorage.keys.setRuntime("github-copilot", "test-key");
 const modelRegistry = new ModelRegistry(sharedAuthStorage);
 
 afterAll(() => sharedAuthStorage.close());
@@ -73,7 +73,7 @@ function createHarness(responses: MockResponse[], mode?: Mode, unexpectedStopJud
 	const agent = new Agent({
 		getApiKey: () => "test-key",
 		initialState: {
-			model: getBundledModel("anthropic", "claude-sonnet-4-5") ?? mock,
+			model: getBundledModel("github-copilot", "claude-sonnet-4.5") ?? mock,
 			systemPrompt: ["Test"],
 			tools,
 			messages: [],

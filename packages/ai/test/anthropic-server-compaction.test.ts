@@ -8,7 +8,7 @@ import {
 import type { AssistantMessage, Context, Message, Model, ModelSpec, Tool, UserMessage } from "@oh-my-pi/pi-ai/types";
 import { requestBodyText } from "@oh-my-pi/pi-ai/utils/request-body";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { withEnv, withOfficialAnthropicEndpoint } from "./helpers";
+import { withOfficialAnthropicEndpoint } from "./helpers";
 
 const spec: ModelSpec<"anthropic-messages"> = {
 	id: "claude-fable-5",
@@ -21,8 +21,15 @@ const spec: ModelSpec<"anthropic-messages"> = {
 	cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
 	contextWindow: 1_000_000,
 	maxTokens: 128_000,
+	compat: {
+		supportsServerCompaction: true,
+		supportsMidConversationToolChanges: true,
+		supportsMidConversationSystem: true,
+		supportsTurnScopedSystem: true,
+		supportsThinkingDisplayUpdates: true,
+	},
 };
-const model = buildModel(spec);
+const model = buildModel({ ...spec, remoteCompaction: { api: "anthropic-messages", enabled: true } });
 const variant = (extra: Partial<ModelSpec<"anthropic-messages">>) => buildModel({ ...spec, ...extra });
 const SUMMARY = "## Goal\nAudit the handlers.\n\n## Next Steps\nContinue with chunk 11.";
 const SIGNATURE = "sig_opaque_on_demand";
@@ -37,8 +44,6 @@ const SIGNED_TOOL_CHANGES: Record<string, unknown>[] = [
 	{ type: "tool_removal", tool: { type: "tool_reference", name: "legacy_search" } },
 ];
 const ENCRYPTED = "enc_opaque_legacy";
-const vertexUrl =
-	"https://us-east5-aiplatform.googleapis.com/v1/projects/p/locations/us-east5/publishers/anthropic/models/claude-fable-5:rawPredict";
 const context: Context = {
 	systemPrompt: ["Keep the audit concise."],
 	messages: [{ role: "user", content: "Audit the handlers.", timestamp: 1 }],
@@ -240,27 +245,6 @@ describe("Anthropic on-demand compaction requests", () => {
 		expect(payload.stop_sequences).toBeUndefined();
 	});
 
-	it("routes the beta through Vertex body and merges injected-client headers on the effective endpoint", async () => {
-		const vertex = variant({ provider: "google-vertex", baseUrl: vertexUrl });
-		expect(vertex.compat.supportsContextManagement).toBe(false);
-		const direct = await captureRequest(vertex, { anthropicCompaction: {} });
-		expect(direct.payload.compaction).toEqual(SUMMARIZE);
-		for (const viaBody of [direct, await captureInjected(vertexUrl)]) {
-			expect(viaBody.payload.anthropic_beta).toContain(BETA);
-			expect(viaBody.beta).not.toContain(BETA);
-		}
-		const injectedOfficial = await captureInjected("https://api.anthropic.com");
-		expect(injectedOfficial.payload.anthropic_beta).toBeUndefined();
-		expect(injectedOfficial.beta).toContain(BETA);
-		await withEnv({ ANTHROPIC_BASE_URL: vertexUrl }, async () => {
-			const rerouted = await captureRequest(model, { thinkingEnabled: true, anthropicCompaction: {} });
-			expect(rerouted.payload.compaction).toEqual(SUMMARIZE);
-			expect(rerouted.payload.anthropic_beta).toContain(BETA);
-			expect(rerouted.payload.context_management).toBeUndefined();
-			expect(rerouted.beta).not.toContain(BETA);
-		});
-	});
-
 	/** Asserts whether an on-demand compaction request carries `summarize` and its beta. */
 	async function expectCompactionSent(requestModel: Model<"anthropic-messages">, sent: boolean) {
 		const response = await captureRequest(requestModel, { anthropicCompaction: {} });
@@ -274,24 +258,15 @@ describe("Anthropic on-demand compaction requests", () => {
 		compat: { supportsServerCompaction: true },
 	};
 	const optedInGateway = variant({ ...gatewayCompat, remoteCompaction: { api: "anthropic-messages", enabled: true } });
-	const oldModel = variant({ id: "claude-sonnet-4-5" });
-	const mantleUrl = "https://bedrock-mantle.us-west-2.api.aws";
-	const runtimeRoute = "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic";
-	const bedrockOptOut = { provider: "amazon-bedrock", baseUrl: runtimeRoute, compat: { bedrockMessagesApi: false } };
+	const oldModel = variant({ id: "claude-sonnet-4-5", compat: {} });
 
 	it("sends only for supported models and deployments", async () => {
 		expect(oldModel.compat.supportsServerCompaction).toBe(false);
 		await expectCompactionSent(oldModel, false);
-		await expectCompactionSent(variant({ provider: "amazon-bedrock", baseUrl: mantleUrl }), false);
 		await expectCompactionSent(optedInGateway, true);
-		await withEnv({ ANTHROPIC_BASE_URL: "https://gateway.example.test" }, () => expectCompactionSent(model, false));
 	});
 
 	it.each([
-		["Foundry", model, "https://workspace.services.ai.azure.com/anthropic", true],
-		["Claude Platform on AWS", model, "https://aws-external-anthropic.us-west-2.api.aws", true],
-		["Bedrock runtime", model, "https://bedrock-runtime.us-west-2.amazonaws.com", false],
-		["Bedrock mantle, remoteCompaction.enabled", variant({ remoteCompaction: { enabled: true } }), mantleUrl, false],
 		["gateway with only the compat flag", variant(gatewayCompat), undefined, false],
 		// `enabled` alone keeps an unknown gateway excluded, as before.
 		[
@@ -302,34 +277,8 @@ describe("Anthropic on-demand compaction requests", () => {
 		],
 		// The opt-in vouches for the configured endpoint, not a route elsewhere.
 		["opted-in gateway rerouted", optedInGateway, "https://other-gateway.example.test/anthropic", false],
-		// Rerouted without the flag: excluded, as before Bedrock support.
-		["first-party rerouted to Bedrock", model, runtimeRoute, false],
-		["bedrockMessagesApi reroute", variant({ compat: { bedrockMessagesApi: true } }), runtimeRoute, true],
-		["bedrockMessagesApi: false", variant({ id: "us.anthropic.claude-fable-5", ...bedrockOptOut }), undefined, false],
 	] as const)("supportsAnthropicCompaction for %s", (_label, requestModel, baseUrl, expected) => {
 		expect(supportsAnthropicCompaction(requestModel, baseUrl)).toBe(expected);
-	});
-
-	it.each([
-		["amazon-bedrock", "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic", "us.anthropic.claude-opus-5-5"],
-		["bedrock-mantle", "https://bedrock-mantle.us-east-1.api.aws/anthropic", "anthropic.claude-opus-5-5"],
-		["bedrock-mantle", "https://bedrock-mantle.{region}.api.aws/anthropic", "anthropic.claude-opus-5-5"],
-		[
-			"amazon-bedrock",
-			"https://bedrock-runtime-fips.us-east-1.amazonaws.com/anthropic",
-			"us.anthropic.claude-opus-5-5",
-		],
-		[
-			"bedrock-mantle",
-			"https://vpce-0a1b2c3d4e5f67890-abcd1234.bedrock-mantle.us-east-1.vpce.amazonaws.com/anthropic",
-			"anthropic.claude-opus-5-5",
-		],
-	])("sends on-demand compaction for %s at %s", async (provider, baseUrl, id) => {
-		const bedrock = variant({ id, provider, baseUrl });
-		await expectCompactionSent(bedrock, true);
-		const origin = new URL(baseUrl).origin;
-		expect(supportsAnthropicCompaction(bedrock, origin)).toBe(false);
-		expect(supportsAnthropicCompaction(bedrock, `${origin}/openai/v1`)).toBe(false);
 	});
 });
 
@@ -562,7 +511,11 @@ describe("Anthropic compaction replay", () => {
 		expect(response.json).toContain("<summary>");
 	});
 
-	const preserved = variant({ id: "claude-fable-5-1" });
+	const preserved = variant({
+		id: "claude-fable-5-1",
+		compat: { ...spec.compat, supportsThinkingBindingControls: true, supportsPerMessageEffort: true },
+		remoteCompaction: { api: "anthropic-messages", enabled: true },
+	});
 	const tool = (name: string, description: string): Tool => ({
 		name,
 		description,

@@ -50,10 +50,11 @@ describe("AgentSession advisor toggle", () => {
 
 	beforeAll(() => {
 		authStorage = createInMemoryAuthStorage();
-		for (const provider of ["anthropic", "openai", "openrouter"]) authStorage.keys.setRuntime(provider, "test-key");
+		for (const provider of ["github-copilot", "cursor", "anthropic"])
+			authStorage.keys.setRuntime(provider, "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
-		model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
-		replacementModel = getBundledModel("openai", "gpt-4o-mini")!;
+		model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
+		replacementModel = getBundledModel("cursor", "gpt-5.5")!;
 		advisorRole = `${model.provider}/${model.id}`;
 		replacementRole = `${replacementModel.provider}/${replacementModel.id}`;
 	});
@@ -165,11 +166,11 @@ describe("AgentSession advisor toggle", () => {
 	}
 
 	it("toggles the advisor and its runtime on and off", () => {
-		session.settings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
+		session.settings.setModelRole("advisor", "github-copilot/claude-sonnet-4.5");
 		expect(session.toggleAdvisorEnabled()).toBe(true);
 		expect(session.isAdvisorActive()).toBe(true);
 		expect(session.isAdvisorEnabled()).toBe(true);
-		expect(session.formatAdvisorStatus()).toContain("Advisor is enabled (anthropic/claude-sonnet-4-5)");
+		expect(session.formatAdvisorStatus()).toContain("Advisor is enabled (github-copilot/claude-sonnet-4.5)");
 
 		expect(session.toggleAdvisorEnabled()).toBe(false);
 		expect(session.isAdvisorActive()).toBe(false);
@@ -245,21 +246,6 @@ describe("AgentSession advisor toggle", () => {
 		expect(advisorModelOf()).toBe(advisorRole);
 	});
 
-	it("refreshes the live advisor when only the advisor route changes", async () => {
-		const routing = () =>
-			(session.getAdvisorAgent()?.state.model.compat as { openRouterRouting?: { only?: string[] } } | undefined)
-				?.openRouterRouting?.only;
-		session.settings.setModelRole("advisor", "openrouter/z-ai/glm-4.7@cerebras");
-		expect(session.setAdvisorEnabled(true)).toBe(true);
-		expect(advisorModelOf()).toBe("openrouter/z-ai/glm-4.7");
-		expect(routing()).toEqual(["cerebras"]);
-
-		session.settings.setModelRole("advisor", "openrouter/z-ai/glm-4.7@fireworks");
-		await Promise.resolve();
-		expect(advisorModelOf()).toBe("openrouter/z-ai/glm-4.7");
-		expect(routing()).toEqual(["fireworks"]);
-	});
-
 	it("rebuilds a running advisor on budget edits without overriding a session-only disable", async () => {
 		session.settings.setModelRole("advisor", advisorRole);
 		cfgAdvisorEnabled.set(session.settings, true);
@@ -322,7 +308,7 @@ describe("AgentSession advisor toggle", () => {
 
 	it("enables per session only, even when sessions share a default-off Settings", () => {
 		const shared = Settings.isolated({ "compaction.enabled": false });
-		shared.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
+		shared.setModelRole("advisor", "github-copilot/claude-sonnet-4.5");
 		cfgAdvisorEnabled.override(shared, false);
 		const sessionA = newSession({ agent: session.agent, settings: shared });
 		const sessionB = newSession({ agent: session.agent, settings: shared });
@@ -1009,7 +995,7 @@ describe("AgentSession advisor toggle", () => {
 		try {
 			const { live, reviewer } = await latchedAdvisor(auth, "429 insufficient_quota: monthly quota exhausted");
 			const provider = replacementModel.provider;
-			await auth.credentials.upsert("openrouter", { type: "api_key", key: "unrelated-key", source: "login" });
+			await auth.credentials.upsert("factory-droid", { type: "api_key", key: "unrelated-key", source: "login" });
 			await peer.credentials.upsert(provider, { type: "api_key", key: "blocked-key", source: "login" });
 			const blocked = peer.credentials
 				.list(provider)

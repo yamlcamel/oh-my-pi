@@ -262,7 +262,7 @@ describe("AgentSession auto-titling", () => {
 	it("isolates the title provider session without changing credentials and aborts it during disposal", async () => {
 		const store = new SqliteAuthCredentialStore(new Database(":memory:"));
 		for (const account of ["account-a", "account-b"]) {
-			await store.saveOAuth("anthropic", {
+			await store.saveOAuth("github-copilot", {
 				access: `${account}-token`,
 				refresh: `${account}-refresh`,
 				expires: Date.now() + 60_000,
@@ -274,8 +274,8 @@ describe("AgentSession auto-titling", () => {
 		await storage.credentials.reload();
 		storage.keys.clearConfig();
 		const providerSessionId = "provider-session";
-		const pinned = storage.oauth.accounts("anthropic").find(account => account.accountId === "account-b")!;
-		storage.sessions.pin("anthropic", providerSessionId, pinned.credentialId);
+		const pinned = storage.oauth.accounts("github-copilot").find(account => account.accountId === "account-b")!;
+		storage.sessions.pin("github-copilot", providerSessionId, pinned.credentialId);
 		let titleCredentialId: number | undefined;
 		const getApiKey = vi.spyOn(modelRegistry, "getApiKey").mockImplementation(async (requestModel, sessionId) => {
 			titleCredentialId = storage.oauth
@@ -297,7 +297,7 @@ describe("AgentSession auto-titling", () => {
 		const generation = target.generateTitle("Investigate shutdown");
 		await started.promise;
 		const [titleModel, titleSessionId] = getApiKey.mock.calls[0]!;
-		expect(titleModel.provider).toBe("anthropic");
+		expect(titleModel.provider).toBe("github-copilot");
 		expect(titleSessionId).toBeTruthy();
 		expect(titleSessionId).not.toBe(providerSessionId);
 		expect(resolver.mock.calls[0]?.[1]).toBe(titleSessionId);

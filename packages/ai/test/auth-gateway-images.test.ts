@@ -99,49 +99,6 @@ describe("auth gateway images", () => {
 		expect(image.type).toBe("image/png");
 	});
 
-	it("translates OpenRouter fields and attributes observed usage to the caller", async () => {
-		await using gw = await imageGateway(imageModel("openrouter", "router-image-test", "openrouter-images"), () =>
-			Response.json({
-				created: 1,
-				data: [{ b64_json: IMAGE_DATA, media_type: "image/webp" }],
-				usage: { prompt_tokens: 5, completion_tokens: 9, total_tokens: 14, cost: 0.42 },
-			}),
-		);
-		const recorded: object[] = [];
-		vi.spyOn(gw.storage.usage, "observe").mockImplementation(entry => recorded.push(entry));
-		const body = {
-			model: "router-image-test",
-			prompt: "paint a forest",
-			n: 1,
-			aspect_ratio: "16:9",
-			image_size: "1536x1024",
-			response_format: "b64_json",
-		};
-		try {
-			const response = await gw.post("/v1/images", body, {
-				"x-omp-install-id": "image-client",
-				"x-omp-hostname": "render-box",
-				"x-omp-app": "image-suite",
-			});
-			expect(response.status).toBe(200);
-			expect(gw.calls).toMatchObject([
-				{ url: "https://openrouter.example/v1/images", auth: "Bearer key-openrouter", json: body },
-			]);
-			await response.json();
-			expect(recorded).toMatchObject([
-				{
-					provider: "openrouter",
-					model: "router-image-test",
-					usage: { input: 5, output: 9, cacheRead: 0, cacheWrite: 0 },
-					costUsd: 0.42,
-					client: { installId: "image-client", hostname: "render-box", app: "image-suite" },
-				},
-			]);
-		} finally {
-			vi.restoreAllMocks();
-		}
-	});
-
 	it.each([false, true])(
 		"rejects invalid input images before resolving provider credentials (seeded: %p)",
 		async seed => {

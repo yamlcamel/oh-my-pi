@@ -54,7 +54,7 @@ describe("AgentSession session stats", () => {
 	});
 
 	it("keeps mixed peak and off-peak charges in session and footer totals after resume", async () => {
-		const model = getBundledModel("deepseek", "deepseek-v4-flash")!;
+		const model = getBundledModel("github-copilot", "gpt-5.2")!;
 		const target = { api: model.api, provider: model.provider, model: model.id };
 		const cwd = harnessDir().path();
 		const manager = SessionManager.create(cwd, cwd);

@@ -9,6 +9,7 @@ import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-sto
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import * as oauthUtils from "@oh-my-pi/pi-ai/registry/oauth";
 
+const PROVIDER = "unit-oauth";
 const ENV_KEYS = ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN"] as const;
 
 const expiredOAuth = () => ({
@@ -22,7 +23,7 @@ const unexpiredOAuth = () => ({
 	type: "oauth" as const,
 	access: "live-access",
 	refresh: "refresh-1",
-	expires: Date.now() + 4 * 60_000,
+	expires: Date.now() + 30_000,
 });
 
 describe("AuthStorage transient OAuth refresh failure", () => {
@@ -53,82 +54,82 @@ describe("AuthStorage transient OAuth refresh failure", () => {
 
 	it("rejects request resolution with a retryable error and keeps the credential", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth()]);
+		await auth.credentials.set(PROVIDER, [expiredOAuth()]);
 		const refresh = vi
 			.spyOn(oauthUtils, "refreshOAuthToken")
 			.mockRejectedValueOnce(new Error("fetch failed: ECONNRESET"))
 			.mockResolvedValue({ access: "fresh-access", refresh: "refresh-2", expires: Date.now() + 3_600_000 });
 
-		const error = await auth.keys.getWithCredential("anthropic", "session").catch((err: unknown) => err);
+		const error = await auth.keys.getWithCredential(PROVIDER, "session").catch((err: unknown) => err);
 		expect(error).toBeInstanceOf(AIError.OAuthRefreshUnavailableError);
 		expect(AIError.retriable(AIError.classify(error))).toBe(true);
-		expect(auth.credentials.has("anthropic")).toBe(true);
+		expect(auth.credentials.has(PROVIDER)).toBe(true);
 
-		expect((await auth.keys.getWithCredential("anthropic", "session"))?.apiKey).toBe("fresh-access");
+		expect((await auth.keys.getWithCredential(PROVIDER, "session"))?.apiKey).toBe("fresh-access");
 		expect(refresh).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps serving an unexpired token while its renewal fails transiently", async () => {
 		const auth = await open();
-		// Inside Anthropic's 5-minute renewal window, outside the 60s default.
-		await auth.credentials.set("anthropic", [unexpiredOAuth()]);
+		// Inside the default 60s renewal window.
+		await auth.credentials.set(PROVIDER, [unexpiredOAuth()]);
 		const refresh = vi
 			.spyOn(oauthUtils, "refreshOAuthToken")
 			.mockRejectedValue(new Error("fetch failed: ECONNRESET"));
 
-		expect((await auth.keys.getWithCredential("anthropic", "session"))?.apiKey).toBe("live-access");
-		expect((await auth.keys.getWithCredential("anthropic", "session"))?.apiKey).toBe("live-access");
+		expect((await auth.keys.getWithCredential(PROVIDER, "session"))?.apiKey).toBe("live-access");
+		expect((await auth.keys.getWithCredential(PROVIDER, "session"))?.apiKey).toBe("live-access");
 		// The failed renewal is held back instead of retried on every resolve.
 		expect(refresh).toHaveBeenCalledTimes(1);
-		expect(auth.credentials.has("anthropic")).toBe(true);
+		expect(auth.credentials.has(PROVIDER)).toBe(true);
 	});
 
 	it("does not keep an unexpired token whose renewal proves the grant dead", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [unexpiredOAuth()]);
+		await auth.credentials.set(PROVIDER, [unexpiredOAuth()]);
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(
 			new Error('HTTP 400 invalid_grant {"error":"invalid_grant"}'),
 		);
 
-		expect(await auth.keys.getWithCredential("anthropic", "session")).toBeUndefined();
-		expect(auth.credentials.has("anthropic")).toBe(false);
+		expect(await auth.keys.getWithCredential(PROVIDER, "session")).toBeUndefined();
+		expect(auth.credentials.has(PROVIDER)).toBe(false);
 	});
 
 	it("lets availability probes treat a transient refresh failure as unavailable", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth()]);
+		await auth.credentials.set(PROVIDER, [expiredOAuth()]);
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(new Error("fetch failed: ECONNRESET"));
 
-		expect(await auth.keys.get("anthropic", "session")).toBeUndefined();
-		expect(auth.credentials.has("anthropic")).toBe(true);
+		expect(await auth.keys.get(PROVIDER, "session")).toBeUndefined();
+		expect(auth.credentials.has(PROVIDER)).toBe(true);
 	});
 
 	it("surfaces the refresh failure for a session restricted to its account pool", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [{ ...expiredOAuth(), accountId: "acc-a" }]);
-		auth.sessions.restrict("anthropic", "child", ["account:acc-a"]);
+		await auth.credentials.set(PROVIDER, [{ ...expiredOAuth(), accountId: "acc-a" }]);
+		auth.sessions.restrict(PROVIDER, "child", ["account:acc-a"]);
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(new Error("fetch failed: ECONNRESET"));
 
-		const error = await auth.keys.getWithCredential("anthropic", "child").catch((err: unknown) => err);
+		const error = await auth.keys.getWithCredential(PROVIDER, "child").catch((err: unknown) => err);
 		expect(error).toBeInstanceOf(AIError.OAuthRefreshUnavailableError);
 	});
 
 	it("still falls back to a stored API key when OAuth refresh fails transiently", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth(), { type: "api_key", key: "sk-fallback" }]);
+		await auth.credentials.set(PROVIDER, [expiredOAuth(), { type: "api_key", key: "sk-fallback" }]);
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(new Error("fetch failed: ECONNRESET"));
 
-		expect((await auth.keys.getWithCredential("anthropic", "session"))?.apiKey).toBe("sk-fallback");
+		expect((await auth.keys.getWithCredential(PROVIDER, "session"))?.apiKey).toBe("sk-fallback");
 	});
 
 	it("reports no key after a definitive refresh failure disables the only credential", async () => {
 		const auth = await open();
-		await auth.credentials.set("anthropic", [expiredOAuth()]);
+		await auth.credentials.set(PROVIDER, [expiredOAuth()]);
 		vi.spyOn(oauthUtils, "refreshOAuthToken").mockRejectedValue(
 			new Error('HTTP 400 invalid_grant {"error":"invalid_grant"}'),
 		);
 
-		expect(await auth.keys.getWithCredential("anthropic", "session")).toBeUndefined();
-		expect(auth.credentials.has("anthropic")).toBe(false);
+		expect(await auth.keys.getWithCredential(PROVIDER, "session")).toBeUndefined();
+		expect(auth.credentials.has(PROVIDER)).toBe(false);
 	});
 });

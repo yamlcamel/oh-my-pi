@@ -19,11 +19,6 @@ function notFound(): Response {
 	return new Response(null, { status: 404 });
 }
 
-function restoreKey(name: string, original: string | undefined): void {
-	if (original === undefined) delete process.env[name];
-	else process.env[name] = original;
-}
-
 describe("read tool URL handling", () => {
 	let testDir: string;
 
@@ -162,68 +157,6 @@ describe("read tool URL handling", () => {
 		expect(requestedUrls).not.toContain("https://example.com/.well-known/llms.txt");
 		expect(requestedUrls).not.toContain("https://example.com/llms.txt");
 		expect(requestedUrls).not.toContain("https://example.com/llms.md");
-	});
-
-	it("prefers Parallel output over local HTML when configured", async () => {
-		const originalApiKey = process.env.PARALLEL_API_KEY;
-		process.env.PARALLEL_API_KEY = "test-parallel-key";
-		try {
-			const session = createSession({ "providers.fetch": "parallel" });
-			const pageUrl = "https://example.com/parallel-page";
-			session.fetch = mockFetch(input => {
-				if (String(input) === pageUrl) return page(`<main>${"Local parallel-page prose. ".repeat(8)}</main>`);
-				if (String(input) !== "https://api.parallel.ai/v1/extract") return notFound();
-				return Response.json({
-					extract_id: "extract-fetch-1",
-					results: [{ url: pageUrl, title: "Parallel Page", excerpts: ["Parallel-rendered content. ".repeat(8)] }],
-					errors: [],
-				});
-			});
-
-			const result = await new ReadTool(session).execute("fetch-parallel-html", { path: pageUrl });
-			const text = resultText(result);
-
-			expect(result.details?.method).toBe("parallel");
-			expect(text).toContain("Parallel-rendered content");
-			expect(text).not.toContain("Local parallel-page prose");
-		} finally {
-			restoreKey("PARALLEL_API_KEY", originalApiKey);
-		}
-	});
-
-	it.each([200, 503])("uses Firecrawl over local HTML after initial status %i", async initialStatus => {
-		const originalApiKey = process.env.FIRECRAWL_API_KEY;
-		process.env.FIRECRAWL_API_KEY = "test-firecrawl-key";
-		try {
-			const session = createSession({ "providers.fetch": "firecrawl" });
-			const pageUrl = "https://example.com/firecrawl-page";
-			const scrape = vi.fn((_input: string, init?: RequestInit) => {
-				expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-firecrawl-key");
-				expect(JSON.parse(String(init?.body))).toMatchObject({ url: pageUrl, formats: ["markdown"] });
-				if (initialStatus === 503 && scrape.mock.calls.length === 1) {
-					return Response.json({ error: "temporarily unavailable" }, { status: 503 });
-				}
-				return Response.json({
-					success: true,
-					data: {
-						markdown: "Firecrawl-rendered content. ".repeat(8),
-						metadata: { sourceURL: pageUrl, statusCode: 200 },
-					},
-				});
-			});
-			session.fetch = mockFetch((input, init) => {
-				const url = String(input);
-				if (url === pageUrl) return page(`<main>${"Local Firecrawl-page prose. ".repeat(8)}</main>`);
-				return url === "https://api.firecrawl.dev/v2/scrape" ? scrape(url, init) : notFound();
-			});
-			const result = await new ReadTool(session).execute("fetch-firecrawl", { path: pageUrl });
-			expect(result.details?.method).toBe("firecrawl");
-			expect(resultText(result)).toContain("Firecrawl-rendered content");
-			expect(resultText(result)).not.toContain("Local Firecrawl-page prose");
-			expect(scrape).toHaveBeenCalledTimes(initialStatus === 503 ? 2 : 1);
-		} finally {
-			restoreKey("FIRECRAWL_API_KEY", originalApiKey);
-		}
 	});
 
 	it("supports offset and limit selectors on URL reads", async () => {

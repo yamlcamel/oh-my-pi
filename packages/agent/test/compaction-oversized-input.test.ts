@@ -11,7 +11,7 @@ import {
 import { Tokenizer } from "@oh-my-pi/pi-agent-core/tokenizer";
 import type { Context, Model } from "@oh-my-pi/pi-ai";
 import * as ai from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { sonnet, spyComplete, textReply } from "./helpers/tagent2";
 
 const model = (contextWindow: number): Model => ({ ...sonnet(), contextWindow });
@@ -173,20 +173,35 @@ function compactionEntry(id: string, preserveData?: Record<string, unknown>): Se
 	};
 }
 
-const codex = getBundledModel("openai-codex", "gpt-5.6-sol");
-const openai = getBundledModel("openai", "gpt-5.4");
+/** A Responses model with provider-native remote compaction enabled. */
+const responsesModel = (provider: string): Model =>
+	buildModel({
+		id: "responses-model",
+		name: "Responses Model",
+		api: "openai-responses",
+		provider,
+		baseUrl: "https://example.invalid/v1",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 272_000,
+		maxTokens: 128_000,
+		remoteCompaction: { enabled: true },
+	});
+const responsesA = responsesModel("responses-provider");
+const responsesB = responsesModel("other-responses-provider");
 const claude = sonnet();
 
 describe("readable compaction boundary", () => {
 	const local = compactionEntry("local");
 	const remote = compactionEntry("remote", {
-		openaiRemoteCompaction: { provider: "openai-codex", replacementHistory: [] },
+		openaiRemoteCompaction: { provider: responsesA.provider, replacementHistory: [] },
 	});
 	const entries = [local, remote];
 
 	test("skips a provider-native compaction only another provider cannot replay", () => {
 		expect(findReadableCompactionIndex(entries, DEFAULT_COMPACTION_SETTINGS, claude)).toBe(0);
-		expect(findReadableCompactionIndex(entries, DEFAULT_COMPACTION_SETTINGS, codex)).toBe(1);
+		expect(findReadableCompactionIndex(entries, DEFAULT_COMPACTION_SETTINGS, responsesA)).toBe(1);
 		// Without an active model the newest entry is the boundary.
 		expect(findReadableCompactionIndex(entries, DEFAULT_COMPACTION_SETTINGS)).toBe(1);
 	});
@@ -201,7 +216,7 @@ describe("readable compaction boundary", () => {
 		}));
 		const trailing = [...messages, { ...remote, firstKeptEntryId: "m58", parentId: "m59" }];
 		// The provider that wrote it reads it: nothing is left to compact.
-		expect(prepareCompaction(trailing, DEFAULT_COMPACTION_SETTINGS, codex)).toBeUndefined();
+		expect(prepareCompaction(trailing, DEFAULT_COMPACTION_SETTINGS, responsesA)).toBeUndefined();
 		// Any other provider reads only its placeholder, so the history behind it is still live.
 		const preparation = prepareCompaction(trailing, DEFAULT_COMPACTION_SETTINGS, claude);
 		expect(preparation?.previousSummary).toBeUndefined();
@@ -211,14 +226,18 @@ describe("readable compaction boundary", () => {
 
 test("canReplayRemoteCompactionFrom", () => {
 	// An OpenAI lane's payload replays only on the same provider.
-	expect(canReplayRemoteCompactionFrom(codex, codex)).toBe(true);
-	expect(canReplayRemoteCompactionFrom(codex, openai)).toBe(false);
-	expect(canReplayRemoteCompactionFrom(codex, claude)).toBe(false);
+	expect(canReplayRemoteCompactionFrom(responsesA, responsesA)).toBe(true);
+	expect(canReplayRemoteCompactionFrom(responsesA, responsesB)).toBe(false);
+	expect(canReplayRemoteCompactionFrom(responsesA, claude)).toBe(false);
 	// The Anthropic lane leaves a summary any model reads.
-	expect(canReplayRemoteCompactionFrom(claude, codex)).toBe(true);
+	expect(canReplayRemoteCompactionFrom(claude, responsesA)).toBe(true);
 	// A Chat Completions model compacting through a Responses override writes a provider-bound
 	// payload its own Completions encoder cannot replay either.
-	const completions: Model = { ...openai, api: "openai-completions", remoteCompaction: { api: "openai-responses" } };
+	const completions: Model = {
+		...responsesB,
+		api: "openai-completions",
+		remoteCompaction: { api: "openai-responses" },
+	};
 	expect(canReplayRemoteCompactionFrom(completions, claude)).toBe(false);
 	expect(canReplayRemoteCompactionFrom(completions, completions)).toBe(false);
 });

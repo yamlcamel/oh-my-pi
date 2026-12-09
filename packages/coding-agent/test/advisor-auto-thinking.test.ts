@@ -12,11 +12,11 @@ import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 describe("advisor auto thinking level", () => {
 	let modelRegistry: ModelRegistry;
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 
 	beforeAll(() => {
 		const authStorage = createInMemoryAuthStorage();
-		for (const provider of ["anthropic", "google"]) authStorage.keys.setRuntime(provider, "test-key");
+		for (const provider of ["github-copilot", "cursor"]) authStorage.keys.setRuntime(provider, "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -129,7 +129,7 @@ describe("advisor auto thinking level", () => {
 	}
 
 	it("retunes an auto advisor after returning from a fixed fallback", async () => {
-		const { s, wire, fellBack } = retryingAdvisor("google/gemini-2.5-flash:minimal");
+		const { s, wire, fellBack } = retryingAdvisor("cursor/gemini-2.5-flash:minimal");
 		const advisor = enable(s, Effort.Low);
 		await s.agent.prompt("quota failover");
 		await fellBack;

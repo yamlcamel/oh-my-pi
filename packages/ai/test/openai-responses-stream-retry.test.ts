@@ -2,11 +2,22 @@ import { describe, expect, it } from "bun:test";
 import { type OpenAIResponsesOptions, streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { AssistantMessageEvent, Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { postOpenAIStream } from "@oh-my-pi/pi-ai/utils/openai-http";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { type ResponsesWireEvent, sse, textEvents, toolEvents } from "./fixtures/openai-responses-server";
 import { scriptedFetch, type WireItem, ZERO_USAGE } from "./helpers/tai4";
 
-const model = getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">;
+const model: Model<"openai-responses"> = buildModel({
+	id: "gpt-5-mini",
+	name: "GPT-5 mini",
+	api: "openai-responses",
+	provider: "openai",
+	baseUrl: "https://api.openai.com/v1",
+	reasoning: true,
+	input: ["text", "image"],
+	cost: { input: 0.25, output: 2, cacheRead: 0.025, cacheWrite: 0 },
+	contextWindow: 400_000,
+	maxTokens: 128_000,
+});
 const firstUser = { role: "user" as const, content: "Read the file", timestamp: 1_000 };
 const context: Context = { messages: [firstUser] };
 const noWait = async () => {};

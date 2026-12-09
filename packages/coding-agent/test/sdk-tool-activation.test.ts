@@ -171,7 +171,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated(),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			rules: [],
 			workspaceTree: { rootPath: tempDir, rendered: "", truncated: false, totalLines: 0, agentsMdFiles: [] },
 			...options,
@@ -318,7 +318,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 
 	it("activates the private think tool when external thinking is toggled at runtime", async () => {
 		const settings = Settings.isolated();
-		const session = await open({ model: getBundledModel("openai", "gpt-5"), settings });
+		const session = await open({ model: getBundledModel("github-copilot", "gpt-5"), settings });
 		expect(session.getToolByName("think")).toBeUndefined();
 
 		// The setting watch fires on the next microtask; a prompt refresh serializes behind it.
@@ -335,16 +335,15 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	it("exposes the private think tool only on transports that can disable native reasoning", async () => {
-		grantAuth("anthropic", "openai", "google", "xai");
-		const unsupported = getBundledModel("xai", "grok-4");
+		grantAuth("github-copilot");
+		const unsupported = getBundledModel("github-copilot", "grok-code-fast-1");
 		const session = await open({ settings: Settings.isolated({ externalThinking: true }), model: unsupported });
 		const thinkPrompt = "other tools become callable when it completes";
 		expect(session.getActiveToolNames()).not.toContain("think");
 		for (const [model, exposed] of [
-			[getBundledModel("anthropic", "claude-fable-5"), true],
-			[getBundledModel("openai", "gpt-5"), true],
-			[getBundledModel("google", "gemini-2.5-flash"), true],
-			[getBundledModel("google", "gemini-2.5-pro"), false],
+			[getBundledModel("github-copilot", "claude-fable-5"), true],
+			[getBundledModel("github-copilot", "gpt-5"), true],
+			[getBundledModel("github-copilot", "gemini-2.5-pro"), false],
 			[unsupported, false],
 		] as const) {
 			await session.setModel(model);
@@ -399,10 +398,10 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		});
 		cleanups.push(() => server.stop(true));
 		// The prompt preflight validates the key through the registry, so seed it for keyless CI.
-		grantAuth("openai");
+		grantAuth("github-copilot");
 		const session = await open({
 			settings: Settings.isolated({ externalThinking: true }),
-			model: { ...getBundledModel("openai", "gpt-5"), baseUrl: `${server.url}v1` },
+			model: { ...getBundledModel("github-copilot", "gpt-5"), baseUrl: `${server.url}v1` },
 			getApiKey: () => "test-key",
 		});
 		expect(session.getActiveToolNames()).toContain("think");
@@ -863,7 +862,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		const registrationFailure = Promise.withResolvers<{ event: string; error: string }>();
 		let rejectPrompt = false;
 		const toolName = "detached_registration_tool";
-		grantAuth("openai");
+		grantAuth("github-copilot");
 		const session = await open({
 			settings: Settings.isolated({
 				"bashInterceptor.enabled": true,
@@ -1172,7 +1171,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		const tempDir = makeTempDir();
 		const target = path.join(tempDir, "sample.txt");
 		fs.writeFileSync(target, "alpha\nbeta\n");
-		grantAuth("openai");
+		grantAuth("github-copilot");
 		// Granted at startup, so an `edit` instance exists to leak, then deselected.
 		const session = await open({}, tempDir);
 		await session.setActiveToolsByName(session.getActiveToolNames().filter(name => name !== "edit"));
@@ -1190,7 +1189,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		// in the mounted command resolver alone.
 		const settings = Settings.isolated();
 		cfgToolsCommands.set(settings, false);
-		grantAuth("openai");
+		grantAuth("github-copilot");
 		const session = await open({ settings });
 		let executed = 0;
 		// Exactly what `createMCPToolName("seedpatch-client", "bank")` mints.
@@ -1218,13 +1217,13 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	// approval gate lives in `ExtensionToolWrapper`. An advisor resolves only against models with
 	// auth, so the key is granted and the model named outright.
 	const advisorWriteTool = async (approval: "allow" | "deny", toolNames?: string[]) => {
-		grantAuth("openai");
+		grantAuth("github-copilot");
 		const tempDir = makeTempDir();
 		const session = await open(
 			{ settings: Settings.isolated({ "advisor.enabled": true, "tools.approval": { write: approval } }), toolNames },
 			tempDir,
 		);
-		session.applyAdvisorConfigs([{ name: "writer", tools: ["write"], model: "gpt-4o-mini" }], undefined);
+		session.applyAdvisorConfigs([{ name: "writer", tools: ["write"], model: "gpt-4o" }], undefined);
 		const writeTool = session.getAdvisorAgent()?.state.tools?.find(tool => tool.name === "write");
 		if (!writeTool) throw new Error("expected the advisor to hold a write tool");
 		const target = path.join(tempDir, "advisor-write.txt");

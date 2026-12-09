@@ -183,7 +183,7 @@ describe("session teardown ordering", () => {
 			});
 		});
 		try {
-			h.authStorage.keys.setRuntime("anthropic", "test-key");
+			h.authStorage.keys.setRuntime("github-copilot", "test-key");
 			let targetPath: string;
 			const targetManager = SessionManager.create(h.dir, path.join(h.dir, "sessions"));
 			try {
@@ -192,8 +192,8 @@ describe("session teardown ordering", () => {
 					role: "assistant",
 					content: [{ type: "text", text: "saved reply" }],
 					api: "anthropic-messages",
-					provider: "anthropic",
-					model: "claude-sonnet-4-5",
+					provider: "github-copilot",
+					model: "claude-sonnet-4.5",
 					usage: {
 						input: 1,
 						output: 1,
@@ -366,7 +366,7 @@ describe("session teardown ordering", () => {
 			});
 		});
 		try {
-			h.authStorage.keys.setRuntime("anthropic", "test-key");
+			h.authStorage.keys.setRuntime("github-copilot", "test-key");
 			let targetPath: string;
 			const targetManager = SessionManager.create(h.dir, path.join(h.dir, "sessions"));
 			try {

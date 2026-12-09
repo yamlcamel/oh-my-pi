@@ -9,9 +9,9 @@ import { Tokenizer } from "../src/tokenizer";
 
 const tokenizer = new Tokenizer();
 
-function bundled(provider: "anthropic" | "openai-codex", id: string): Model {
-	const model = getBundledModel(provider, id);
-	if (!model) throw new Error(`Expected bundled ${provider}/${id}`);
+function bundled(id: string): Model {
+	const model = getBundledModel("github-copilot", id);
+	if (!model) throw new Error(`Expected bundled github-copilot/${id}`);
 	return model;
 }
 
@@ -48,28 +48,28 @@ describe("compaction summary message with snapcompact frames", () => {
 	});
 
 	it("charges each frame what its reading model bills for the frame's size", async () => {
-		const codex = { api: "openai-codex-responses", id: "gpt-6-astra" } as const;
+		const gpt = { api: "openai-responses", id: "gpt-6-astra" } as const;
 		const opus = { api: "anthropic-messages", id: "claude-opus-5-5" } as const;
 		const gemini = { api: "google-generative-ai", id: "gemini-3-pro-preview" } as const;
-		const codexShape = snapcompact.resolveShape(codex);
+		const gptShape = snapcompact.resolveShape(gpt);
 		const opusShape = snapcompact.resolveShape(opus);
 		const geminiShape = snapcompact.resolveShape(gemini);
-		expect(codexShape.frameSize).toBe(1568);
+		expect(gptShape.frameSize).toBe(1568);
 		expect(opusShape.frameSize).toBe(1932);
 		expect(geminiShape.frameSize).toBe(2048);
 
-		const codexFrames = [await frameImage(codexShape), await frameImage(codexShape)];
-		expect(base64ImageSize(codexFrames[0].data)).toEqual({ width: 1568, height: 1562 });
-		// Codex bills 32px patches × 1.2: 49² × 1.2 = 2,882 per full 1568px frame.
-		expect(frameCharge(new Tokenizer(codex), codexFrames)).toBe(2 * 2882);
-		expect(codexShape.frameTokenEstimate).toBe(2882);
+		const gptFrames = [await frameImage(gptShape), await frameImage(gptShape)];
+		expect(base64ImageSize(gptFrames[0].data)).toEqual({ width: 1568, height: 1562 });
+		// OpenAI bills 32px patches × 1.2: 49² × 1.2 = 2,882 per full 1568px frame.
+		expect(frameCharge(new Tokenizer(gpt), gptFrames)).toBe(2 * 2882);
+		expect(gptShape.frameTokenEstimate).toBe(2882);
 
 		// A short frame (height hugs its rows) bills only the patches it covers.
-		const shortFrame = await frameImage(codexShape, "the archived transcript ".repeat(20));
+		const shortFrame = await frameImage(gptShape, "the archived transcript ".repeat(20));
 		const shortSize = base64ImageSize(shortFrame.data);
 		if (!shortSize) throw new Error("Expected a readable frame size");
 		expect(shortSize.height).toBeLessThan(1568);
-		expect(frameCharge(new Tokenizer(codex), [shortFrame])).toBe(
+		expect(frameCharge(new Tokenizer(gpt), [shortFrame])).toBe(
 			Math.ceil(49 * Math.ceil(shortSize.height / 32) * 1.2),
 		);
 
@@ -86,13 +86,13 @@ describe("compaction summary message with snapcompact frames", () => {
 			snapcompact.resolveShape({ api: "anthropic-messages", id: "claude-opus-5-5" }),
 		);
 		// Same (absent) encoding on every model, so only the frame billing can force a new tokenizer.
-		const opus55: Model = { ...bundled("anthropic", "claude-opus-5-5"), tokenizer: undefined };
-		const opus46: Model = { ...bundled("anthropic", "claude-opus-4-6"), tokenizer: undefined };
-		const opus48: Model = { ...bundled("anthropic", "claude-opus-4-8"), tokenizer: undefined };
-		const codexModel: Model = { ...bundled("openai-codex", "gpt-6-astra"), tokenizer: undefined };
+		const opus55: Model = { ...bundled("claude-opus-5.5"), tokenizer: undefined };
+		const opus46: Model = { ...bundled("claude-opus-4.6"), tokenizer: undefined };
+		const opus48: Model = { ...bundled("claude-opus-4.8"), tokenizer: undefined };
+		const gptModel: Model = { ...bundled("gpt-6-astra"), tokenizer: undefined };
 		const agent = new Agent({ initialState: { model: opus55, systemPrompt: [], tools: [], messages: [] } });
 		const charges = [frameCharge(agent.tokenizer, [opusFrame])];
-		for (const model of [codexModel, opus46, opus48]) {
+		for (const model of [gptModel, opus46, opus48]) {
 			agent.setModel(model);
 			charges.push(frameCharge(agent.tokenizer, [opusFrame]));
 		}

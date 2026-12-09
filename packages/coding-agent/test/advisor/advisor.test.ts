@@ -132,8 +132,8 @@ const colliding = (regex: Record<string, string> = {}) =>
 	]);
 
 function openAiReplayModel(): ReplayModel {
-	const model = getBundledModel("openai", "gpt-5.4");
-	if (!model) throw new Error("Expected bundled OpenAI replay model");
+	const model = getBundledModel("github-copilot", "gpt-5.4-nano");
+	if (!model) throw new Error("Expected bundled Responses replay model");
 	return model;
 }
 
@@ -842,7 +842,7 @@ describe("advisor", () => {
 			onChatUsage: vi.fn(),
 			costEstimator: vi.fn(),
 		};
-		const identity = { id: "session-1-advisor", name: "Advisor", description: "anthropic/claude-sonnet-4-5" };
+		const identity = { id: "session-1-advisor", name: "Advisor", description: "github-copilot/claude-sonnet-4.5" };
 		expect(deriveAdvisorTelemetry(primary, identity)).toEqual({
 			...primary,
 			agent: identity,
@@ -852,7 +852,7 @@ describe("advisor", () => {
 
 	describe("AdvisorRuntime", () => {
 		it("hands an advisor that cannot see images their descriptions instead of `[image]`", async () => {
-			const vision = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+			const vision = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 			const artifactsDir = await fs.mkdtemp(path.join(os.tmpdir(), "advisor-image-"));
 			const descriptions = new ImageDescriptions(() => ({
 				modelRegistry: {
@@ -998,7 +998,7 @@ describe("advisor", () => {
 		});
 
 		it("omits primary thinking blocks when includeReasoning is false, including across model switches", async () => {
-			let model = "anthropic/claude-opus-5-5";
+			let model = "github-copilot/claude-opus-5.5";
 			const turn = (n: number) =>
 				assistant([
 					{ type: "thinking", thinking: `private reasoning ${n}` },
@@ -2564,7 +2564,7 @@ describe("advisor", () => {
 			});
 
 			it("walks the whole fallback chain, and stops a cyclic chain once it revisits a model", async () => {
-				const chain = ["openai-codex/gpt-5.6-sol", "synthetic/hf:moonshotai/Kimi-K3", "fireworks/kimi-k3"];
+				const chain = ["github-copilot/gpt-5.6-sol", "synthetic/hf:moonshotai/Kimi-K3", "fireworks/kimi-k3"];
 				const walk = async (next: (hop: number) => string | undefined) => {
 					let identity = "model/a";
 					const switched: string[] = [];

@@ -92,15 +92,7 @@ export type WebSearchTerm = {
 
 const PROVIDER_NAMES: Readonly<Record<string, string>> = {
 	openai: "OpenAI",
-	xai: "xAI",
-	perplexity: "Perplexity",
 	anthropic: "Anthropic",
-	exa: "Exa",
-	gemini: "Gemini",
-	brave: "Brave",
-	kagi: "Kagi",
-	jina: "Jina",
-	tavily: "Tavily",
 };
 
 const AUTH_MODES: Readonly<Record<string, string>> = { api_key: "API", oauth: "OAuth" };

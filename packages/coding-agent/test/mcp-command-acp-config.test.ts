@@ -186,7 +186,7 @@ describe("ACP /mcp config resolution", () => {
 		async function reloaded() {
 			clearFsCache();
 			resetDiscoveryCache();
-			return (await loadAllMCPConfigs(env.projectDir, { filterExa: false })).configs["ext-off"];
+			return (await loadAllMCPConfigs(env.projectDir)).configs["ext-off"];
 		}
 
 		expect(await reloaded()).toMatchObject({ type: "stdio", command: "echo" });

@@ -105,17 +105,16 @@ describe("writeProviderIconValue", () => {
 		expect(Bun.YAML.parse(fs.readFileSync(file, "utf8"))).toEqual({ providerIcons: { local: "cpu" } });
 	});
 
-	test("a provider's icon alone loads, shows, and leaves implicit discovery of that provider on", async () => {
+	test("a provider's icon alone loads and shows", async () => {
 		dir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-provider-icons-"));
 		const file = path.join(dir, "models.yml");
-		fs.writeFileSync(file, "providerIcons:\n  ollama: cpu\n");
+		fs.writeFileSync(file, "providerIcons:\n  cursor: cpu\n");
 		const authStorage = await AuthStorage.create(":memory:");
 		try {
 			const registry = new ModelRegistry(authStorage, file);
 			showProviderIconsFrom(file);
 			expect(registry.getError()).toBeUndefined();
-			expect(registry.getDiscoverableProviders()).toContain("ollama");
-			expect(configuredProviderIconValue("ollama")).toBe("cpu");
+			expect(configuredProviderIconValue("cursor")).toBe("cpu");
 		} finally {
 			setConfiguredProviderIcons(file, {});
 			authStorage.close();

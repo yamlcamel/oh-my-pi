@@ -216,8 +216,8 @@ export class LiveCommandController {
 		const message: AssistantMessage = {
 			role: "assistant",
 			content: [{ type: "text", text: transcript.text }],
-			api: "openai-codex-responses",
-			provider: "openai-codex",
+			api: "live",
+			provider: "live",
 			model: LIVE_MODEL,
 			usage: { ...LIVE_MESSAGE_USAGE },
 			stopReason: "stop",

@@ -11,7 +11,7 @@ import {
 	type ThinkingProbeFormat,
 	writeThinkingCapability,
 } from "@oh-my-pi/pi-catalog/thinking-capability";
-import { $env, logger, untilAborted } from "@oh-my-pi/pi-utils";
+import { logger, untilAborted } from "@oh-my-pi/pi-utils";
 import * as AIError from "./error";
 import prompt from "./prompts/thinking-probe.md" with { type: "text" };
 import type { Api, Context, FetchImpl, Model, OpenAIReasoningDisableMode, SimpleStreamOptions } from "./types";
@@ -71,16 +71,10 @@ function formatBatches(model: Model<Api>): readonly (readonly ThinkingProbeForma
 	switch (model.api) {
 		case "openai-completions":
 			return chatBatches(model);
-		case "openrouter":
-			return $env.PI_OPENROUTER_RESPONSES === "0" ? chatBatches(model) : [["responses"]];
 		case "openai-responses":
-		case "azure-openai-responses":
 			return [["responses"]];
 		case "anthropic-messages":
 			return [["anthropic-adaptive"], ["anthropic-budget"]];
-		case "google-generative-ai":
-		case "google-vertex":
-			return [["google-level"], ["google-budget"]];
 		default:
 			return [];
 	}

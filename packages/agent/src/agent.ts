@@ -158,11 +158,6 @@ export interface AgentOptions extends AgentToolCallingOptions {
 	 */
 	interruptMode?: "immediate" | "wait";
 
-	/**
-	 * API format for Kimi Code provider: "openai" or "anthropic" (default: "anthropic")
-	 */
-	kimiApiFormat?: "openai" | "anthropic";
-
 	/** Hint that websocket transport should be preferred when supported by the provider implementation. */
 	preferWebsockets?: boolean;
 
@@ -387,7 +382,7 @@ interface QueuedMessageClaim {
 export class Agent {
 	#state: AgentState = {
 		systemPrompt: [],
-		model: getBundledModel("google", "gemini-2.5-flash-lite-preview-06-17"),
+		model: getBundledModel("github-copilot", "gpt-4o"),
 		thinkingLevel: undefined,
 		disableReasoning: false,
 		tools: [],
@@ -471,7 +466,6 @@ export class Agent {
 		return this.#isPaused && agentPauseGate.paused && !this.#abortController?.signal.aborted;
 	}
 	#resolveRunningPrompt?: () => void;
-	#kimiApiFormat?: "openai" | "anthropic";
 	#preferWebsockets?: boolean;
 	#transformToolCallArguments?: AgentToolCallingOptions["transformToolCallArguments"];
 	#prepareToolExecutionArguments?: AgentToolCallingOptions["prepareToolExecutionArguments"];
@@ -596,7 +590,6 @@ export class Agent {
 		this.#cursorOnToolResult = opts.cursorOnToolResult;
 		this.#cwd = opts.cwd;
 		this.#cwdResolver = opts.cwdResolver;
-		this.#kimiApiFormat = opts.kimiApiFormat;
 		this.#preferWebsockets = opts.preferWebsockets;
 		this.#transformToolCallArguments = opts.transformToolCallArguments;
 		this.#prepareToolExecutionArguments = opts.prepareToolExecutionArguments;
@@ -2090,7 +2083,6 @@ export class Agent {
 			providerSessionState: this.#providerSessionState,
 			thinkingBudgets: this.#thinkingBudgets,
 			maxRetryDelayMs: this.#maxRetryDelayMs,
-			kimiApiFormat: this.#kimiApiFormat,
 			preferWebsockets: this.#preferWebsockets,
 			convertToLlm: this.#convertToLlm,
 			transformProviderContext: this.#transformProviderContext,

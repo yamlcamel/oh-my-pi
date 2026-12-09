@@ -57,13 +57,13 @@ describe("frontierModels", () => {
 					...opus,
 					name: "claude-opus-4-5",
 				}),
-				model("anthropic/claude-opus-4-5", { ...opus, name: "Claude Opus 4.5", tps: 50 }),
+				model("github-copilot/claude-opus-4.5", { ...opus, name: "Claude Opus 4.5", tps: 50 }),
 			),
 		);
 		expect(rest).toEqual([]);
 		expect(point).toMatchObject({
-			// Anthropic ranks first in the built-in provider order.
-			id: "anthropic/claude-opus-4-5",
+			// Copilot ranks first in the built-in provider order.
+			id: "github-copilot/claude-opus-4.5",
 			name: "Claude Opus 4.5",
 			family: "Claude",
 			price: 10,

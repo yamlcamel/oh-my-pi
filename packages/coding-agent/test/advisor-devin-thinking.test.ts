@@ -13,26 +13,26 @@ describe("AgentSession advisor effort (#4579)", () => {
 	let authStorage: AuthStorage;
 	let modelRegistry: ModelRegistry;
 	let anthropicModel: Model;
-	let devinModel: Model;
+	let customModel: Model;
 
 	beforeAll(() => {
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
-		const anthropic = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!anthropic) throw new Error("Expected bundled anthropic/claude-sonnet-4-5 to exist");
+		const anthropic = getBundledModel("github-copilot", "claude-sonnet-4.5");
+		if (!anthropic) throw new Error("Expected bundled github-copilot/claude-sonnet-4.5 to exist");
 		anthropicModel = anthropic;
 
-		// A reasoning model without effort metadata, independent of catalog changes.
-		modelRegistry.registerProvider("devin-advisor-test", {
-			api: "devin-agent",
+		// A custom reasoning model, independent of catalog changes.
+		modelRegistry.registerProvider("advisor-test", {
+			api: "openai-completions",
 			apiKey: "test-key",
 			baseUrl: "https://test.example.com",
 			models: [
 				{
 					id: "no-thinking",
 					name: "Test No-Thinking",
-					api: "devin-agent",
+					api: "openai-completions",
 					reasoning: true,
 					input: ["text"],
 					supportsTools: true,
@@ -42,9 +42,9 @@ describe("AgentSession advisor effort (#4579)", () => {
 				},
 			],
 		});
-		const devin = modelRegistry.find("devin-advisor-test", "no-thinking");
-		if (!devin) throw new Error("Expected synthetic devin-advisor-test/no-thinking to register");
-		devinModel = devin;
+		const custom = modelRegistry.find("advisor-test", "no-thinking");
+		if (!custom) throw new Error("Expected advisor-test/no-thinking to register");
+		customModel = custom;
 	});
 
 	afterAll(() => {
@@ -55,7 +55,7 @@ describe("AgentSession advisor effort (#4579)", () => {
 	let sessionManager: SessionManager;
 
 	beforeEach(() => {
-		sessionManager = SessionManager.inMemory("/tmp/advisor-devin-thinking");
+		sessionManager = SessionManager.inMemory("/tmp/advisor-thinking");
 		const agent = new Agent({
 			initialState: {
 				model: anthropicModel,
@@ -78,11 +78,10 @@ describe("AgentSession advisor effort (#4579)", () => {
 	});
 
 	it.each([
-		["Devin without a controllable effort", false, "", undefined, false],
-		["Anthropic with a medium default", true, "", Effort.Medium, false],
-		["Devin with reasoning explicitly off", false, ":off", undefined, true],
+		["Claude with a medium default", true, "", Effort.Medium, false],
+		["a custom reasoning model with reasoning explicitly off", false, ":off", undefined, true],
 	] as const)("starts the advisor with %s", (_name, anthropic, suffix, thinkingLevel, disableReasoning) => {
-		const { provider, id } = anthropic ? anthropicModel : devinModel;
+		const { provider, id } = anthropic ? anthropicModel : customModel;
 		session.settings.setModelRole("advisor", `${provider}/${id}${suffix}`);
 		expect(session.setAdvisorEnabled(true)).toBe(true);
 		expect(session.isAdvisorActive()).toBe(true);

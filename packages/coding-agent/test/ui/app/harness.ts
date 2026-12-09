@@ -253,9 +253,9 @@ export class App {
 			overrides: { ...BASE_SETTINGS, ...options.settings },
 		});
 		const authStorage = await AuthStorage.create(path.join(APP_ROOT, "auth.db"));
-		authStorage.keys.setRuntime("anthropic", "corpus-key");
+		authStorage.keys.setRuntime("github-copilot", "corpus-key");
 		const modelRegistry = new ModelRegistry(authStorage, path.join(APP_HOME, ".omp", "agent", "models.yml"));
-		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
+		const model = modelRegistry.find("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("claude-sonnet-4-5 missing from the registry");
 
 		const gates = new ToolGates();

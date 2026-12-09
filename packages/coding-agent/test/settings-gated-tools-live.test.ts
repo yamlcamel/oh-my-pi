@@ -44,7 +44,7 @@ describe("settings-gated tools in a live session", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			disableExtensionDiscovery: true,
 			enableMCP: false,
 			enableLsp: false,

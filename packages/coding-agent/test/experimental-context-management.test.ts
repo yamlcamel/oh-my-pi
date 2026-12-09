@@ -30,7 +30,7 @@ import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const authStorage = createInMemoryAuthStorage();
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 authStorage.keys.setRuntime("mock", "test-key");
 const modelRegistry = new ModelRegistry(authStorage);
 
@@ -104,7 +104,7 @@ describe("experimental context management", () => {
 	});
 
 	function bundledModel(): Model {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected bundled model");
 		return model;
 	}

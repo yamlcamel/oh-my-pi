@@ -1,6 +1,4 @@
-import { toClinePassWireModelId } from "@oh-my-pi/pi-catalog/cline-pass-model-id";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { toFirepassWireModelId, toFireworksWireModelId } from "@oh-my-pi/pi-catalog/fireworks-model-id";
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import type {
@@ -14,15 +12,6 @@ import type {
 	ResolvedOpenAISharedCompat,
 	VercelGatewayRouting,
 } from "@oh-my-pi/pi-catalog/types";
-import { parseAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
-import { parseOtariCredential } from "@oh-my-pi/pi-catalog/wire/otari";
-import { resolveXiaomiRequestBaseUrl } from "../registry/oauth/xiaomi";
-import {
-	COREWEAVE_PROJECT_HEADER,
-	coreWeaveProjectHeaders,
-	hasCoreWeaveProjectHeader,
-	removeBlankCoreWeaveProjectHeaders,
-} from "@oh-my-pi/pi-catalog/wire/coreweave";
 import { parseGitHubCopilotApiKey, resolveCopilotTokenBilling } from "@oh-my-pi/pi-catalog/wire/github-copilot";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import { resolveOpenAISamplingParameters } from "@oh-my-pi/pi-catalog/compat/resolve";
@@ -72,7 +61,6 @@ import {
 import { mergeHeaders } from "./anthropic-headers";
 import { resolveCopilotRequestIdentity } from "./github-copilot-headers";
 import { applyCopilotUsageFrame } from "./github-copilot-billing";
-import { resolveXaiBaseUrl } from "./xai-base-url";
 
 export type { OpenAIPromptCacheOptions } from "../types";
 
@@ -106,7 +94,6 @@ import {
 	isHarmonyDialectModel,
 } from "../utils/harmony-leak";
 import type { CapturedHttpErrorResponse } from "../utils/http-inspector";
-import { getOpenRouterHeaders } from "../utils/openrouter-headers";
 import { isForcedToolChoice } from "../utils/tool-choice";
 import {
 	buildCopilotDynamicHeaders,
@@ -119,7 +106,6 @@ import { servedModelFromOpenRouterReasoning } from "./anthropic-signature";
 import { getNativeFinishReasonError } from "./native-finish-reason";
 import { isOpenAIRequestValidationError } from "./openai-request-error";
 import type { ChatCompletionCreateParamsStreaming } from "./openai-chat-wire";
-import { type InputItem, sanitizeCodexCallId } from "./openai-codex/request-transformer";
 import type {
 	Response as OpenAIResponse,
 	ResponseComputerToolCall,
@@ -200,11 +186,6 @@ export interface OpenAIRequestSetupOptions {
 	messages: Message[];
 	defaultBaseUrl?: string;
 	prependHeaders?: () => Record<string, string>;
-	alibabaCodingPlanAuth?: boolean;
-	azureChatCompletions?: {
-		apiVersion: string;
-		deploymentName: string;
-	};
 	sessionId?: string;
 	promptCacheSessionId?: string;
 	/** Parent conversation of a side request; routes OpenCode's `x-opencode-session` (see `applyInferenceHeaders`). */
@@ -224,7 +205,6 @@ export interface OpenAIRequestSetup {
 	copilotPremiumRequests: number | undefined;
 	baseUrl: string | undefined;
 	headers: Record<string, string>;
-	query: Record<string, string> | undefined;
 	requestHeaders: Record<string, string>;
 	/** Working-identity cache key for this credential+host; undefined off the Copilot path. */
 	copilotCacheKey: string | undefined;
@@ -234,28 +214,6 @@ export interface OpenAIRequestSetup {
 	 * build. `undefined` off the Copilot path (wrapper rereads at dispatch).
 	 */
 	copilotCacheSnapshot: string | null | undefined;
-}
-
-function normalizeSakanaRequestBaseUrl(baseUrl: string | undefined): string | undefined {
-	const value = baseUrl?.trim();
-	if (!value) return undefined;
-	const normalized = value.replace(/\/+$/, "");
-	return normalized.endsWith("/v1") ? normalized : `${normalized}/v1`;
-}
-
-function resolveSakanaRequestBaseUrl(): string | undefined {
-	return normalizeSakanaRequestBaseUrl($env.SAKANA_BASE_URL) ?? normalizeSakanaRequestBaseUrl($env.FUGU_BASE_URL);
-}
-
-function applyCoreWeaveProjectHeader(headers: Record<string, string>): void {
-	removeBlankCoreWeaveProjectHeaders(headers);
-	if (hasCoreWeaveProjectHeader(headers)) {
-		return;
-	}
-	const projectHeaders = coreWeaveProjectHeaders($env);
-	if (projectHeaders) {
-		headers[COREWEAVE_PROJECT_HEADER] = projectHeaders[COREWEAVE_PROJECT_HEADER];
-	}
 }
 
 export function resolveOpenAIRequestSetup(
@@ -273,14 +231,7 @@ export function resolveOpenAIRequestSetup(
 		apiKey = $env.OPENAI_API_KEY;
 	}
 	const rawApiKey = apiKey;
-	let headers = mergeHeaders(
-		model.headers,
-		model.provider === "openrouter" ? getOpenRouterHeaders() : undefined,
-		options.extraHeaders,
-	);
-	if (model.provider === "coreweave") {
-		applyCoreWeaveProjectHeader(headers);
-	}
+	let headers = mergeHeaders(model.headers, options.extraHeaders);
 	if (options.prependHeaders) {
 		headers = { ...options.prependHeaders(), ...headers };
 	}
@@ -289,26 +240,6 @@ export function resolveOpenAIRequestSetup(
 	let copilotCacheKey: string | undefined;
 	let copilotCacheSnapshot: string | null | undefined;
 	let baseUrl = model.baseUrl;
-	if (model.provider === "moonshot") {
-		// Bundled `moonshot` catalog models hardcode the international endpoint
-		// (`api.moonshot.ai`). MOONSHOT_BASE_URL lets users redirect the provider
-		// at the China platform (`api.moonshot.cn`), which only accepts China keys
-		// and rejects the international host. (#2883)
-		const moonshotBaseUrl = $env.MOONSHOT_BASE_URL?.trim();
-		if (moonshotBaseUrl) {
-			baseUrl = moonshotBaseUrl;
-		}
-	}
-	baseUrl = resolveXiaomiRequestBaseUrl({ provider: model.provider, baseUrl }, rawApiKey);
-	if (model.provider === "sakana") {
-		const sakanaBaseUrl = resolveSakanaRequestBaseUrl();
-		if (sakanaBaseUrl) {
-			baseUrl = sakanaBaseUrl;
-		}
-	}
-	if (model.provider === "xai" || model.provider === "xai-oauth") {
-		baseUrl = resolveXaiBaseUrl(model.provider, baseUrl, rawApiKey);
-	}
 	if (model.provider === "github-copilot") {
 		const copilotApiKey = parseGitHubCopilotApiKey(rawApiKey);
 		apiKey = copilotApiKey.accessToken;
@@ -330,48 +261,6 @@ export function resolveOpenAIRequestSetup(
 		copilotPremiumRequests = copilot.premiumRequests;
 		baseUrl = copilotBaseUrl;
 		copilotCacheSnapshot = copilotCached ?? null;
-	}
-
-	if (model.provider === "alibaba-token-plan") {
-		// Require an explicitly resolved Token Plan credential. The generic
-		// `$env.OPENAI_API_KEY` fallback above matches the broad `sk-*` token
-		// grammar and would otherwise be sent to QwenCloud as bearer material.
-		if (!options.apiKey) {
-			throw new AIError.MissingApiKeyError("alibaba-token-plan");
-		}
-		const credential = parseAlibabaTokenPlanCredential(rawApiKey);
-		if (!credential) throw new AIError.ConfigurationError("Invalid QwenCloud Token Plan credential");
-		apiKey = credential.token;
-		if (credential.baseUrl) baseUrl = credential.baseUrl;
-	}
-
-	if (model.provider === "otari" && options.apiKey) {
-		const credential = parseOtariCredential(rawApiKey);
-		if (!credential) throw new AIError.ConfigurationError("Invalid Otari credential");
-		apiKey = credential.token;
-		if (credential.baseUrl) baseUrl = credential.baseUrl;
-	}
-
-	if (options.alibabaCodingPlanAuth && model.provider === "alibaba-coding-plan") {
-		try {
-			const parsed = JSON.parse(rawApiKey);
-			if (typeof parsed?.token === "string") {
-				apiKey = parsed.token;
-			}
-			if (typeof parsed?.enterpriseUrl === "string") {
-				baseUrl = parsed.enterpriseUrl;
-			}
-		} catch {
-			// Not JSON — use raw apiKey and catalog baseUrl.
-		}
-	}
-
-	let query: Record<string, string> | undefined;
-	if (options.azureChatCompletions && baseUrl?.includes(".openai.azure.com")) {
-		if (!baseUrl.includes("/deployments/")) {
-			baseUrl = `${baseUrl}/deployments/${options.azureChatCompletions.deploymentName}`;
-		}
-		query = { "api-version": options.azureChatCompletions.apiVersion };
 	}
 
 	// The conversation id stays authoritative for every native session header.
@@ -410,7 +299,7 @@ export function resolveOpenAIRequestSetup(
 	if (apiKey !== NO_AUTH_SENTINEL) {
 		headers.Authorization ??= `Bearer ${apiKey}`;
 	}
-	return { copilotPremiumRequests, baseUrl, headers, query, requestHeaders, copilotCacheKey, copilotCacheSnapshot };
+	return { copilotPremiumRequests, baseUrl, headers, requestHeaders, copilotCacheKey, copilotCacheSnapshot };
 }
 
 export function applyOpenAIServiceTier(
@@ -485,56 +374,6 @@ export function applyOpenAIResponsesServiceTierCost(
 	if (multiplier === 1) return served;
 	scaleUsageCost(usage, multiplier);
 	return served;
-}
-
-/**
- * Reconcile token-price estimates with a gateway's authoritative account charge.
- * BYOK turns (`is_byok: true`) price from the provider spend in
- * `cost_details.upstream_inference_cost` plus whatever credits charge
- * OpenRouter reports in `cost` (its BYOK fee is plan-dependent and can be $0),
- * so both are covered.
- */
-export function applyProviderReportedCost(model: Pick<Model, "provider">, usage: Usage, rawUsage: unknown): void {
-	if (
-		(model.provider !== "openrouter" && model.provider !== "cline-pass") ||
-		typeof rawUsage !== "object" ||
-		rawUsage === null
-	)
-		return;
-	let reportedCost = Reflect.get(rawUsage, "cost");
-	// BYOK turns run on the account's own provider key: `cost` carries only the
-	// credits charge OpenRouter bills the turn (its BYOK fee, plan-dependent and
-	// $0 inside the free allowance) while `cost_details.upstream_inference_cost`
-	// carries the provider spend. Both are real charges, so add them (verified
-	// live 2026-10-02: openrouter/openai/gpt-6.1-sol returned `cost: 0,
-	// is_byok: true, cost_details.upstream_inference_cost: 6.6e-05`).
-	if (Reflect.get(rawUsage, "is_byok") === true) {
-		const details = Reflect.get(rawUsage, "cost_details");
-		const upstreamCost =
-			typeof details === "object" && details !== null ? Reflect.get(details, "upstream_inference_cost") : undefined;
-		if (typeof upstreamCost === "number" && Number.isFinite(upstreamCost) && upstreamCost >= 0) {
-			const creditsCharge =
-				typeof reportedCost === "number" && Number.isFinite(reportedCost) && reportedCost >= 0 ? reportedCost : 0;
-			reportedCost = creditsCharge + upstreamCost;
-		}
-	}
-	if (typeof reportedCost !== "number" || !Number.isFinite(reportedCost) || reportedCost < 0) return;
-
-	const estimatedCost = usage.cost.total;
-	if (Number.isFinite(estimatedCost) && estimatedCost > 0) {
-		const scale = reportedCost / estimatedCost;
-		usage.cost.input *= scale;
-		usage.cost.output *= scale;
-		usage.cost.cacheRead *= scale;
-		usage.cost.cacheWrite *= scale;
-	} else {
-		// Keep legacy component-only aggregators additive when catalog pricing is unavailable.
-		usage.cost.input = reportedCost;
-		usage.cost.output = 0;
-		usage.cost.cacheRead = 0;
-		usage.cost.cacheWrite = 0;
-	}
-	usage.cost.total = reportedCost;
 }
 
 /** Cache-write tokens by TTL bucket, as OpenAI Responses-family usage reports them. */
@@ -759,12 +598,6 @@ export function applyWireModelIdTransform(
 	openrouterVariant?: string,
 ): string {
 	switch (mode) {
-		case "cline-pass":
-			return toClinePassWireModelId(baseId);
-		case "firepass":
-			return toFirepassWireModelId(baseId);
-		case "fireworks":
-			return toFireworksWireModelId(baseId);
 		case "openrouter":
 			return applyOpenRouterRoutingVariant(baseId, openrouterVariant);
 		default:
@@ -1568,33 +1401,15 @@ export function shouldRetryWithoutStrictTools(
 	capturedErrorResponse: CapturedHttpErrorResponse | undefined,
 	context: StrictToolsRetryContext,
 ): boolean {
-	const { model, strictToolsApplied, tools } = context;
+	const { strictToolsApplied, tools } = context;
 	if (!tools || tools.length === 0 || !strictToolsApplied) return false;
 	if (!isOpenAIRequestValidationError(error, capturedErrorResponse)) return false;
-	const errorMessage = error instanceof Error ? error.message.trim() : "";
 	const messageParts = [error instanceof Error ? error.message : undefined, capturedErrorResponse?.bodyText]
 		.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
 		.join("\n");
-	if (
-		/wrong_api_format|mixed values for 'strict'|tool[s]?\b.*strict|\bstrict\b.*tool|tool parameters? schema|invalid schema for function|structured[_ -]?outputs?\b[^\n]*(?:not (?:supported|available|enabled)|unsupported)|(?:not support|unsupported)[^\n]*structured[_ -]?outputs?\b/i.test(
-			messageParts,
-		)
-	) {
-		return true;
-	}
-	if (model.provider !== "openrouter" || !/^(?:400\s+)?Provider returned error$/i.test(errorMessage)) return false;
-	const body = capturedErrorResponse?.bodyJson;
-	if (body && typeof body === "object" && "error" in body) {
-		const errorBody = body.error;
-		if (errorBody && typeof errorBody === "object" && "metadata" in errorBody) {
-			const metadata = errorBody.metadata;
-			if (metadata && typeof metadata === "object" && "raw" in metadata) {
-				const raw = metadata.raw;
-				if (typeof raw === "string" ? raw.trim().length > 0 : raw != null) return false;
-			}
-		}
-	}
-	return true;
+	return /wrong_api_format|mixed values for 'strict'|tool[s]?\b.*strict|\bstrict\b.*tool|tool parameters? schema|invalid schema for function|structured[_ -]?outputs?\b[^\n]*(?:not (?:supported|available|enabled)|unsupported)|(?:not support|unsupported)[^\n]*structured[_ -]?outputs?\b/i.test(
+		messageParts,
+	);
 }
 
 function normalizeOpenAIStableId(value: string | undefined, maxLength: number, hashPrefix: string): string | undefined {
@@ -1651,7 +1466,7 @@ export function normalizeResponsesToolCallIdForTransform(
 		source != null && model != null && (source.provider !== model.provider || source.api !== model.api);
 	if (isForeignToolCall || sep >= 0 || id.length > 64) {
 		const [callId, itemId] = sep > 0 ? [id.slice(0, sep), id.slice(sep + 1)] : [id, undefined];
-		const normalizedCallId = sanitizeCodexCallId(callId);
+		const normalizedCallId = sanitizeResponsesCallId(callId);
 		let normalizedItemId = itemId ? `fc_${Bun.hash(itemId).toString(36)}` : `fc_${Bun.hash(id).toString(36)}`;
 		if (normalizedItemId.length > 64) normalizedItemId = normalizedItemId.slice(0, 64);
 		return `${normalizedCallId}|${normalizedItemId}`;
@@ -1710,12 +1525,12 @@ export function pickUnrecordedResponsesToolCalls(
 			break;
 		}
 		if (responsesToolCallKind(item.type) === undefined || typeof item.call_id !== "string") continue;
-		recordedIds.add(sanitizeCodexCallId(item.call_id));
+		recordedIds.add(sanitizeResponsesCallId(item.call_id));
 	}
 	const missing: ToolCall[] = [];
 	for (const block of assistantMsg.content) {
 		if (block.type !== "toolCall") continue;
-		if (recordedIds.has(sanitizeCodexCallId(block.id))) continue;
+		if (recordedIds.has(sanitizeResponsesCallId(block.id))) continue;
 		if (block.providerMetadata?.type !== "computer" && isMalformedToolCallName(block.customWireName ?? block.name)) {
 			continue;
 		}
@@ -4241,7 +4056,6 @@ export async function processResponsesStream<TApi extends Api>(
 			}
 			recordResponsesInputTransformations(output, response?.input_transformations);
 			calculateCost(model, output.usage, output.timestamp);
-			applyProviderReportedCost(model, output.usage, response?.usage);
 			output.serviceTier = applyOpenAIResponsesServiceTierCost(
 				model,
 				output.usage,
@@ -4510,7 +4324,7 @@ type ReasoningOptions = {
  * whenever reasoning is engaged, so the policy never fills the `"auto"` default.
  */
 export function resolveReasoningSummaryOption(
-	model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
+	model: Model<"openai-responses">,
 	options: { reasoning?: string; reasoningSummary?: "auto" | "detailed" | "concise" | null } | undefined,
 ): "auto" | "detailed" | "concise" | null | undefined {
 	if (model.compat.supportsReasoningSummary) {
@@ -4597,7 +4411,7 @@ export function applyResponsesCompatPolicy<P extends ResponseCreateParamsStreami
  */
 export function applyResponsesReasoningParams<P extends ResponseCreateParamsStreaming>(
 	params: P,
-	model: Model<"openai-responses" | "azure-openai-responses" | "openai-codex-responses">,
+	model: Model<"openai-responses">,
 	options: ReasoningOptions | undefined,
 	mapEffort?: (effort: string) => string,
 	includeEncryptedReasoning?: boolean,
@@ -4773,7 +4587,7 @@ const REPLAY_SANITIZED_ITEM_EXCLUDE_MAP = {
  * `client_metadata` (e.g. rotating turn ids) is excluded from the option
  * comparison; codex-rs excludes it from the same check.
  */
-export function buildResponsesDeltaInput<TItem extends ResponseInputItem | InputItem>(
+export function buildResponsesDeltaInput<TItem extends ResponseInputItem>(
 	previous: { input?: string | TItem[] | null } | undefined,
 	previousResponseItems: readonly TItem[] | undefined,
 	current: { input?: string | TItem[] | null },
@@ -4872,4 +4686,23 @@ export function throwOpenAIResponsesEventError(
 				? `status_details: ${statusDetails.reason}`
 				: "Unknown error (no error details in response)";
 	throw new AIError.ProviderResponseError(message, { provider, kind: "output" });
+}
+
+/**
+ * Normalize a tool call id to the Responses `call_id` grammar: `[a-zA-Z0-9_-]`,
+ * at most 64 characters. Ids already in that form pass through unchanged; others
+ * keep a sanitized prefix and gain a stable hash suffix.
+ */
+function sanitizeResponsesCallId(rawCallId: string): string {
+	if (!rawCallId) return `call_${Bun.hash("empty").toString(36)}`;
+	const sep = rawCallId.search(/[\n|]/);
+	const base = sep > 0 ? rawCallId.slice(0, sep) : sep === 0 ? rawCallId.slice(1) : rawCallId;
+	const sanitized = base.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+$/, "");
+	if (sanitized.length > 0 && sanitized.length <= 64 && sanitized === base) {
+		return sanitized;
+	}
+	const hash = Bun.hash(base || rawCallId).toString(36);
+	const effectiveBase = sanitized.length > 0 ? sanitized : "call";
+	const prefixLen = Math.max(0, 63 - hash.length);
+	return `${effectiveBase.slice(0, prefixLen)}_${hash}`.slice(0, 64);
 }

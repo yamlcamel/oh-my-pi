@@ -29,7 +29,7 @@ const NO_STORE_JSON_HEADERS = {
 	"Cache-Control": "no-store",
 } as const;
 
-/** Error body of the media routes (embeddings, images, rerank, speech, transcriptions, video): `{ error: { code, type, message } }`. */
+/** Error body of the media routes (embeddings, images, speech, transcriptions): `{ error: { code, type, message } }`. */
 export function codedErrorResponse(status: number, type: string, message: string): Response {
 	return new Response(JSON.stringify({ error: { code: status, type, message } }), {
 		status,

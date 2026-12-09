@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { NON_VISION_IMAGE_PLACEHOLDER } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import type { ImageContent, Message, Model, ToolCall } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { assistantMessage, completionsModel, genericCompat, gpt4oMini, toolResult } from "./helpers/tai8";
 
 const vision: Model<"openai-completions"> = { ...gpt4oMini, input: ["text", "image"] };
@@ -100,7 +99,6 @@ describe("openai-completions convertMessages", () => {
 	// Issue #1859: text-only Qwen on consumer DashScope 400s on any `image_url` part even when
 	// `model.input` wrongly claims vision. DeepSeek rejects `image_url` outright.
 	it.each([
-		["qwen3.7-max", "alibaba-token-plan", "https://dashscope.aliyuncs.com/compatible-mode/v1"],
 		["deepseek-v4-pro", "deepseek", "https://api.deepseek.com/v1"],
 		// V4.0 Flash weights; DeepSeek's own API serves this id with V4.1 Flash.
 		["deepseek-v4-flash", "fireworks", "https://api.fireworks.ai/inference/v1"],
@@ -130,14 +128,8 @@ describe("openai-completions convertMessages", () => {
 		},
 	);
 
-	// DeepSeek's API serves both retired V4.0 Flash ids with the multimodal V4.1 Flash.
 	it.each([
 		["the DeepSeek OCR model", imageModel("deepseek/deepseek-ocr-2", "novita", "https://api.novita.ai/openai/v1")],
-		[
-			"deepseek-v4-flash-vision-exp",
-			getBundledModel("deepseek", "deepseek-v4-flash-vision-exp") as Model<"openai-completions">,
-		],
-		["bundled deepseek-v4-flash", getBundledModel("deepseek", "deepseek-v4-flash") as Model<"openai-completions">],
 	])("preserves image_url for %s", (_name, model) => {
 		expect<unknown>(convert(model, userWithImage("Describe"))).toEqual([
 			{ role: "user", content: [{ type: "text", text: "Describe" }, dataUri] },

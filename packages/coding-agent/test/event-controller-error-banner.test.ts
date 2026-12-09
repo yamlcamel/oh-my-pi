@@ -104,26 +104,6 @@ describe("EventController error banner", () => {
 		expect(showPinnedError).not.toHaveBeenCalled();
 	});
 
-	it("shows the same Beijing-time quota reset in the banner and retry row", async () => {
-		setSystemTime(new Date("2026-01-05T00:00:00Z"));
-		const errorMessage = "Usage limit reached. Your limit will reset at 2026-01-05 09:00:00";
-		const message = errorReply(errorMessage, { provider: "zai", errorId: AIError.create(AIError.Flag.UsageLimit) });
-		const { controller, ctx, showPinnedError } = await endedOn(message);
-		const label = "Zai account usage limit reached; resets in 1h";
-		expect(showPinnedError).toHaveBeenCalledWith(label);
-		await emit(controller, "auto_retry_start", {
-			attempt: 1,
-			maxAttempts: 3,
-			delayMs: 3_600_000,
-			errorMessage,
-			errorId: message.errorId,
-		});
-		expect(ctx.showWorking).toHaveBeenCalledWith(
-			"retry",
-			expect.objectContaining({ variant: expect.objectContaining({ reason: label }) }),
-		);
-	});
-
 	it("suppresses a recoverable empty-output error while session continuation starts", async () => {
 		const { controller, showPinnedError, setErrorPinned } = await endedOn(emptyOutputError());
 

@@ -319,16 +319,6 @@ function serveAuthStorage(state: PeerAuthState): RpcServe<AuthStorage, AuthStora
 		"limits.invalidateMatching": (storage, provider, apiKey, options) =>
 			storage.limits.invalidateMatching(provider, apiKey, options),
 
-		"resets.list": (storage, options) => {
-			if (!options) return storage.resets.list();
-			const { baseUrls, ...rest } = options;
-			return storage.resets.list({ ...rest, baseUrlResolver: tableResolver(baseUrls) });
-		},
-		"resets.redeem": (storage, options) => {
-			const { baseUrls, ...rest } = options;
-			return storage.resets.redeem({ ...rest, baseUrlResolver: tableResolver(baseUrls) });
-		},
-
 		"blocks.list": (storage, credentialIds) => storage.blocks.list(credentialIds),
 		"blocks.upsert": (storage, block) => storage.blocks.upsert(block),
 		"blocks.delete": (storage, credentialId, providerKey, blockScope) =>

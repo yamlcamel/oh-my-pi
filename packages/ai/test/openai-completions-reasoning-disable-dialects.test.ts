@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import type { Model, OpenAICompat } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { capturePayload, completionsModel, expectFields, fromGpt4oMini, userContext } from "./helpers/tai8";
 
 // Each reasoning dialect carries "thinking is on" on a different wire field. The
@@ -37,12 +36,6 @@ function dialect(
 
 describe("Chat Completions reasoning-disable conflict policy (per dialect)", () => {
 	it.each<[string, Model<"openai-completions">, OpenAICompletionsOptions, Record<string, unknown>]>([
-		[
-			"Go LongCat disables without a nonexistent effort",
-			getBundledModel<"openai-completions">("opencode-go", "longcat-2.5-preview-free"),
-			{ disableReasoning: true },
-			{ reasoning: { enabled: false }, reasoning_effort: undefined },
-		],
 		["Z.AI", dialect("zai"), forced, { thinking: { type: "disabled" }, reasoning_effort: undefined }],
 		["Qwen", dialect("qwen"), forced, { enable_thinking: false, reasoning_effort: undefined }],
 		[

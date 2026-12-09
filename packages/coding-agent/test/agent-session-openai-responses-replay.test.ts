@@ -12,18 +12,12 @@ import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { PLAN_MODE_CONTEXT_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/transcript/messages";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { getTestModel } from "./helpers/model-fixtures";
 
-const openaiModel = getTestModel("openai", model => model.api === "openai-responses" && model.reasoning);
-const alternateOpenaiModel = getTestModel(
-	"openai",
-	model => model.api === "openai-responses" && model.reasoning && model.id !== openaiModel.id,
-);
-const codexModel = getTestModel("openai-codex", model => model.api === "openai-codex-responses" && model.reasoning);
-const copilotModel = getTestModel("github-copilot", model => model.api === "openai-responses" && model.reasoning);
-const CODEX_KEY = "openai-codex-responses";
+const openaiModel = getTestModel("github-copilot", model => model.id === "gpt-6-sol");
+const alternateOpenaiModel = getTestModel("github-copilot", model => model.id === "gpt-6.1-sol");
+const copilotModel = getTestModel("github-copilot", model => model.id === "gpt-5");
 const OPENAI_KEY = `openai-responses:${openaiModel.provider}`;
 
 const selector = (model: Model) => `${model.provider}/${model.id}`;
@@ -148,18 +142,6 @@ function expectSanitized(message: AssistantMessage): void {
 	]);
 }
 
-/** Other Responses-family turns keep the payload (the durable reasoning copy); the duplicate block signature is dropped. */
-function expectPreserved(message: AssistantMessage): void {
-	const payload = message.providerPayload;
-	expect(payload?.type).toBe("openaiResponsesHistory");
-	const reasoning =
-		payload?.type === "openaiResponsesHistory"
-			? payload.items.find(item => "type" in item && item.type === "reasoning")
-			: undefined;
-	expect(reasoning?.encrypted_content).toBe("enc_stale");
-	expect(thinkingSignature(message)).toBeUndefined();
-}
-
 async function persist(dir: string, populate: (sm: SessionManager) => void): Promise<string> {
 	const sm = SessionManager.create(dir, dir);
 	populate(sm);
@@ -218,8 +200,7 @@ describe("AgentSession OpenAI Responses replay boundaries", () => {
 			modelRegistry: registry,
 			sessionManager,
 			model,
-			// The Codex websocket prewarm would replace seeded `{ close }` stubs; these tests exercise reload, not transport.
-			settings: Settings.isolated({ "providers.openaiWebsockets": "off" }),
+			settings: Settings.isolated(),
 			disableExtensionDiscovery: true,
 			skills: [],
 			contextFiles: [],
@@ -244,8 +225,7 @@ describe("AgentSession OpenAI Responses replay boundaries", () => {
 	beforeAll(async () => {
 		registryDir = fs.mkdtempSync(path.join(os.tmpdir(), `pi-responses-replay-registry-${Snowflake.next()}-`));
 		const authStorage = await AuthStorage.create(path.join(registryDir, "auth.db"));
-		authStorage.keys.setRuntime("openai", "test-key");
-		authStorage.keys.setRuntime("openai-codex", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		registry = new ModelRegistry(authStorage);
 	});
 
@@ -297,38 +277,6 @@ describe("AgentSession OpenAI Responses replay boundaries", () => {
 			expect(opened.close).not.toHaveBeenCalled();
 		});
 
-		it("keeps a switch's retired sessions open when a later reset closes provider sessions mid-run", async () => {
-			const session = await start(tmp(), SessionManager.inMemory());
-			const retired = seedState(session, OPENAI_KEY);
-			// Exiting plan mode rewrites history, which closes the current Codex session at once.
-			session.agent.replaceMessages([
-				{
-					role: "custom",
-					customType: PLAN_MODE_CONTEXT_MESSAGE_TYPE,
-					content: "Plan mode directive",
-					display: false,
-					timestamp: Date.now(),
-				},
-			]);
-			const gate = gateFirstStream(session);
-
-			const run = session.agent.prompt("First request");
-			try {
-				await gate.started;
-				await session.setModel(codexModel);
-				const codexClose = seedState(session, CODEX_KEY);
-				session.setPlanModeState(undefined);
-				expect(codexClose).toHaveBeenCalledTimes(1);
-				// The first response still streams over the session the switch retired.
-				expect(retired).not.toHaveBeenCalled();
-			} finally {
-				gate.finish();
-				await run;
-			}
-
-			expect(retired).toHaveBeenCalledTimes(1);
-		});
-
 		it("closes provider sessions a model switch retired when the session is disposed before its run settles", async () => {
 			const session = await start(tmp(), SessionManager.inMemory());
 			const retired = seedState(session, OPENAI_KEY);
@@ -368,15 +316,6 @@ describe("AgentSession OpenAI Responses replay boundaries", () => {
 		expect(findMessage(session.messages, "user", "Preserved summary").providerPayload).toEqual(userPayload());
 	});
 
-	it("preserves codex assistant replay metadata for direct SessionManager.open consumers", async () => {
-		const dir = tmp();
-		const file = await persist(dir, sm => appendStaleTurn(sm, "Codex assistant snapshot", codexModel));
-
-		const opened = await SessionManager.open(file, dir);
-		expectPreserved(persisted(opened, "assistant", "Codex assistant snapshot"));
-		await opened.close();
-	});
-
 	it("sanitizes stale assistant replay metadata when forking a persisted session", async () => {
 		const file = await persist(tmp(), sm => {
 			appendUser(sm, "Fork summary");
@@ -399,7 +338,6 @@ describe("AgentSession OpenAI Responses replay boundaries", () => {
 			change?: (file: string, dir: string) => Promise<void>;
 			closes: boolean;
 			after?: Model;
-			sanitized?: boolean;
 			appended?: string;
 		}> = [
 			{ label: "keeps provider state when the file is unchanged", closes: false },
@@ -430,42 +368,32 @@ describe("AgentSession OpenAI Responses replay boundaries", () => {
 				change: (file, dir) => editExternally(file, dir, sm => appendUser(sm, "Externally appended follow-up")),
 			},
 			{
-				label: "resets provider state when the file restores a different saved model",
-				closes: true,
-				after: openaiModel,
-				change: (file, dir) => editExternally(file, dir, sm => sm.appendModelChange(selector(openaiModel))),
-			},
-			{
-				label: "resets plain openai-responses state when the file restores a different saved model",
+				label: "resets openai-responses state when the file restores a different saved model",
 				model: openaiModel,
 				key: OPENAI_KEY,
 				closes: true,
 				after: alternateOpenaiModel,
-				sanitized: true,
 				change: (file, dir) =>
 					editExternally(file, dir, sm => sm.appendModelChange(selector(alternateOpenaiModel))),
 			},
 		];
 
-		it.each(rows)(
-			"$label",
-			async ({ model = codexModel, key = CODEX_KEY, change, closes, after, sanitized, appended }) => {
-				const { file, dir, session } = await resume(sm => {
-					sm.appendModelChange(selector(model));
-					appendStaleTurn(sm, TEXT, model === codexModel ? codexModel : copilotModel);
-				}, model);
-				const close = seedState(session, key);
-				await change?.(file, dir);
+		it.each(rows)("$label", async ({ model = openaiModel, key = OPENAI_KEY, change, closes, after, appended }) => {
+			const { file, dir, session } = await resume(sm => {
+				sm.appendModelChange(selector(model));
+				appendStaleTurn(sm, TEXT);
+			}, model);
+			const close = seedState(session, key);
+			await change?.(file, dir);
 
-				await session.reload();
+			await session.reload();
 
-				expect(close).toHaveBeenCalledTimes(closes ? 1 : 0);
-				expect(session.providerSessionState.size).toBe(closes ? 0 : 1);
-				expect(session.model?.id).toBe((after ?? model).id);
-				(sanitized ? expectSanitized : expectPreserved)(runtime(session, TEXT));
-				if (appended) findMessage(session.messages, "user", appended);
-			},
-		);
+			expect(close).toHaveBeenCalledTimes(closes ? 1 : 0);
+			expect(session.providerSessionState.size).toBe(closes ? 0 : 1);
+			expect(session.model?.id).toBe((after ?? model).id);
+			expectSanitized(runtime(session, TEXT));
+			if (appended) findMessage(session.messages, "user", appended);
+		});
 	});
 
 	describe("proxy-backed custom message details", () => {

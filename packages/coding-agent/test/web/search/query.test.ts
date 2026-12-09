@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import {
 	applyQueryConstraints,
 	formatQuery,
-	formatScraperQuery,
 	GOOGLE_QUERY_SYNTAX,
 	matchesQueryConstraints,
 	matchesSite,
@@ -160,33 +159,6 @@ describe("formatQuery", () => {
 		],
 	])("%s", (_name, query, syntax, expected) => {
 		expect(formatQuery(parseSearchQuery(query), syntax)).toBe(expected);
-	});
-});
-
-describe("formatScraperQuery", () => {
-	it.each([
-		// Path-carrying site:/inurl: become plain terms; bare-domain site: stays.
-		[
-			"site:github.com/can1357/oh-my-pi inurl:releases site:github.com 17.1.1 release",
-			"17.1.1 release github.com/can1357/oh-my-pi releases site:github.com",
-		],
-		["cve site:nvd.nist.gov/vuln site:mitre.org/cgi-bin", "cve nvd.nist.gov/vuln mitre.org/cgi-bin"],
-		// Negated operators pass through.
-		["foo -site:github.com/x -inurl:bar", "foo -site:github.com/x -inurl:bar"],
-		// Directive-free queries stay byte-identical.
-		["github.com/can1357/oh-my-pi 17.1.1 release", "github.com/can1357/oh-my-pi 17.1.1 release"],
-	])("rewrites %s", (query, expected) => {
-		expect(formatScraperQuery(query)).toBe(expected);
-	});
-
-	it("respects a narrower engine syntax while still demoting hostile operators", () => {
-		expect(
-			formatScraperQuery("a site:x.com site:y.com/z inurl:w", undefined, {
-				phrases: true,
-				negation: true,
-				site: true,
-			}),
-		).toBe("a y.com/z w site:x.com");
 	});
 });
 

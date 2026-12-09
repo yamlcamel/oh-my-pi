@@ -5,13 +5,8 @@ const proxy = { provider: "generic-proxy", baseUrl: "https://llm.example.com/v1"
 
 test("explicit mode overrides the inferred cache policy", () => {
 	expect(shouldEnableAppendOnlyContext("on", proxy)).toBe(true);
-	expect(shouldEnableAppendOnlyContext("off", { ...proxy, provider: "google" })).toBe(false);
+	expect(shouldEnableAppendOnlyContext("off", { ...proxy, provider: "github-copilot" })).toBe(false);
 });
-
-test.each(["deepseek", "google", "google-vertex", "ollama-cloud", "llama.cpp"])(
-	"enables append-only for %s even behind a public proxy",
-	provider => expect(shouldEnableAppendOnlyContext("auto", { ...proxy, provider })).toBe(true),
-);
 
 test("allows a model opting into stored requests", () => {
 	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, compatConfig: { supportsStore: true } })).toBe(true);

@@ -8,8 +8,6 @@ import { isKimiCodeEndpoint } from "@oh-my-pi/pi-catalog/compat/kimi-code";
 import { hostMatchesUrl, isVertexRawPredictUrl, modelMatchesHost } from "@oh-my-pi/pi-catalog/hosts";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { mapEffortToAnthropicAdaptiveEffort } from "@oh-my-pi/pi-catalog/model-thinking";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { calculateCost, getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { isAnthropicOAuthToken } from "@oh-my-pi/pi-catalog/utils";
 import { parseGitHubCopilotApiKey, resolveCopilotTokenBilling } from "@oh-my-pi/pi-catalog/wire/github-copilot";
@@ -190,7 +188,6 @@ import {
 	resolveAnthropicMetadataUserId,
 	stripClaudeToolPrefix,
 } from "./anthropic-identity";
-import { fitBedrockAnthropicPayload } from "./bedrock-anthropic";
 import { buildClaudeCodeTlsFetchOptions, resolveAnthropicBaseUrl } from "./anthropic-http-options";
 import {
 	buildBetaHeader,
@@ -860,8 +857,7 @@ async function getAnthropicMessageResponse(
 }
 
 /** What in `params` the endpoint rejects on a `max_tokens: 0` pre-warm, if anything. */
-function anthropicPrewarmRejection(params: MessageCreateParamsStreaming, viaTransport: boolean): string | undefined {
-	if (viaTransport) return "a wrapping transport";
+function anthropicPrewarmRejection(params: MessageCreateParamsStreaming): string | undefined {
 	if (params.thinking?.type === "enabled") return "budget thinking";
 	const toolChoice = params.tool_choice?.type;
 	if (toolChoice === "any" || toolChoice === "tool") return "a forced tool_choice";
@@ -1408,21 +1404,6 @@ export function maybeAddReplayUnsignedThinkingHint(model: Model<"anthropic-messa
 	return `${hint}\n\n${message}`;
 }
 
-/** A non-Anthropic transport owning the body and HTTP exchange; output keeps the source model's identity. */
-type AnthropicStreamTransport = {
-	sourceModel: Model<"bedrock-converse-stream">;
-	/** Encode reasoning-off; `forceThinkingOffFields` supplies the source model's explicit disabled form. */
-	forceThinkingOff: boolean;
-	forceThinkingOffFields?: Record<string, unknown>;
-	prefixMismatchBehavior?: "drop_block" | "error";
-	prepareRequest: (
-		params: MessageCreateParamsStreaming,
-		betas: readonly string[],
-	) => Promise<{ payload: unknown; rawRequestDump: RawHttpRequestDump }>;
-	createClient: (getPayload: () => unknown) => AnthropicMessagesClientLike;
-	prepareOptions: (options: AnthropicOptions) => AnthropicOptions;
-};
-
 type DisabledFeature = NonNullable<AssistantMessage["disabledFeatures"]>[number];
 type OpenBlockKind =
 	| "text"
@@ -1438,7 +1419,6 @@ const streamAnthropicOnce = (
 	model: Model<"anthropic-messages">,
 	context: Context,
 	options?: AnthropicOptions,
-	transport?: AnthropicStreamTransport,
 ): AssistantMessageEventStream => {
 	const stream = new AssistantMessageEventStream();
 
@@ -1446,7 +1426,7 @@ const streamAnthropicOnce = (
 		const startTime = performance.now();
 		let firstTokenTime: number | undefined;
 
-		const sourceModel = transport?.sourceModel ?? model;
+		const sourceModel = model;
 		const output: AssistantMessage = {
 			role: "assistant",
 			content: [],
@@ -1458,7 +1438,6 @@ const streamAnthropicOnce = (
 			timestamp: Date.now(),
 		};
 		let rawRequestDump: RawHttpRequestDump | undefined;
-		let transportPayload: unknown;
 		let activeAbortTracker = createAbortSourceTracker(options?.signal);
 
 		const onSseEvent = options?.onSseEvent;
@@ -1495,7 +1474,6 @@ const streamAnthropicOnce = (
 
 		try {
 			// Inside the try so a copilot credential/header failure surfaces as an error event.
-			if (transport) options = transport.prepareOptions(options ?? {});
 			const apiKey = options?.apiKey ?? getEnvApiKey(model.provider) ?? "";
 			const baseUrl = resolveAnthropicBaseUrl(model, apiKey) ?? "https://api.anthropic.com";
 			const isCopilot = model.provider === "github-copilot";
@@ -1520,12 +1498,10 @@ const streamAnthropicOnce = (
 			}
 			const vertexRawPredict = isVertexRawPredictUrl(baseUrl);
 			const supportsEagerToolInputStreaming = resolveEagerToolInputStreamingSupport(model, baseUrl);
-			// A caller-owned client decides its endpoint itself; a transport exists only to compact.
-			const compactionSupported =
-				transport !== undefined ||
-				(options?.client
-					? supportsAnthropicCompactionOnClient(model, options.client)
-					: supportsAnthropicCompaction(model, baseUrl));
+			// A caller-owned client decides its endpoint itself.
+			const compactionSupported = options?.client
+				? supportsAnthropicCompactionOnClient(model, options.client)
+				: supportsAnthropicCompaction(model, baseUrl);
 			const providerSessionState = getAnthropicProviderSessionState(
 				options?.providerSessionState,
 				options?.client,
@@ -1572,9 +1548,8 @@ const streamAnthropicOnce = (
 			let controlRecords: AnthropicControlRecord[] | undefined;
 			// Other models' reasoning the last build replayed as text, reported on a refusal.
 			let demotedReasoningBlocks = 0;
-			let prefixMismatchBehavior = transport
-				? transport.prefixMismatchBehavior
-				: model.thinking?.prefixBinding && model.compat.supportsThinkingBindingControls
+			let prefixMismatchBehavior =
+				model.thinking?.prefixBinding && model.compat.supportsThinkingBindingControls
 					? (options?.anthropicPrefixMismatchBehavior ?? "drop_block")
 					: undefined;
 			// The binding-controls beta follows the finalized body per request, not the client.
@@ -1626,7 +1601,7 @@ const streamAnthropicOnce = (
 			let cacheKeepalive = false;
 			// Rebuilt when a retry changes the advertised beta set.
 			const resolveClient = (): { client: AnthropicMessagesClientLike; isOAuthToken: boolean } => {
-				if (options?.client && !transport) return { client: options.client, isOAuthToken: false };
+				if (options?.client) return { client: options.client, isOAuthToken: false };
 				let extraBetas = normalizeExtraBetas(options?.betas);
 				if (dropCacheControl || dropCacheControlOptions) {
 					extraBetas = extraBetas.filter(beta => !promptCacheBetas.has(beta));
@@ -1641,7 +1616,6 @@ const streamAnthropicOnce = (
 				// Effort pins on thinking-off/forced-tool turns need the beta too (#6589); never on
 				// Vertex rawPredict, whose betas live in the body (#5614).
 				const sendsAdaptiveEffortPin =
-					!transport?.forceThinkingOff &&
 					isAdaptiveOnlyThinking(model) &&
 					(options?.thinkingEnabled === false ||
 						(model.compat.supportsForcedToolChoice && isForcedToolChoice(options?.toolChoice)));
@@ -1704,7 +1678,6 @@ const streamAnthropicOnce = (
 				if (killSwitchActive) extraBetas = extraBetas.filter(beta => !killSwitchBetas.has(beta));
 
 				requestExtraBetas = extraBetas;
-				if (transport) return { client: transport.createClient(() => transportPayload), isOAuthToken: false };
 				claudeCodeTurn = isOAuth
 					? resolveClaudeCodeTurn(context.messages, {
 							agentRequest: !!context.tools?.length || options?.thinkingEnabled === true,
@@ -1768,7 +1741,6 @@ const streamAnthropicOnce = (
 			// Message threads: own client and session only; per-call context messages forbid one.
 			const threadSessionId = options?.sessionId;
 			const threadTurn =
-				!transport &&
 				!options?.client &&
 				providerSessionState &&
 				threadSessionId &&
@@ -1789,10 +1761,8 @@ const streamAnthropicOnce = (
 			});
 			const preparedContext = await prepareAnthropicImageContext(context, model);
 			const prepareParams = async (): Promise<MessageCreateParamsStreaming> => {
-				if (transport) rawRequestDump = undefined;
 				const built = buildParams(model, preparedContext, isOAuthToken, options, {
 					compactionSupported,
-					forceThinkingOff: transport?.forceThinkingOff,
 					disableStrictTools,
 					useUmansGatewayWebSearch: umansGatewayWebSearchHeader !== undefined,
 					forceDemoteUnsignedThinking,
@@ -1808,26 +1778,6 @@ const streamAnthropicOnce = (
 					claudeCodeTurn: isOAuthToken ? claudeCodeTurn : undefined,
 				});
 				let nextParams = built.params;
-				const offFields = transport?.forceThinkingOffFields;
-				if (offFields) {
-					if (offFields.thinking !== undefined) {
-						nextParams.thinking = offFields.thinking as MessageCreateParamsStreaming["thinking"];
-					}
-					const offOutputConfig = isRecord(offFields.output_config) ? offFields.output_config : undefined;
-					if (offOutputConfig) {
-						nextParams.output_config = {
-							...nextParams.output_config,
-							...offOutputConfig,
-						} as MessageCreateParamsStreaming["output_config"];
-					}
-					const offBetas = Array.isArray(offFields.anthropic_beta)
-						? offFields.anthropic_beta.filter((beta): beta is string => typeof beta === "string")
-						: [];
-					if (offOutputConfig?.effort !== undefined) offBetas.push(effortBeta);
-					if (offBetas.length > 0) {
-						nextParams.anthropic_beta = Array.from(new Set([...(nextParams.anthropic_beta ?? []), ...offBetas]));
-					}
-				}
 				// The last build wins: a retry may rebuild with different controls.
 				if (built.requestControls) output.requestControls = built.requestControls;
 				else delete output.requestControls;
@@ -1849,12 +1799,11 @@ const streamAnthropicOnce = (
 				}
 				// Pre-hook snapshot: the empty-request diagnosis names which side emptied the conversation.
 				const encodedMessageCount = Array.isArray(nextParams.messages) ? nextParams.messages.length : 0;
-				const replacementPayload = transport ? undefined : await options?.onPayload?.(nextParams, model);
+				const replacementPayload = await options?.onPayload?.(nextParams, model);
 				if (replacementPayload !== undefined) nextParams = replacementPayload as typeof nextParams;
-				// After `onPayload`, so a hook cannot restore a field the switch withholds or Bedrock rejects.
+				// After `onPayload`, so a hook cannot restore a field the switch withholds.
 				if (killSwitchActive) withholdKillSwitchFields(nextParams);
 				if (nextParams.compaction) stripCompactionIncompatibleParams(nextParams);
-				if (!transport && model.compat.bedrockMessagesApi) fitBedrockAnthropicPayload(nextParams);
 				// Vertex rawPredict carries betas in the body: the binding token follows the
 				// final params; a token the hook itself put there is left as it is.
 				const bodyBetas = nextParams.anthropic_beta ?? [];
@@ -1871,18 +1820,10 @@ const streamAnthropicOnce = (
 					nextParams.anthropic_beta = [...bodyBetas, THINKING_BINDING_CONTROLS_BETA];
 				}
 				nextParams = toWellFormedDeep(nextParams) as typeof nextParams;
-				if (transport) {
-					const preparedRequest = await transport.prepareRequest(nextParams, requestExtraBetas);
-					transportPayload = preparedRequest.payload;
-					rawRequestDump = preparedRequest.rawRequestDump;
-				} else {
-					rawRequestDump = wireRequestDump(nextParams);
-				}
-				// Judge the body that is actually sent (after the hook, or the transport's
-				// shaping): Anthropic answers `messages: []` with a bare 400.
-				const sentMessages = transport
-					? (transportPayload as { messages?: unknown } | undefined)?.messages
-					: nextParams.messages;
+				rawRequestDump = wireRequestDump(nextParams);
+				// Judge the body that is actually sent (after the hook): Anthropic answers
+				// `messages: []` with a bare 400.
+				const sentMessages = nextParams.messages;
 				if (!Array.isArray(sentMessages) || sentMessages.length === 0) {
 					const detail =
 						encodedMessageCount === 0
@@ -1913,11 +1854,7 @@ const streamAnthropicOnce = (
 				params = await prepareParams();
 			}
 			const seenInputTransformations = new Set<string>();
-			const idleTimeoutMs =
-				options?.streamIdleTimeoutMs ??
-				getStreamIdleTimeoutMs(
-					transport?.sourceModel.compat.streamIdleTimeoutMs ?? model.compat.streamIdleTimeoutMs,
-				);
+			const idleTimeoutMs = options?.streamIdleTimeoutMs ?? getStreamIdleTimeoutMs(model.compat.streamIdleTimeoutMs);
 			const firstEventTimeoutMs = options?.streamFirstEventTimeoutMs ?? getStreamFirstEventTimeoutMs(idleTimeoutMs);
 			const requestTimeoutMs =
 				firstEventTimeoutMs !== undefined && firstEventTimeoutMs > 0 ? firstEventTimeoutMs : undefined;
@@ -2165,7 +2102,7 @@ const streamAnthropicOnce = (
 				if (options?.prewarm) {
 					// The real request's body under the same client and headers, so it lands
 					// on the same cache key; only the output cap and streaming flag differ.
-					const refusal = anthropicPrewarmRejection(wireParams, transport !== undefined);
+					const refusal = anthropicPrewarmRejection(wireParams);
 					if (refusal) {
 						throw new AIError.ConfigurationError(
 							`Anthropic prompt-cache pre-warm (max_tokens: 0) cannot be sent with ${refusal}`,
@@ -2664,9 +2601,6 @@ const streamAnthropicOnce = (
 					break;
 				} catch (streamError) {
 					const localAbortReason = activeAbortTracker.getLocalAbortReason();
-					if (transport) {
-						throw AIError.status(streamError) !== undefined ? streamError : (localAbortReason ?? streamError);
-					}
 					const streamFailure = localAbortReason ?? streamError;
 					const streamFailureMessage =
 						streamFailure instanceof Error ? streamFailure.message : String(streamFailure);
@@ -3025,7 +2959,7 @@ const streamAnthropicOnce = (
 				rawRequestDump,
 			});
 			applyFinalizeResult(output, result);
-			if (!transport) output.errorMessage = maybeAddReplayUnsignedThinkingHint(model, result.message);
+			output.errorMessage = maybeAddReplayUnsignedThinkingHint(model, result.message);
 			output.duration = performance.now() - startTime;
 			if (firstTokenTime) output.ttft = firstTokenTime - startTime;
 			markMissingCopilotUsageFrame(model, output);
@@ -3933,8 +3867,6 @@ type AnthropicParamBuildOptions = {
 	fallbacks?: AnthropicOptions["fallbacks"];
 	/** Whether the reached endpoint accepts server-side compaction (see {@link supportsAnthropicCompaction}). */
 	compactionSupported: boolean;
-	/** Omit thinking/effort controls entirely (a transport's reasoning-off request). */
-	forceThinkingOff?: boolean;
 	/** Already-resolved effective endpoint (reroutes applied), for beta routing. */
 	effectiveBaseUrl: string;
 	/** Claude Code request attribution (OAuth profile): billing fields and `diagnostics`. */
@@ -4075,7 +4007,6 @@ function buildParams(
 		controlRecords,
 		fallbacks,
 		compactionSupported,
-		forceThinkingOff,
 		effectiveBaseUrl,
 		claudeCodeTurn,
 	} = buildOptions;
@@ -4144,10 +4075,9 @@ function buildParams(
 		readAnthropicMetadataAccountId(options?.metadata) ?? servingAccountId,
 	);
 
-	const thinkingPlan =
-		!forceThinkingOff && model.reasoning
-			? planAnthropicThinking(model, options, context.messages, records)
-			: { thinking: undefined, effort: undefined };
+	const thinkingPlan = model.reasoning
+		? planAnthropicThinking(model, options, context.messages, records)
+		: { thinking: undefined, effort: undefined };
 	let thinking = thinkingPlan.thinking;
 	const outputConfigEffort = thinkingPlan.effort;
 	if (prefixMismatchBehavior) {
@@ -4356,48 +4286,6 @@ function buildParams(
 				param => param.role === "assistant",
 			),
 	};
-}
-
-/** Route Bedrock's on-demand compaction through this stream consumer, keeping source identity and pricing. */
-export function streamBedrockAnthropicCompaction(
-	sourceModel: Model<"bedrock-converse-stream">,
-	context: Context,
-	options: AnthropicOptions,
-	prepareRequest: (
-		params: MessageCreateParamsStreaming,
-		betas: readonly string[],
-	) => Promise<{ payload: unknown; rawRequestDump: RawHttpRequestDump }>,
-	createClient: (getPayload: () => unknown) => AnthropicMessagesClientLike,
-	prepareOptions: (options: AnthropicOptions) => AnthropicOptions,
-	forceThinkingOffFields?: Record<string, unknown>,
-): AssistantMessageEventStream {
-	// Project the Converse model onto Anthropic Messages so the shared encoder resolves canonical wire compat.
-	const {
-		compat: _bedrockCompat,
-		compatConfig: _bedrockCompatConfig,
-		identity: _bedrockIdentity,
-		remoteCompaction: _bedrockRemoteCompaction,
-		...sharedSpec
-	} = sourceModel;
-	const spec: ModelSpec<"anthropic-messages"> = { ...sharedSpec, api: "anthropic-messages" };
-	const anthropicModel = withoutDisabledExperimentalBetas(buildModel(spec));
-	const forceThinkingOff = options.reasoning === undefined;
-	const prefixMismatchBehavior =
-		!forceThinkingOff && anthropicModel.thinking?.prefixBinding && sourceModel.compat.supportsThinkingBindingControls
-			? (options.anthropicPrefixMismatchBehavior ?? "drop_block")
-			: undefined;
-	const compactionOptions = { ...options };
-	delete compactionOptions.toolChoice;
-	delete compactionOptions.fallbacks;
-	return streamAnthropicOnce(anthropicModel, context, compactionOptions, {
-		sourceModel,
-		forceThinkingOff,
-		forceThinkingOffFields,
-		prefixMismatchBehavior,
-		prepareOptions,
-		prepareRequest,
-		createClient,
-	});
 }
 
 const EMPTY_ERROR_TOOL_RESULT_TEXT = "Tool failed with no output.";

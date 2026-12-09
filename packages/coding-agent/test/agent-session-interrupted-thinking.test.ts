@@ -24,7 +24,7 @@ import {
 const REASONING_TEXT = "I have partly reasoned through the implementation and should preserve this.";
 // Mechanism tests default to a non-anthropic model: Claude's classifier
 // refuses quoted reasoning, so it skips the hidden continuity quote entirely.
-const GPT = getBundledModel("openai", "gpt-5.2");
+const GPT = getBundledModel("github-copilot", "gpt-5.2");
 
 afterEach(disposeTestSessions);
 

@@ -99,15 +99,12 @@ describe("GitHub Copilot OpenAI transport base URL", () => {
 		expect(result.errorMessage).toContain("Available models: [gpt-4.1 claude-opus-4.7 gpt-5.5]");
 	});
 
-	it("omits OpenAI priority service tier while native OpenAI keeps it", async () => {
+	it("omits OpenAI priority service tier", async () => {
 		const { fetch, requests } = captureFetch();
 		await send(getBundledModel("github-copilot", "gpt-5.2") as Model<"openai-responses">, fetch, {
 			serviceTier: "priority",
 		});
-		await send(getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">, fetch, {
-			serviceTier: "priority",
-		});
-		expect(requests.map(request => request.body?.service_tier)).toEqual([undefined, "priority"]);
+		expect(requests.map(request => request.body?.service_tier)).toEqual([undefined]);
 	});
 
 	it("starts a second stream at the learned CLI shape without a chat denial", async () => {

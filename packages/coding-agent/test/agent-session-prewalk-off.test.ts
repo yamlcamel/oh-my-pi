@@ -20,7 +20,7 @@ const todoWriteDone: MockResponse[] = [toolCallResponse("todo"), toolCallRespons
 describe("AgentSession /prewalk off", () => {
 	const harness = useSessionHarness();
 	const primary = sonnet();
-	const target = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+	const target = getBundledModel("github-copilot", "claude-sonnet-4.6")!;
 	const primaryId = `${primary.provider}/${primary.id}`;
 	const targetId = `${target.provider}/${target.id}`;
 

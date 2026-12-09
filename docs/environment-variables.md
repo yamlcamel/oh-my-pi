@@ -34,106 +34,14 @@ Variables declared on a setting definition (see [settings precedence](./settings
 
 These are consumed via `getEnvApiKey()` (`packages/ai/src/stream.ts`) unless noted otherwise.
 
-Plain provider credential names come from `env` entries in `packages/catalog/src/compat/rules/providers/*.kdl` and `auth/*.kdl`; `packages/ai/src/registry/hooks/env.ts` supplies computed Foundry, Bedrock, and Vertex resolvers.
+Plain provider credential names come from `env` entries in `packages/catalog/src/compat/rules/providers/*.kdl` and `auth/*.kdl`.
 
 ### Core provider credentials
 
-| Variable                              | Used for                                           | Required when                                                  | Notes / precedence                                                                                                                           |
-| ------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ANTHROPIC_OAUTH_TOKEN`               | Anthropic API auth                                 | Using Anthropic with OAuth token auth                          | Takes precedence over `ANTHROPIC_API_KEY` for provider auth resolution                                                                       |
-| `ANTHROPIC_API_KEY`                   | Anthropic API auth                                 | Using Anthropic without OAuth token                            | Fallback after `ANTHROPIC_OAUTH_TOKEN`                                                                                                       |
-| `ANTHROPIC_FOUNDRY_API_KEY`           | Anthropic via Azure Foundry / enterprise gateway   | `CLAUDE_CODE_USE_FOUNDRY` enabled                              | Takes precedence over `ANTHROPIC_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` when Foundry mode is enabled                                           |
-| `OPENAI_API_KEY`                      | OpenAI auth                                        | Using OpenAI-family providers without explicit apiKey argument | Used by OpenAI Completions/Responses providers                                                                                               |
-| `OPENAI_CODEX_OAUTH_TOKEN`            | OpenAI Codex auth                                  | Using `openai-codex` provider                                  | Environment-supplied Codex OAuth token                                                                                                       |
-| `GEMINI_API_KEY`                      | Google Gemini auth                                 | Using `google` provider models                                 | Primary key for Gemini provider mapping; also configured via the interactive API-key login (`/login google`)                                 |
-| `GROQ_API_KEY`                        | Groq auth                                          | Using Groq models                                              |                                                                                                                                              |
-| `CEREBRAS_API_KEY`                    | Cerebras auth                                      | Using Cerebras models                                          |                                                                                                                                              |
-| `FIREWORKS_API_KEY`                   | Fireworks auth                                     | Using Fireworks models                                         |                                                                                                                                              |
-| `FIREPASS_API_KEY`                    | Fire Pass auth                                     | Using Fire Pass models                                         |                                                                                                                                              |
-| `TOGETHER_API_KEY`                    | Together auth                                      | Using `together` provider                                      |                                                                                                                                              |
-| `MODULAR_API_KEY`                     | Modular auth                                       | Using `modular` provider                                       | Also configured via the interactive API-key login (`/login modular`)                                                                         |
-| `ABLITERATION_API_KEY` / `ABLIT_KEY`  | Abliteration auth                                  | Using `abliteration` provider                                  | `ABLITERATION_API_KEY` wins                                                                                                                  |
-| `REFUSELESS_API_KEY`                  | Refuseless auth                                    | Using `refuseless` provider                                    |                                                                                                                                              |
-| `AIMLAPI_API_KEY`                     | AIML API auth                                      | Using `aimlapi` provider                                       | OpenAI-compatible AIML API endpoint at `https://api.aimlapi.com/v1`                                                                          |
-| `HUGGINGFACE_HUB_TOKEN`               | Hugging Face auth                                  | Using `huggingface` provider                                   | Primary Hugging Face token env var                                                                                                           |
-| `HF_TOKEN`                            | Hugging Face auth                                  | Using `huggingface` provider                                   | Fallback when `HUGGINGFACE_HUB_TOKEN` is unset                                                                                               |
-| `SYNTHETIC_API_KEY`                   | Synthetic auth                                     | Using Synthetic models                                         |                                                                                                                                              |
-| `NVIDIA_API_KEY`                      | NVIDIA auth                                        | Using `nvidia` provider                                        |                                                                                                                                              |
-| `NANO_GPT_API_KEY`                    | NanoGPT auth                                       | Using `nanogpt` provider                                       |                                                                                                                                              |
-| `NOVITA_API_KEY`                      | Novita auth                                        | Using `novita` provider                                        |                                                                                                                                              |
-| `VENICE_API_KEY`                      | Venice auth                                        | Using `venice` provider                                        |                                                                                                                                              |
-| `LITELLM_API_KEY`                     | LiteLLM auth                                       | Using `litellm` provider                                       | OpenAI-compatible LiteLLM proxy key                                                                                                          |
-| `BIFROST_API_KEY`                     | Bifrost auth                                       | Using `bifrost` provider                                       | Bifrost virtual key (`sk-bf-...`); a gateway without governance accepts any value                                                            |
-| `MODAL_PROXY_TOKEN`                   | Modal auth                                         | Using `modal` provider                                         | Combined `wk-<id>.ws-<secret>` proxy auth token; also configured via `/login modal`                                                            |
-| `LM_STUDIO_API_KEY`                   | LM Studio auth (optional)                          | Using `lm-studio` provider with authenticated hosts            | Local LM Studio usually runs without auth; any non-empty token works when a key is required                                                  |
-| `OLLAMA_API_KEY`                      | Ollama auth (optional)                             | Using `ollama` provider with authenticated hosts               | Local Ollama usually runs without auth; any non-empty token works when a key is required                                                     |
-| `LLAMA_CPP_API_KEY`                   | llama.cpp auth (optional)                          | Using `llama.cpp` provider with authenticated hosts            | Local llama.cpp usually runs without auth; any non-empty token works when a key is configured                                                |
-| `XIAOMI_API_KEY`                      | Xiaomi MiMo auth                                   | Using `xiaomi` provider                                        |                                                                                                                                              |
-| `XIAOMI_TOKEN_PLAN_AMS_API_KEY`       | Xiaomi MiMo Token Plan auth (AMS)                  | Using `xiaomi-token-plan-ams` provider                         |                                                                                                                                              |
-| `XIAOMI_TOKEN_PLAN_CN_API_KEY`        | Xiaomi MiMo Token Plan auth (CN)                   | Using `xiaomi-token-plan-cn` provider                          |                                                                                                                                              |
-| `XIAOMI_TOKEN_PLAN_SGP_API_KEY`       | Xiaomi MiMo Token Plan auth (SGP)                  | Using `xiaomi-token-plan-sgp` provider                         |                                                                                                                                              |
-| `KIRO_API_KEY`                        | Kiro API-key auth                                  | Using `kiro` without `/login kiro`                             | Must be a `ksk_…` key; a stored `/login kiro` credential wins                                                                                |
-| `MOONSHOT_API_KEY`                    | Moonshot auth                                      | Using `moonshot` provider                                      | `KIMI_API_KEY` is NOT accepted; it authenticates the mainland `kimi-code` provider instead                                                            |
-| `STEPFUN_API_KEY`                     | StepFun auth                                       | Using `stepfun` provider                                       | Keys are region-scoped: the `.ai` key works against `api.stepfun.ai`, the `.com` key against `api.stepfun.com`                               |
-| `HELMCODE_API_KEY`                    | Helmcode auth                                      | Using `helmcode` provider                                      |                                                                                                                                              |
-| `XAI_API_KEY`                         | xAI auth                                           | Using xAI models or as fallback for `xai-oauth`                |                                                                                                                                              |
-| `XAI_OAUTH_TOKEN`                     | xAI OAuth/SuperGrok auth                           | Using `xai-oauth` provider                                     | Takes precedence over `XAI_API_KEY` for `xai-oauth`                                                                                          |
-| `OPENROUTER_API_KEY`                  | OpenRouter auth                                    | Using OpenRouter models                                        |                                                                                                                                              |
-| `MISTRAL_API_KEY`                     | Mistral auth                                       | Using Mistral models                                           |                                                                                                                                              |
-| `ZAI_API_KEY`                         | z.ai auth                                          | Using z.ai models                                              | Also used by z.ai web search provider                                                                                                        |
-| `ZHIPU_API_KEY`                       | Zhipu Coding Plan auth                             | Using `zhipu-coding-plan` provider                             |                                                                                                                                              |
-| `UMANS_AI_CODING_PLAN_API_KEY`        | Umans AI Coding Plan auth                          | Using `umans` provider                                         |                                                                                                                                              |
-| `MINIMAX_API_KEY`                     | MiniMax auth                                       | Using `minimax` provider                                       |                                                                                                                                              |
-| `MINIMAX_CN_API_KEY`                  | MiniMax CN auth                                    | Using `minimax-cn` provider                                    |                                                                                                                                              |
-| `MINIMAX_CODE_API_KEY`                | MiniMax Code auth                                  | Using `minimax-code` provider                                  |                                                                                                                                              |
-| `MINIMAX_CODE_CN_API_KEY`             | MiniMax Code CN auth                               | Using `minimax-code-cn` provider                               |                                                                                                                                              |
-| `OPENCODE_API_KEY`                    | OpenCode auth                                      | Using `opencode-go` / `opencode-zen` models                    |                                                                                                                                              |
-| `QIANFAN_API_KEY`                     | Qianfan auth                                       | Using `qianfan` provider                                       |                                                                                                                                              |
-| `QWEN_OAUTH_TOKEN`                    | Qwen Portal auth                                   | Using `qwen-portal` with OAuth token                           | Takes precedence over `QWEN_PORTAL_API_KEY`                                                                                                  |
-| `QWEN_PORTAL_API_KEY`                 | Qwen Portal auth                                   | Using `qwen-portal` with API key                               | Fallback after `QWEN_OAUTH_TOKEN`                                                                                                            |
-| `ZENMUX_API_KEY`                      | ZenMux auth                                        | Using `zenmux` provider                                        | Used for ZenMux OpenAI and Anthropic-compatible routes                                                                                       |
-| `COMMAND_CODE_API_KEY`                | Command Code auth                                  | Using `commandcode` provider                                   | `COMMANDCODE_API_KEY` is accepted as a legacy alias                                                                                          |
-| `CHARM_HYPER_API_KEY`                 | Charm Hyper auth                                   | Using `charm-hyper` provider                                   | `HYPER_API_KEY` is accepted as a fallback alias                                                                                              |
-| `VLLM_API_KEY`                        | vLLM auth/discovery opt-in                         | Using `vllm` provider (local OpenAI-compatible servers)        | Any non-empty value works for no-auth local servers                                                                                          |
-| `CURSOR_ACCESS_TOKEN`                 | Cursor provider auth                               | Using Cursor provider                                          | Session access token, sent as-is and never renewed; a dashboard user API key is rejected. `CURSOR_API_KEY` is not read at runtime            |
-| `AI_GATEWAY_API_KEY`                  | Vercel AI Gateway auth                             | Using `vercel-ai-gateway` provider                             | `VERCEL_AI_GATEWAY_API_KEY` is accepted as an alias                                                                                          |
-| `CLOUDFLARE_AI_GATEWAY_API_KEY`       | Cloudflare AI Gateway auth                         | Using `cloudflare-ai-gateway` provider                         | Gateway token with AI Gateway Run permission; `/login` stores it with the routing IDs                                                        |
-| `CLOUDFLARE_API_TOKEN`                | Cloudflare Workers AI auth                         | Using `cloudflare-workers-ai` provider (Clef judges)           | API token with Workers AI Read and Edit permissions; `CLOUDFLARE_AUTH_TOKEN` is accepted as a fallback                                       |
-| `CLOUDFLARE_ACCOUNT_ID`               | Cloudflare AI Gateway / Workers AI account routing | Using an environment-supplied gateway or Workers AI token      | Not required when the account ID was stored by `/login`                                                                                      |
-| `CLOUDFLARE_GATEWAY_ID`               | Cloudflare AI Gateway selection                    | Using an environment-supplied gateway token                    | Gateway slug, commonly `default`; not required when stored by `/login`                                                                       |
-| `SNOWFLAKE_PAT`                       | Snowflake Cortex auth                              | Using `snowflake` provider without `/login`                    | Programmatic access token; prefer short-lived and role-restricted                                                                            |
-| `SNOWFLAKE_ACCOUNT`                   | Snowflake Cortex account routing                   | Using `SNOWFLAKE_PAT`                                          | Account identifier (`orgname-accountname`) or account URL; not required after `/login`                                                       |
-| `ALIBABA_CODING_PLAN_API_KEY`         | Alibaba Coding Plan auth                           | Using `alibaba-coding-plan` provider                           |                                                                                                                                              |
-| `ALIBABA_TOKEN_PLAN_API_KEY`          | QwenCloud Token Plan auth                          | Using `alibaba-token-plan` provider                            | Preferred provider-specific name                                                                                                             |
-| `BAILIAN_TOKEN_PLAN_API_KEY`          | QwenCloud Token Plan auth                          | Using `alibaba-token-plan` provider                            | Compatible with Qwen Code's Token Plan preset                                                                                                |
-| `CHUTES_API_KEY`                      | Chutes auth                                        | Using `chutes` provider                                        |                                                                                                                                              |
-| `CORAL_API_KEY`                       | CoralBricks auth (alias: `CORALBRICKS_API_KEY`)    | Using `coralbricks` provider                                   |                                                                                                                                              |
-| `DEEPINFRA_API_KEY`                   | DeepInfra auth                                     | Using `deepinfra` provider                                     |                                                                                                                                              |
-| `DEEPSEEK_API_KEY`                    | DeepSeek auth                                      | Using DeepSeek models                                          |                                                                                                                                              |
-| `SILICONFLOW_API_KEY`                 | SiliconFlow auth                                   | Using `siliconflow` provider                                   |                                                                                                                                              |
-| `SILICONFLOW_CN_API_KEY`              | SiliconFlow (China) auth                           | Using `siliconflow-cn` provider                                |                                                                                                                                              |
-| `KILO_API_KEY`                        | Kilo auth                                          | Using Kilo models                                              |                                                                                                                                              |
-| `OLLAMA_CLOUD_API_KEY`                | Ollama Cloud auth                                  | Using `ollama-cloud` provider                                  |                                                                                                                                              |
-| `CLINE_API_KEY`                       | ClinePass subscription + free-tier auth            | Using the `cline-pass` provider                                | Official Cline API-key variable                                                                                                              |
-| `YOLO_AUTO_API_KEY`                   | Yolo-Auto auth                                     | Using `yolo-auto` provider                                     | Flat-rate Qwen models; validated against `https://yolo-auto.com/v1/models`                                                                   |
-| `WAFER_SERVERLESS_API_KEY`            | Wafer Serverless auth                              | Using `wafer-serverless` provider                              | Pay-as-you-go Wafer SKU; validated against `https://pass.wafer.ai/v1/models`                                                                 |
-| `GITLAB_TOKEN`                        | GitLab Duo auth                                    | Using `gitlab-duo` / `gitlab-duo-agent` providers              | Both GitLab providers read the same token                                                                                                    |
-| `BASETEN_API_KEY`                     | Baseten auth                                       | Using `baseten` provider                                       | Also configured via the interactive API-key login (`/login baseten`, key from the Baseten dashboard)                                         |
-| `COREWEAVE_API_KEY` / `WANDB_API_KEY` | CoreWeave Serverless Inference auth                | Using `coreweave` provider                                     | Either variable works (W&B fallback). `COREWEAVE_PROJECT` (fallback `WANDB_INFERENCE_PROJECT`) supplies the required `OpenAI-Project` header |
-| `SAKANA_API_KEY` / `FUGU_API_KEY`     | Sakana AI auth                                     | Using `sakana` provider                                        | Either variable works; `SAKANA_BASE_URL` / `FUGU_BASE_URL` override the request base URL                                                     |
-| `SAMBANOVA_API_KEY`                   | SambaNova Cloud auth                               | Using `sambanova` provider                                     | Also configured via the interactive API-key login (`/login sambanova`)                                                                       |
-| `DEVIN_API_KEY`                       | Devin auth                                         | Using `devin` provider                                         | Also available via the interactive login (`/login devin`, OAuth)                                                                             |
-| `ARKANECLOUD_API_KEY`                 | ArkaneCloud auth                                   | Using `arkanecloud` provider                                   | Also configured via the interactive API-key login (`/login arkanecloud`); each key sees its own models and prices                            |
-| `AIAND_API_KEY`                       | ai& auth                                           | Using `aiand` provider                                         |                                                                                                                                              |
-| `GMI_API_KEY`                         | GMI Cloud auth                                     | Using `gmi-cloud` provider                                     |                                                                                                                                              |
-| `MODEL_API_KEY` / `META_API_KEY`      | Meta Model API auth                                | Using `meta` provider                                          | Either variable works                                                                                                                        |
-| `INCEPTION_API_KEY`                   | Inception Mercury API auth                         | Using `inception` provider                                     | Also available via `/login inception`, which validates the key with a one-token Mercury 3 request (`/v1/models` is public)                   |
-| `SINGULARITYAPI_DEV_API_KEY`          | SingularityAPI universal gateway auth              | Using `singularityapi-dev` provider                            | Pay-as-you-go, 300+ models; validated against `https://api.singularityapi.dev/v1/models`                                                     |
-| `SINGULARITYAPI_TECH_API_KEY`         | SingularityAPI reserved lanes auth                 | Using `singularityapi-tech` provider                           | Slot-reserved DeepSeek lanes; validated against `https://api.singularityapi.tech/v1/models`                                                  |
-| `SCW_SECRET_KEY`                      | Scaleway Generative APIs auth                      | Using `scaleway` provider                                      | Serverless open-weight chat models; validated against `https://api.scaleway.ai/v1/models`; `SCW_API_KEY` is accepted as a legacy alias       |
-| `OTARI_API_KEY`                       | Otari gateway auth                                 | Using `otari` provider                                         | Workspace key (plain, no region); `/login otari` asks for the region (US, EU, or custom) instead |
-| `OTARI_BASE_URL`                      | Otari API root override                            | Using `otari` provider                                         | API root including its prefix (`https://eu.api.otari.ai/api/v1` for EU, `https://host.example.com/api/v1` self-hosted); skips the `/login otari` region prompt and redirects discovery and requests for credentials that store no region |
-| `VERDA_INFERENCE_API_KEY`             | Verda Inference auth                               | Using `verda` provider                                         | Project-scoped key; validated against `https://inference.verda.com/v1/models` |
+| Variable              | Used for                        | Required when                                                     | Notes / precedence                                                                                                                |
+| --------------------- | ------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `CURSOR_ACCESS_TOKEN` | Cursor provider auth            | Using Cursor without `/login cursor`                              | Session access token, sent as-is and never renewed; a dashboard user API key is rejected. `CURSOR_API_KEY` is not read at runtime |
+| `OPENAI_API_KEY`      | OpenAI Completions/Responses    | An `openai-completions` / `openai-responses` request has no key   | Last-resort fallback when neither the caller nor a stored/configured credential supplies an API key                               |
 
 ### GitHub/Copilot tokens
 
@@ -189,7 +97,7 @@ Loopback, link-local, private-range (`10/8`, `172.16/12`, `192.168/16`), and
 
 ### Request body compression
 
-Request bodies of 1 KiB or more are compressed when sent to a provider's own endpoint that decodes them, as declared by the `request-encodings` / `endpoint-hosts` catalog rules: the official Anthropic API (gzip), the ChatGPT Codex backend (zstd), and the GitHub Copilot API at `api[.individual|.business|.enterprise].githubcopilot.com` (zstd, falling back to gzip). Proxies, relays, models.yml gateways (even under a built-in provider id), and every other host receive uncompressed JSON. If an endpoint, or a TLS-inspecting proxy in front of it, rejects an encoding and the uncompressed resend succeeds, that encoding stays off for the host for the rest of the process.
+Request bodies of 1 KiB or more are compressed when sent to a provider's own endpoint that decodes them, as declared by the `request-encodings` / `endpoint-hosts` catalog rules: the GitHub Copilot API at `api[.individual|.business|.enterprise].githubcopilot.com` (zstd, falling back to gzip). Proxies, relays, models.yml gateways (even under a built-in provider id), and every other host receive uncompressed JSON. If an endpoint, or a TLS-inspecting proxy in front of it, rejects an encoding and the uncompressed resend succeeds, that encoding stays off for the host for the rest of the process.
 
 | Variable                 | Behavior                                                                          |
 | ------------------------ | --------------------------------------------------------------------------------- |
@@ -199,7 +107,7 @@ Request bodies of 1 KiB or more are compressed when sent to a provider's own end
 
 | Variable                   | Behavior                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PI_ANTHROPIC_API_VERSION` | `anthropic-version` sent to the official Anthropic API (`api.anthropic.com`): `2023-06-01` (default) or `2026-10-21`. Under `2026-10-21`, `temperature`/`top_p`/`top_k` are omitted because that version rejects them. Other hosts (Bedrock, Foundry, Copilot, gateways, Anthropic-compatible providers) stay on `2023-06-01`; unknown values log a warning and use `2023-06-01` |
+| `PI_ANTHROPIC_API_VERSION` | `anthropic-version` sent to the official Anthropic API (`api.anthropic.com`): `2023-06-01` (default) or `2026-10-21`. Under `2026-10-21`, `temperature`/`top_p`/`top_k` are omitted because that version rejects them. Other hosts (Foundry, Copilot, gateways, Anthropic-compatible providers) stay on `2023-06-01`; unknown values log a warning and use `2023-06-01` |
 
 ### Anthropic message threads
 
@@ -207,28 +115,24 @@ Request bodies of 1 KiB or more are compressed when sent to a provider's own end
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PI_ANTHROPIC_MESSAGE_THREADS` | Overrides the message-threads default (`message-threads-2026-08-12`: later turns send only new messages): on by default for Claude 4.5+ against `api.anthropic.com`, off elsewhere. `0` turns it off; `1` also enables it on other endpoints (Foundry, gateways) |
 
-### Anthropic Foundry Gateway (Azure / enterprise proxy)
+### Anthropic Messages endpoint controls
 
-When `CLAUDE_CODE_USE_FOUNDRY` is enabled, Anthropic requests switch to Foundry mode:
+These apply to `anthropic-messages` models (Copilot Claude routes and custom providers in `models.yml`).
 
-- Base URL resolves from `FOUNDRY_BASE_URL` (fallback remains model/default base URL if unset).
-- API key resolution for provider `anthropic` becomes:
-  `ANTHROPIC_FOUNDRY_API_KEY` → `ANTHROPIC_OAUTH_TOKEN` → `ANTHROPIC_API_KEY`.
+- `ANTHROPIC_BASE_URL` sets the base URL used when the model supplies none. When `CLAUDE_CODE_USE_FOUNDRY` is enabled, `FOUNDRY_BASE_URL` takes precedence over it.
 - `ANTHROPIC_CUSTOM_HEADERS` is parsed as comma/newline-separated `key: value`
   pairs and merged into request headers. They are also forwarded when
-  `ANTHROPIC_BASE_URL` points to a non-Anthropic host (e.g. a corporate API
-  gateway), so enterprise gateways requiring proprietary auth headers work
-  without enabling Foundry mode.
+  `ANTHROPIC_BASE_URL` points to a non-Anthropic host, so gateways requiring
+  their own auth headers work without enabling Foundry mode.
 - `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` (same contract as Claude Code) makes
-  provider `anthropic` requests omit pre-release body fields and their
+  requests omit pre-release body fields and their
   `anthropic-beta` tokens: `context_management`, the beta tool fields
   (`strict`, `defer_loading`, `eager_input_streaming`) and mid-conversation
   tool changes, `output_config.format` and `output_config.task_budget`, plus
   `thinking.block_binding` and Anthropic server compaction. Effort, adaptive
   thinking, interleaved thinking, and extended context stay. Unlike Claude
   Code, the matching betas are also removed from caller-supplied betas and
-  `anthropic-beta` headers. Use it when an `ANTHROPIC_BASE_URL` gateway
-  rejects them; it works with or without Foundry mode. Which providers honor
+  `anthropic-beta` headers. Which providers honor
   it is the `honors-claude-code-beta-kill-switch` compat axis
   (`compat.honorsClaudeCodeBetaKillSwitch` in `models.yml`).
 - TLS client/server material can be injected from env values:
@@ -237,159 +141,34 @@ When `CLAUDE_CODE_USE_FOUNDRY` is enabled, Anthropic requests switch to Foundry 
    - a filesystem path to PEM content, or
    - inline PEM (including escaped `\n` sequences).
 
-   `NODE_EXTRA_CA_CERTS` is honoured for provider fetches (OpenAI-compatible,
-   Codex, Ollama, Azure Responses, Google, Anthropic) and remote MCP HTTP/SSE
+   `NODE_EXTRA_CA_CERTS` is honoured for provider fetches and remote MCP HTTP/SSE
    transports. Bun's `fetch` does not consume the env var natively, so the
    bundle is merged into `RequestInit.tls.ca` alongside the system root store,
    including when loaded from the agent `.env` after process startup. The
-   `CLAUDE_CODE_*` mTLS material remains Anthropic-Foundry-specific.
+   `CLAUDE_CODE_*` mTLS material applies only in Foundry mode.
 
-| Variable                                 | Value type                                     | Behavior                                                                                                                                                                                              |
-| ---------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLAUDE_CODE_USE_FOUNDRY`                | Boolean-like string (`1`, `true`, `yes`, `on`) | Enables Foundry mode for Anthropic provider                                                                                                                                                           |
-| `FOUNDRY_BASE_URL`                       | URL string                                     | Anthropic endpoint base URL in Foundry mode                                                                                                                                                           |
-| `ANTHROPIC_FOUNDRY_API_KEY`              | Token string                                   | Used for `Authorization: Bearer <token>`                                                                                                                                                              |
-| `ANTHROPIC_CUSTOM_HEADERS`               | Header list string                             | Extra headers; format `header-a: value, header-b: value` or newline-separated. Also forwarded outside Foundry whenever `ANTHROPIC_BASE_URL` is non-Anthropic.                                         |
-| `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | Boolean-like string (`1`, `true`, `yes`, `on`) | Omits pre-release fields (`context_management`, beta tool fields, task budgets, structured-output format, `thinking.block_binding`, server compaction) and their beta headers on provider `anthropic` |
-| `NODE_EXTRA_CA_CERTS`                    | PEM path or inline PEM                         | Extra CA chain for server certificate validation                                                                                                                                                      |
-| `CLAUDE_CODE_CLIENT_CERT`                | PEM path or inline PEM                         | mTLS client certificate                                                                                                                                                                               |
-| `CLAUDE_CODE_CLIENT_KEY`                 | PEM path or inline PEM                         | mTLS client private key (must be paired with cert)                                                                                                                                                    |
-
-### Amazon Bedrock
-
-| Variable                                                                        | Default / behavior                                                                                                                              |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AWS_REGION`                                                                    | Primary region source                                                                                                                           |
-| `AWS_DEFAULT_REGION`                                                            | Fallback if `AWS_REGION` unset                                                                                                                  |
-| `AWS_PROFILE`                                                                   | Enables named profile auth path                                                                                                                 |
-| `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`                                   | Enables IAM key auth path                                                                                                                       |
-| `AWS_BEARER_TOKEN_BEDROCK`                                                      | Highest-precedence bearer token auth path; skips AWS profile/credential-chain lookup when set                                                   |
-| `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` / `AWS_CONTAINER_CREDENTIALS_FULL_URI` | Marks Bedrock as available in provider detection (credential resolution itself covers env keys, profiles/SSO/`credential_process`, then IMDSv2) |
-| `AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`                                  | Marks Bedrock as available in provider detection (same caveat as the ECS variables above)                                                       |
-| `AWS_BEDROCK_SKIP_AUTH`                                                         | Boolean flag injects dummy credentials for Converse (proxy/non-auth scenarios); empty defers to false                                           |
-| `HTTPS_PROXY` / `HTTP_PROXY`                                                    | Honored via Bun's native fetch proxy support (the provider no longer ships an AWS SDK / proxy-agent transport)                                  |
-| `NO_PROXY`                                                                      | Excludes matching hosts from Bun's native proxy routing                                                                                         |
-
-Region fallback in provider code: `options.region` → `AWS_REGION` → `AWS_DEFAULT_REGION` → `us-east-1`.
-
-The `bedrock-mantle` provider also detects bearer tokens and AWS credential sources through `packages/ai/src/registry/aws.ts`; `AWS_BEDROCK_SKIP_AUTH` applies only to the Converse provider's resolver, not Mantle.
-
-Additional credential-chain controls implemented by the native Bedrock resolver:
-
-| Variable                                                                      | Behavior                                                                |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `AWS_SESSION_TOKEN`                                                           | Session token paired with `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` |
-| `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`                              | Override the shared credentials/config INI paths                        |
-| `AWS_SDK_LOAD_CONFIG`                                                         | `1`/`true` enables shared config loading without an explicit profile    |
-| `AWS_ROLE_SESSION_NAME`                                                       | Session name for web-identity role assumption                           |
-| `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` | Authorization for ECS container credentials                             |
-| `AWS_EC2_METADATA_DISABLED`                                                   | `true` disables IMDSv2                                                  |
-| `AWS_EC2_METADATA_SERVICE_ENDPOINT`, `AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE` | Override IMDS endpoint / select the IPv6 fallback                       |
-
-### Azure OpenAI Responses
-
-| Variable                           | Default / behavior                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------- |
-| `AZURE_OPENAI_API_KEY`             | Required unless API key passed as option                                    |
-| `AZURE_OPENAI_API_VERSION`         | Default `v1`                                                                |
-| `AZURE_OPENAI_BASE_URL`            | Direct base URL override                                                    |
-| `AZURE_OPENAI_RESOURCE_NAME`       | Used to construct base URL: `https://<resource>.openai.azure.com/openai/v1` |
-| `AZURE_OPENAI_DEPLOYMENT_NAME_MAP` | Optional mapping string: `modelId=deploymentName,model2=deployment2`        |
-
-Base URL resolution: option `azureBaseUrl` → env `AZURE_OPENAI_BASE_URL` → option/env resource name → `model.baseUrl`.
-
-### Google Vertex AI
-
-| Variable                         | Required?                      | Notes                                                                                                                     |
-| -------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `GOOGLE_CLOUD_PROJECT`           | Yes (unless passed in options) | Primary project ID source                                                                                                 |
-| `GCP_PROJECT`                    | Fallback                       | Alternate project ID source                                                                                               |
-| `GCLOUD_PROJECT`                 | Fallback                       | Alternate project ID source                                                                                               |
-| `GOOGLE_VERTEX_LOCATION`         | Yes (unless passed in options) | Primary Vertex location source                                                                                            |
-| `GOOGLE_CLOUD_LOCATION`          | Fallback                       | Alternate Vertex location source                                                                                          |
-| `VERTEX_LOCATION`                | Fallback                       | Alternate Vertex location source                                                                                          |
-| `GOOGLE_CLOUD_API_KEY`           | Conditional                    | Direct Vertex API-key auth; otherwise ADC fallback can authenticate when project and location are set                     |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Conditional                    | If set, file must exist; otherwise ADC fallback path is checked (`~/.config/gcloud/application_default_credentials.json`) |
-
-`GOOGLE_CLOUD_ACCESS_TOKEN` (or the compatible `CLOUDSDK_AUTH_ACCESS_TOKEN` fallback) supplies an explicit Google OAuth access token and bypasses ADC token acquisition.
-
-### Kimi
-
-| Variable               | Default / behavior                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `KIMI_API_KEY`           | API-key auth for the mainland `kimi-code` (kimi.com) provider; never used by Moonshot                          |
-| `KIMI_CODE_GLOBAL_API_KEY` | API-key auth for the `kimi-code-global` (kimi.ai) provider                                                    |
-| `KIMI_CODE_OAUTH_HOST`   | Shared OAuth host override for both Kimi Code providers                                                       |
-| `KIMI_OAUTH_HOST`        | Shared fallback OAuth host override for both providers                                                        |
-| `KIMI_GLOBAL_OAUTH_HOST` | Global OAuth host override (`kimi-code-global` only; takes precedence over the shared overrides)              |
-| `KIMI_GLOBAL_AUTH_HOST`  | Fallback global OAuth host override (`kimi-code-global` only; applies before the shared overrides)            |
-| `KIMI_CODE_BASE_URL`     | Overrides Kimi usage endpoint base URL (`usage/kimi.ts`) for the mainland `kimi-code` deployment only         |
-
-OAuth host chain: mainland `kimi-code` resolves `KIMI_CODE_OAUTH_HOST` → `KIMI_OAUTH_HOST` → `https://auth.kimi.com`; global `kimi-code-global` resolves `KIMI_GLOBAL_OAUTH_HOST` → `KIMI_GLOBAL_AUTH_HOST` → `KIMI_CODE_OAUTH_HOST` → `KIMI_OAUTH_HOST` → `https://auth.kimi.ai`, with its API base at `https://api.kimi.ai/coding/v1`.
-
-### Kiro
-
-| Variable          | Default / behavior                                                                                                                       |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `KIRO_API_REGION` | Unset: an API key without a stored endpoint is probed in the bootstrap regions. Set: discovery and requests use this AWS region directly |
-
-An invalid `KIRO_API_REGION` is an error rather than a silent fallback. `/login kiro` also reads it when validating a pasted API key. See [Kiro](./kiro.md).
+| Variable                                 | Value type                                     | Behavior                                                                                                                                                                       |
+| ---------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CLAUDE_CODE_USE_FOUNDRY`                | Boolean-like string (`1`, `true`, `yes`, `on`) | Enables Foundry mode (base URL from `FOUNDRY_BASE_URL`, mTLS material)                                                                                                         |
+| `FOUNDRY_BASE_URL`                       | URL string                                     | Anthropic endpoint base URL in Foundry mode                                                                                                                                    |
+| `ANTHROPIC_BASE_URL`                     | URL string                                     | Anthropic endpoint base URL outside Foundry mode                                                                                                                               |
+| `ANTHROPIC_CUSTOM_HEADERS`               | Header list string                             | Extra headers; format `header-a: value, header-b: value` or newline-separated. Also forwarded outside Foundry whenever `ANTHROPIC_BASE_URL` is non-Anthropic.                  |
+| `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | Boolean-like string (`1`, `true`, `yes`, `on`) | Omits pre-release fields (`context_management`, beta tool fields, task budgets, structured-output format, `thinking.block_binding`, server compaction) and their beta headers |
+| `NODE_EXTRA_CA_CERTS`                    | PEM path or inline PEM                         | Extra CA chain for server certificate validation                                                                                                                               |
+| `CLAUDE_CODE_CLIENT_CERT`                | PEM path or inline PEM                         | mTLS client certificate                                                                                                                                                        |
+| `CLAUDE_CODE_CLIENT_KEY`                 | PEM path or inline PEM                         | mTLS client private key (must be paired with cert)                                                                                                                             |
 
 ### OpenAI-compatible endpoint controls
 
-| Variable                            | Default / behavior                                                                                                                                                                                                                            |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPENAI_BASE_URL`                   | Base URL fallback for OpenAI-compatible requests when the model/provider supplies a default                                                                                                                                                   |
-| `MOONSHOT_BASE_URL`                 | Moonshot chat and model-discovery endpoint override                                                                                                                                                                                           |
-| `XAI_BASE_URL`                      | xAI endpoint override for `xai`/`xai-oauth` chat and web search; applies only when the model uses the bundled `https://api.x.ai/v1` endpoint, so a models.yml `baseUrl` wins; never receives `xai-oauth` OAuth credentials |
-| `SAKANA_BASE_URL` / `FUGU_BASE_URL` | Sakana/Fugu endpoint override (`SAKANA_BASE_URL` wins)                                                                                                                                                                                        |
-| `PI_OPENROUTER_RESPONSES`           | Responses API is enabled unless set to `0`; `0` selects the OpenAI Completions route                                                                                                                                                          |
-| `UMANS_WEBSEARCH_PROVIDER`          | Default Umans Anthropic web-search provider selection when not supplied explicitly                                                                                                                                                            |
+| Variable          | Default / behavior                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| `OPENAI_BASE_URL` | Base URL fallback for OpenAI-compatible requests when the model/provider supplies a default |
 
-### Anthropic OAuth
-
-| Variable                           | Default / behavior                                                                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `PI_ANTHROPIC_OAUTH_CALLBACK_PORT` | Anthropic callback port (default `54545`). Local login can fall back to a free port or request one with `0`. SSH broker login requires a fixed port and uses it on both ends of the tunnel. |
-
-### GitLab Duo
-
-| Variable                         | Default / behavior                                                                                                                                                                                                                                                                                               |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GITLAB_CLIENT_ID`               | OAuth client ID. If unset, the bundled GitLab OAuth application client ID is used.                                                                                                                                                                                                                               |
-| `GITLAB_REDIRECT_URI`            | Exact OAuth redirect URI advertised to GitLab. If unset, the local callback uses `http://localhost:8080/callback`, with random-port fallback. Must use HTTP or HTTPS; loopback callbacks must use HTTP and bind the URI's host and port.                                                                         |
-| `GITLAB_DUO_NAMESPACE_ID`        | Workflow namespace override. Runtime options take precedence; otherwise namespace/project discovery uses the current credentials and working directory.                                                                                                                                                          |
-| `GITLAB_DUO_PROJECT_ID`          | Workflow project override by ID. Runtime `projectId`, then runtime `projectPath`, take precedence; this variable takes precedence over `GITLAB_DUO_PROJECT_PATH`.                                                                                                                                                |
-| `GITLAB_DUO_PROJECT_PATH`        | Workflow project override by path when no runtime project or `GITLAB_DUO_PROJECT_ID` is set.                                                                                                                                                                                                                     |
-| `GITLAB_DUO_WORKFLOW_DEFINITION` | Workflow definition override; runtime `workflowDefinition` takes precedence. Defaults to `ambient`.                                                                                                                                                                                                              |
-| `GITLAB_DUO_WORKFLOW_TRACE`      | Workflow tracing is enabled only when the value is exactly `1`. Each trace event is appended as one JSON object per line; trace write failures are ignored.                                                                                                                                                      |
-| `GITLAB_DUO_WORKFLOW_TRACE_FILE` | Trace output path. The value is trimmed; unset or blank defaults to the absolute path obtained by resolving `../../../../.tmp/gitlab-duo-workflow-trace.log` from the provider module (in a source checkout, `<repo>/.tmp/gitlab-duo-workflow-trace.log`). Missing parent directories are created automatically. |
-
-`GITLAB_CLIENT_ID` and `GITLAB_REDIRECT_URI` affect OAuth login. The four routing/creation
-overrides (`GITLAB_DUO_NAMESPACE_ID`, `GITLAB_DUO_PROJECT_ID`,
-`GITLAB_DUO_PROJECT_PATH`, and `GITLAB_DUO_WORKFLOW_DEFINITION`) affect
-`gitlab-duo-agent` Workflow namespace/project resolution or workflow creation; they
-do not configure OAuth. The two trace variables above affect only local diagnostic
-output. A non-loopback
-redirect URI cannot be served directly by the local callback listener and
-therefore completes through the paste-code path.
-
-### OpenAI Codex responses (feature/debug controls)
+### OpenAI Responses and stream timeouts
 
 | Variable                                    | Behavior                                                                                                                                                                                                      |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PI_CODEX_DEBUG`                            | `1`/`true` enables Codex provider debug logging                                                                                                                                                               |
-| `PI_CODEX_WEBSOCKET`                        | `1`/`true` enables websocket transport preference                                                                                                                                                             |
-| `PI_CODEX_RESPONSES_LITE`                   | `1`/`true` opts normal inference and remote compaction into Responses Lite; `0`/`false` forces the standard Responses body; unset defaults both to full Responses                                              |
 | `PI_OPENAI_STATEFUL`                        | Overrides the stateful-chaining default for the platform OpenAI Responses API (`previous_response_id`, forces `store: true`): on by default against api.openai.com, off elsewhere                             |
-| `PI_CODEX_WEBSOCKET_IDLE_TIMEOUT_MS`        | Positive integer override (default `300000`)                                                                                                                                                                  |
-| `PI_CODEX_WEBSOCKET_FIRST_EVENT_TIMEOUT_MS` | First-event timeout override (default `300000`)                                                                                                                                                               |
-| `PI_CODEX_WEBSOCKET_PING_INTERVAL_MS`       | Ping interval override (default `10000`)                                                                                                                                                                      |
-| `PI_CODEX_WEBSOCKET_PONG_TIMEOUT_MS`        | Pong timeout override (default `60000`)                                                                                                                                                                       |
-| `PI_CODEX_WEBSOCKET_MESSAGE_QUEUE_CAPACITY` | Buffered message capacity override (default `4096`)                                                                                                                                                           |
-| `PI_CODEX_WEBSOCKET_MAX_IDLE_REUSE_MS`      | Maximum idle time before a connection is not reused (default `30000`); `0` disables the idle-age cutoff                                                                                                       |
-| `PI_CODEX_WEBSOCKET_RETRY_BUDGET`           | Non-negative integer override (default `5`)                                                                                                                                                                   |
-| `PI_CODEX_WEBSOCKET_RETRY_DELAY_MS`         | Positive integer base backoff override (default `500`)                                                                                                                                                        |
 | `PI_STREAM_FIRST_EVENT_TIMEOUT_MS`          | Generic stream first-event timeout; `0` disables                                                                                                                                                              |
 | `PI_STREAM_IDLE_TIMEOUT_MS`                 | Generic stream idle timeout; `0` disables                                                                                                                                                                     |
 | `PI_OPENAI_STREAM_FIRST_EVENT_TIMEOUT_MS`   | OpenAI-specific first-event timeout override; `0` disables and takes precedence over the generic value. `omp config set providers.streamFirstEventTimeoutSeconds <seconds>` provides the persisted equivalent |
@@ -406,45 +185,15 @@ therefore completes through the paste-code path.
 
 | Variable             | Behavior                                                                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PI_CACHE_RETENTION` | Cache-retention override where supported (`anthropic`, `openai-responses`, Bedrock). Accepts `long`, `short`, or `none`; other values are ignored |
+| `PI_CACHE_RETENTION` | Cache-retention override where supported (`anthropic-messages`, `openai-responses`). Accepts `long`, `short`, or `none`; other values are ignored |
 
 ---
 
 ## 3) Web search subsystem
 
-### Search provider credentials
+### Search credentials
 
-| Variable                                            | Used by                                                                                                                                                        |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EXA_API_KEY`                                       | Exa search/MCP; alternatively use `/login exa`; without a key, uses the keyless public MCP (see below)                                                         |
-| `TINYFISH_API_KEY`                                  | TinyFish search provider (required)                                                                                                                            |
-| `KEENABLE_API_KEY`                                  | Keenable search provider (automatic chain requires a key; explicit `web/keenable` selection can use the keyless public endpoint, see below)                    |
-| `SOFYA_API_KEY`                                     | Sofya search provider (required)                                                                                                                               |
-| `BRAVE_API_KEY`                                     | Brave search provider                                                                                                                                          |
-| `DEEPSEEK_API_KEY`                                  | DeepSeek search provider (same key as DeepSeek models)                                                                                                         |
-| `PERPLEXITY_API_KEY`                                | Perplexity search provider API-key mode                                                                                                                        |
-| `PERPLEXITY_COOKIES`                                | Perplexity cookie-auth search mode                                                                                                                             |
-| `PI_PERPLEXITY_RESPONSES`                           | `1` selects the Perplexity Responses endpoint instead of Chat Completions                                                                                      |
-| `PI_PERPLEXITY_MODEL`                               | Perplexity consumer-subscription model preference (default `experimental`)                                                                                     |
-| `PI_PERPLEXITY_API_MODEL`                           | Perplexity direct API model override (default `sonar-pro`)                                                                                                     |
-| `FIRECRAWL_API_KEY`                                 | Firecrawl search provider (keyless hosted search without a key, see below) and fetch reader backend (required)                                                 |
-| `FIRECRAWL_BASE_URL`                                | Firecrawl API endpoint override (`FIRECRAWL_API_URL` is a fallback alias)                                                                                      |
-| `TAVILY_API_KEY`                                    | Tavily search provider                                                                                                                                         |
-| `ZAI_API_KEY`                                       | z.ai search provider (also checks stored OAuth in `agent.db`)                                                                                                  |
-| `OPENAI_CODEX_OAUTH_TOKEN`                          | Codex search auth; alternatively use stored `openai-codex` OAuth in `agent.db`                                                                                 |
-| `OPENAI_API_KEY`                                    | OpenAI Responses search auth                                                                                                                                   |
-| `MOONSHOT_SEARCH_API_KEY` / `KIMI_SEARCH_API_KEY`   | Kimi/Moonshot search provider env auth                                                                                                                         |
-| `MOONSHOT_SEARCH_BASE_URL` / `KIMI_SEARCH_BASE_URL` | Kimi/Moonshot search endpoint override                                                                                                                         |
-| `KAGI_API_KEY`                                      | Kagi search provider                                                                                                                                           |
-| `JINA_API_KEY`                                      | Jina search provider                                                                                                                                           |
-| `PARALLEL_API_KEY`                                  | Parallel search provider; without a key, uses the keyless public MCP (see below)                                                                               |
-| `OLLAMA_CLOUD_API_KEY`                              | Ollama web search provider                                                                                                                                     |
-| `SEARXNG_ENDPOINT`, `SEARXNG_TOKEN`                 | SearXNG endpoint and optional bearer token; fallbacks for `searxng.endpoint` / `searxng.token`, used when the setting is unset, `null`, or blank               |
-| `SEARXNG_BASIC_USERNAME`, `SEARXNG_BASIC_PASSWORD`  | SearXNG HTTP Basic Auth credentials; fallbacks used only when the matching `searxng.basic*` setting is unset or `null` (an empty string is a valid credential) |
-
-Keyless Parallel, Exa, and hosted Firecrawl search can run in the automatic chain while `providers.webKeyless` is enabled (the default). Setting `providers.webKeyless=false` skips these keyless paths, including explicit `web` role and fallback entries; only a per-request selector such as `omp q --model web/exa "…"` can still run them. Keenable joins the automatic chain only with a credential; an explicit `web/keenable` candidate uses its public endpoint without one, subject to the same `providers.webKeyless` rule.
-
-SearXNG also reads the equivalent `searxng.endpoint`, `searxng.token`, `searxng.basicUsername`, and `searxng.basicPassword` settings from `~/.omp/agent/config.yml`; environment variables are fallbacks.
+`web_search` runs on the hosted search of the selected chat model and uses that model's provider credentials (for example the GitHub Copilot login). OpenAI Responses search resolves the selected model's non-OAuth credential through the model registry; Anthropic search is described below.
 
 ### Anthropic web search authentication
 
@@ -458,27 +207,6 @@ For an Anthropic catalog model, `searchAnthropic()` uses credentials in this ord
 | Variable                   | Default / behavior                                                                                                                                                     |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ANTHROPIC_SEARCH_API_KEY` | API key used exclusively for an Anthropic web-search request. It is tried before the selected model's normal credential resolver and does not affect chat completions. |
-
-### Perplexity OAuth flow behavior flag
-
-| Variable            | Behavior                                                                        |
-| ------------------- | ------------------------------------------------------------------------------- |
-| `PI_AUTH_NO_BORROW` | If set, disables macOS native-app token borrowing path in Perplexity login flow |
-
-### TypeSafe judgments
-
-Small typed decisions the app makes about its own state (the `auto` thinking-level difficulty classifier, Smart unexpected-stop detection, git TUI AI staging, and `judge()` eval helper) use the `judge` model role. With a TypeSafe credential, the catalog discovers the account-visible judge roster from `GET /v1/models`—including `jev-latest` and `jev-preview` when advertised, alongside the seeded `jev-1.14.0` the alias-only listing omits—and the role selects an exact catalog model. The built-in judge chain is `typesafe/jev-1.14.0`, `openrouter/typesafe/jev-1.14`, `tiny`, `smol`, `default`, then the active-session model. Once the chain reaches a native System One model (TypeSafe directly or through OpenRouter), it only falls back to other native models: when every native judge fails, the judgment fails instead of degrading to a prompted chat or on-device model. Each failed candidate is logged as `judgment candidate failed`. Configure `modelRoles.judge` or `retry.fallbackChains.judge` to select `typesafe/jev-preview` or another judge candidate.
-
-| Variable                 | Default / behavior                                                                                                                                                                                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TYPESAFE_API_KEY`       | TypeSafe API key for discovery and System One requests; alternatively use `/login typesafe`                                                                                                                                                                 |
-| `TYPESAFE_BASE_URL`      | API root override (default `https://api.typesafe.ai`), used by model discovery, `/login` validation, and System One requests                                                                                                                                |
-| `OPENAI_API_KEY`         | Also authenticates the OpenAI Decisions judge `openai/gpt-6-luna-decisions` (GPT-6 Luna over `POST /v1/decisions`); assign it to the `judge` role to use it                                                                                                 |
-| `GEMINI_API_KEY`         | Also authenticates the Gemini Decisions judge `google/gemini-decision-1` (Gemini Decision 1 over `POST /v1beta/decisions`); assign it to the `judge` role to use it                                                                                         |
-| `CLOUDFLARE_API_TOKEN`   | Authenticates the Cloudflare Workers AI Clef judges (`cloudflare-workers-ai/@cf/cloudflare/clef`, `.../clef-flash`) with `CLOUDFLARE_ACCOUNT_ID`; alternatively use `/login cloudflare-workers-ai`                                                          |
-| `LIQUID_API_KEY`         | Authenticates the Liquid AI judges (`liquid/d1.2`, `liquid/d1.2-ultra`, and the deprecated `liquid/d1.1` and `liquid/d1-ultra`); alternatively use `/login liquid`                                                                                          |
-| `NACE_API_KEY`           | Authenticates the Nace Drex judges (`nace/drex-max-v1.1`, `nace/drex-max-finance`, `nace/drex-v2.0`); alternatively use `/login nace`                                                                                                                       |
-| `TYPESAFE_DEFAULT_MODEL` | Standalone `pi-ai` TypeSafe client default when its caller does not pass a model (default `jev-latest`). The coding-agent app passes the model selected by the `judge` role, so this variable does not override app role selection or discovered model IDs. |
 
 ---
 
@@ -528,14 +256,6 @@ Shell subprocess filtering is separate (`packages/utils/src/env.ts`): it strips 
 | `OMP_SKIP_SETUP`             | Any non-empty value except `0`, `false`, or `no` skips automatic interactive setup scenes; an explicitly forced setup ignores it                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `PI_DISABLE_LSPMUX`          | If `1`, disables lspmux detection/integration and forces direct LSP server spawning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `PI_RPC_EMIT_TITLE`          | Boolean-like flag enabling title events in RPC mode                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `LITELLM_BASE_URL`           | LiteLLM proxy base URL fallback (`http://localhost:4000/v1` if unset); explicit `providers.litellm.baseUrl` / `models.yml` config wins                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `BIFROST_BASE_URL`           | Bifrost gateway base URL fallback (`http://localhost:8080/v1` if unset); explicit `providers.bifrost.baseUrl` / `models.yml` config wins                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `MODAL_BASE_URL`             | Modal inference base URL fallback (`https://inference.us-west.modal.direct/v1` if unset); `/v1` is appended to a bare endpoint origin, and explicit `providers.modal.baseUrl` / `models.yml` config wins                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `LM_STUDIO_BASE_URL`         | Default implicit LM Studio discovery base URL override (`http://127.0.0.1:1234/v1` if unset)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `OLLAMA_BASE_URL`            | Default implicit Ollama discovery base URL override (`OLLAMA_HOST` if unset, then `http://127.0.0.1:11434`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `OLLAMA_HOST`                | Ollama host used for implicit Ollama discovery when `OLLAMA_BASE_URL` is unset; accepts Ollama-style values such as `127.0.0.1:11434` or `http://host:11434`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `OLLAMA_CONTEXT_LENGTH`      | Positive integer context-window override for implicit Ollama discovery; affects OMP context budgeting only and does not change Ollama's runtime `num_ctx`                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `LLAMA_CPP_BASE_URL`         | Default implicit Llama.cpp discovery base URL override (`http://127.0.0.1:8080` if unset)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `PI_EDIT_VARIANT`            | Forces the edit tool variant when valid (`patch`, `replace`, `hashline`, `apply_patch`, `sloppy`); invalid values (including `auto`) are ignored. A matching `edit.modelVariants` entry still wins over it; `magic` makes `edit` take described changes; `none` removes the edit tool and keeps `bash` enabled                                                                                                                                                                                                                                                                                                                                                                                                |
 | `PI_EDIT_FUZZY`              | `1`/`true` forces edit fuzzy matching on, `0`/`false` off; `auto` or any other value is ignored and `edit.fuzzyMatch` applies                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `PI_EDIT_FUZZY_THRESHOLD`    | Fuzzy-match similarity threshold in `[0, 1]` overriding `edit.fuzzyThreshold`; `auto`, non-numeric, or out-of-range values are ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -735,7 +455,7 @@ Treat these as secrets; do not log or commit them:
 
 - Provider/API keys and OAuth/bearer credentials (all `*_API_KEY`, `*_TOKEN`, OAuth access/refresh tokens)
 - Cloud credentials (`AWS_*`, `GOOGLE_APPLICATION_CREDENTIALS` path may expose service-account material)
-- Search/provider auth vars (`EXA_API_KEY`, `BRAVE_API_KEY`, `PERPLEXITY_API_KEY`, Anthropic search keys)
+- Search/provider auth vars (Anthropic search keys)
 - Foundry mTLS material (`CLAUDE_CODE_CLIENT_CERT`, `CLAUDE_CODE_CLIENT_KEY`, `NODE_EXTRA_CA_CERTS` when it points to private CA bundles)
 - OTLP exporter headers (`OTEL_EXPORTER_OTLP_HEADERS` and the per-signal `..._{TRACES,LOGS,METRICS}_HEADERS` variants) — they carry ingest bearer tokens/project keys
 

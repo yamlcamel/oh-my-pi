@@ -2,20 +2,21 @@ import type { AgentToolContext, ToolCallContext } from "@oh-my-pi/pi-agent-core/
 import type { AssistantMessage, Model, Usage, UserMessage } from "@oh-my-pi/pi-ai";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
-/** Creates a Codex model whose provider policy enables Harmony leak mitigation. */
-export function createHarmonyMitigationModel(): Model<"openai-codex-responses"> {
-	return buildModel({
+/** Creates a Responses model whose compat enables Harmony leak mitigation. */
+export function createHarmonyMitigationModel(): Model<"openai-responses"> {
+	const model = buildModel({
 		id: "gpt-5.4",
 		name: "GPT-5.4",
-		api: "openai-codex-responses",
-		provider: "openai-codex",
-		baseUrl: "https://chatgpt.example/backend-api",
+		api: "openai-responses",
+		provider: "openai",
+		baseUrl: "https://api.openai.example/v1",
 		reasoning: true,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 272000,
 		maxTokens: 128000,
 	});
+	return { ...model, compat: { ...model.compat, harmonyLeakMitigation: true } };
 }
 
 /** A tool context carrying the loop's call context as `toolCall`, the field hosts (coding-agent) declare. */

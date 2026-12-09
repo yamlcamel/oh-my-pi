@@ -29,14 +29,14 @@ function createRuntime(
 	sessionManager = SessionManager.inMemory(),
 ) {
 	authStorage = createInMemoryAuthStorage();
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	// Plain titles keep the rename lifecycle tests to one title request; the card tests opt in.
 	const settings = Settings.isolated({
 		"compaction.enabled": false,
 		"title.icons": "boring",
 		modelRoles: { tiny: `local/${DEFAULT_TINY_TITLE_LOCAL_MODEL_KEY}` },
 	});
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 	if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 	const agent = new Agent({
 		getApiKey: () => "test-key",

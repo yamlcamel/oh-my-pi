@@ -23,7 +23,7 @@ function search(
 	mode: "login" | "logout",
 	auth: OAuthSelectorAuthSource,
 	query: string,
-	options: { confirm?: boolean; disabledProviders?: readonly string[] } = {},
+	options: { confirm?: boolean; disabledProviders?: readonly string[]; providers?: OAuthProviderInfo[] } = {},
 ): { rendered: string; selected: string[] } {
 	const selected: string[] = [];
 	const term = mountOverlay(
@@ -32,6 +32,7 @@ function search(
 				mode,
 				auth,
 				...(options.disabledProviders ? { disabledProviders: options.disabledProviders } : {}),
+				...(options.providers ? { providers: options.providers } : {}),
 				onSelect: providerId => selected.push(providerId),
 				onCancel: () => {},
 			}),
@@ -47,21 +48,24 @@ function search(
 	}
 }
 
-/** Auth with a stored OpenCode Go key. */
-const storedOpencodeGo = {
-	credentials: { has: (providerId: string) => providerId === "opencode-go" },
+/** Auth with a stored Cursor key. */
+const storedCursor = {
+	credentials: { has: (providerId: string) => providerId === "cursor" },
 	keys: {
-		source: (providerId: string) => (providerId === "opencode-go" ? { kind: "api_key", concrete: true } : undefined),
+		source: (providerId: string) => (providerId === "cursor" ? { kind: "api_key", concrete: true } : undefined),
 	},
 } as unknown as OAuthSelectorAuthSource;
 
 describe("OAuth selector", () => {
 	it("fuzzy-filters overflowing provider lists from typed input", () => {
-		const providers = getOAuthProviders();
-		expect(providers.length).toBeGreaterThan(10);
-		const target = providers.find(provider => provider.available && provider.id === "vllm")!;
+		const providers: OAuthProviderInfo[] = Array.from({ length: 12 }, (_, i) => ({
+			id: `vendor-${i}`,
+			name: `Vendor ${i}`,
+			available: true,
+		}));
+		const target = providers[7]!;
 
-		const { rendered, selected } = search("login", authStorage, target.id, { confirm: true });
+		const { rendered, selected } = search("login", authStorage, target.id, { confirm: true, providers });
 		expect(rendered).toContain(target.name);
 		expect(rendered).toContain(target.id);
 		expect(selected).toEqual([target.id]);
@@ -135,38 +139,31 @@ describe("OAuth selector", () => {
 			credentials: { has: (_providerId: string) => false },
 			keys: {
 				source: (providerId: string) =>
-					providerId === "opencode-go" || providerId === "opencode-zen"
+					providerId === "cursor" || providerId === "github-copilot"
 						? { kind: "api_key", concrete: true }
 						: undefined,
 			},
 		} as unknown as OAuthSelectorAuthSource;
-		const { rendered, selected } = search("logout", auth, "opencode-go", { confirm: true });
+		const { rendered, selected } = search("logout", auth, "cursor", { confirm: true });
 		expect(rendered).toContain("No stored provider credentials to log out");
 		expect(selected).toEqual([]);
 	});
 
 	it("offers stored providers as logout targets", () => {
-		const { rendered, selected } = search("logout", storedOpencodeGo, "opencode-go", { confirm: true });
-		expect(rendered).toContain("OpenCode Go");
+		const { rendered, selected } = search("logout", storedCursor, "cursor", { confirm: true });
+		expect(rendered).toContain("Cursor");
 		expect(rendered).toContain("logged in");
-		expect(selected).toEqual(["opencode-go"]);
+		expect(selected).toEqual(["cursor"]);
 	});
 
 	it.each([
 		// A disabled provider stays hidden from login even when searched.
-		["login", "vllm", "vllm", false],
-		// So does an alias login whose storeCredentialsAs target is disabled.
-		[
-			"login",
-			"openai-codex",
-			getOAuthProviders().find(p => p.storeCredentialsAs === "openai-codex" && p.id !== "openai-codex")!.id,
-			false,
-		],
+		["login", "cursor", "cursor", false],
 		// A disabled provider with stored credentials can still be logged out of.
-		["logout", "opencode-go", "opencode-go", true],
+		["logout", "cursor", "cursor", true],
 	] as const)("with %s disabled, %s lists %s: %p", (mode, disabled, query, listed) => {
 		const name = getOAuthProviders().find(provider => provider.id === query)!.name;
-		const auth = mode === "logout" ? storedOpencodeGo : authStorage;
+		const auth = mode === "logout" ? storedCursor : authStorage;
 		expect(search(mode, auth, query, { disabledProviders: [disabled] }).rendered.includes(name)).toBe(listed);
 	});
 });

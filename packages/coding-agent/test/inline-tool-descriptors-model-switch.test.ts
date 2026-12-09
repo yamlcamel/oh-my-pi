@@ -9,9 +9,9 @@ import { LeanSessionKit } from "./helpers/sdk-lean-session";
 // `inlineToolDescriptors: auto` inlines descriptors (and strips them from the provider schemas) only for
 // Gemini. Switching away mid-session must restore schema descriptions, or upstreams reject the request (#14200).
 describe("inline tool descriptors across model switches", () => {
-	const gemini = getBundledModel("google", "gemini-3-pro-preview");
-	const glm = getBundledModel("opencode-go", "glm-5.3-flash");
-	const kit = new LeanSessionKit("pi-inline-descriptors-switch-", { keys: ["google", "opencode-go"] });
+	const gemini = getBundledModel("github-copilot", "gemini-3-pro-preview");
+	const glm = getBundledModel("github-copilot", "gpt-5.2");
+	const kit = new LeanSessionKit("pi-inline-descriptors-switch-", { keys: ["github-copilot"] });
 	afterAll(() => kit[Symbol.asyncDispose]());
 	const start = (settings: Settings, options: Partial<CreateAgentSessionOptions> = {}) =>
 		kit.start({ settings, model: gemini, toolNames: ["read"], ...options });

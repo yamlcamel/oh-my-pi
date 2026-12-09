@@ -20,12 +20,12 @@ const PAYLOAD_ERROR_MESSAGE =
 	"413 request body exceeds the configured payload limit (type=invalid_request_error param=request_too_large)";
 const NO_PROGRESS_FRAGMENT = "Compaction freed too little context to make progress";
 const BARE_413 = "413 status code (no body)";
-const PRIMARY = "anthropic/claude-sonnet-4-5";
+const PRIMARY = "github-copilot/claude-sonnet-4.5";
 const RECOVERED = "recovered on configured fallback";
 const NOTICE_SOURCE = "compaction";
 
-const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
-if (!fallbackModel) throw new Error("Expected bundled openai fallback model to exist");
+const fallbackModel = getBundledModel("cursor", "gpt-5.5");
+if (!fallbackModel) throw new Error("Expected bundled fallback model to exist");
 const FALLBACK = `${fallbackModel.provider}/${fallbackModel.id}`;
 const CHAIN_SETTINGS = {
 	"retry.baseDelayMs": 5,
@@ -47,8 +47,8 @@ describe("AgentSession payload-rejection 413 handling", () => {
 
 	beforeAll(async () => {
 		authStorage = await AuthStorage.create(":memory:");
-		authStorage.keys.setRuntime("anthropic", "test-key");
-		authStorage.keys.setRuntime("openai", "openai-test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
+		authStorage.keys.setRuntime("cursor", "cursor-test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -84,8 +84,8 @@ describe("AgentSession payload-rejection 413 handling", () => {
 			},
 			emitBeforeAgentStart: async () => undefined,
 		};
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!bundled) throw new Error("Expected built-in anthropic model to exist");
+		const bundled = getBundledModel("github-copilot", "claude-sonnet-4.5");
+		if (!bundled) throw new Error("Expected built-in model to exist");
 		const model = {
 			...bundled,
 			contextWindow,
@@ -161,8 +161,8 @@ describe("AgentSession payload-rejection 413 handling", () => {
 			role: "assistant",
 			content: [{ type: "text", text: "" }],
 			api: "anthropic-messages",
-			provider: "anthropic",
-			model: "claude-sonnet-4-5",
+			provider: "github-copilot",
+			model: "claude-sonnet-4.5",
 			stopReason: "error",
 			...(errorStatus === undefined ? {} : { errorStatus }),
 			errorMessage,
@@ -217,14 +217,14 @@ describe("AgentSession payload-rejection 413 handling", () => {
 		} = {},
 	) {
 		const requested: string[] = [];
-		const primaryMock = createMockModel({ id: "claude-sonnet-4-5", provider: "anthropic" });
+		const primaryMock = createMockModel({ id: "claude-sonnet-4.5", provider: "github-copilot" });
 		const fallbackMock = createMockModel({ id: fallbackModel.id, provider: fallbackModel.provider });
 		await createSession(opts.window ?? 200_000, {
 			seed: opts.seed,
 			initialMessages: opts.initialMessages,
 			settings: opts.settings,
 			streamFn: (model, context, options) => {
-				const isPrimary = model.provider === "anthropic";
+				const isPrimary = model.provider === "github-copilot";
 				const mock = isPrimary ? primaryMock : fallbackMock;
 				mock.push(isPrimary ? replies[Math.min(requested.length, replies.length - 1)] : { content: [RECOVERED] });
 				requested.push(`${model.provider}/${model.id}`);
@@ -514,7 +514,7 @@ describe("AgentSession payload-rejection 413 handling", () => {
 		});
 
 		expect(r.fallbacks).toHaveLength(0);
-		expect(r.requested.every(m => m.startsWith("anthropic/"))).toBe(true);
+		expect(r.requested.every(m => m.startsWith("github-copilot/"))).toBe(true);
 		expect(r.starts.filter(s => s.reason === "overflow").length).toBeGreaterThanOrEqual(1);
 		expect(payload413(r.notices)).toHaveLength(0);
 	});

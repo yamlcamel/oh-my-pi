@@ -9,7 +9,7 @@ import type { SearchProviderId, SearchResponse } from "../types";
  *
  * `authStorage` is the **only** credential source providers may consult.
  * Opening a sibling SQLite handle or calling provider-direct refresh helpers
- * (e.g. `refreshOpenAICodexToken`, `refreshGoogleCloudToken`) is prohibited:
+ * is prohibited:
  * it races the broker's per-credential refresh and POSTs the broker sentinel
  * (`REMOTE_REFRESH_SENTINEL`) to the upstream token endpoint, which classifies
  * as `invalid_grant` and disables the row.
@@ -38,7 +38,7 @@ export interface SearchParams {
 	 * Providers MUST interpret this as a pure time filter. Providers MUST NOT
 	 * use recency as an implicit signal to change topic scope, content domain,
 	 * or ranking strategy. If a provider API couples temporal filtering with
-	 * other dimensions (e.g. Tavily's `topic=news`), the provider implementation
+	 * other dimensions (such as a news topic), the provider implementation
 	 * is responsible for decoupling them before calling the upstream API.
 	 *
 	 * Providers that do not support temporal filtering MUST ignore this field
@@ -54,9 +54,6 @@ export interface SearchParams {
 	maxOutputTokens?: number;
 	numSearchResults?: number;
 	temperature?: number;
-	googleSearch?: Record<string, unknown>;
-	codeExecution?: Record<string, unknown>;
-	urlContext?: Record<string, unknown>;
 	/**
 	 * The single source of truth for credentials. Providers MUST consult this
 	 * handle exclusively (`getApiKey` for bearer-style auth, `getOAuthAccess`
@@ -100,27 +97,12 @@ export abstract class SearchProvider {
 	/**
 	 * Returns `true` when this provider should run when the user explicitly
 	 * selects it, even if {@link isAvailable} would reject it for the auto
-	 * chain. Providers with an unauthenticated fallback kept out of the auto
-	 * chain (e.g. Perplexity's anonymous ask endpoint) override this so explicit
-	 * selection still routes through it rather than failing.
+	 * chain.
 	 *
 	 * Defaults to mirroring {@link isAvailable}.
 	 */
 	isExplicitlyAvailable(authStorage: AuthStorage, model?: Model<Api>): Promise<boolean> | boolean {
 		return this.isAvailable(authStorage, model);
-	}
-
-	/**
-	 * Whether a search now would reach a third party without a credential or
-	 * endpoint the user configured: a public MCP, an anonymous API tier, or a
-	 * scraped search page. With `providers.webKeyless` off, `web_search` skips
-	 * such candidates unless the request names the model itself.
-	 *
-	 * Defaults to `false`, which holds for providers that only run on the
-	 * user's own credential; every provider with a keyless path MUST override it.
-	 */
-	isKeyless(_authStorage: AuthStorage, _model?: Model<Api>): Promise<boolean> | boolean {
-		return false;
 	}
 
 	/**

@@ -23,7 +23,7 @@ const transcriptToolCallIds = (session: AgentSession, keepInFlightToolCalls: boo
 
 function setup() {
 	const mock = createMockModel({
-		provider: "anthropic",
+		provider: "github-copilot",
 		responses: [{ content: [{ type: "toolCall", id: "live", name: "probe", arguments: {} }] }, { content: ["done"] }],
 	});
 	const history: Message[] = [

@@ -29,8 +29,8 @@ function bundled(provider: GeneratedProvider, id: string): Model<Api> {
 	return model;
 }
 
-const anthropic = (id: string) => bundled("anthropic", id);
-const sonnet = () => anthropic("claude-sonnet-4-5");
+const copilot = (id: string) => bundled("github-copilot", id);
+const sonnet = () => copilot("claude-sonnet-4.5");
 const ref = (model: Model<Api>) => `${model.provider}/${model.id}`;
 const tinySettings = (model: Model<Api>) => Settings.isolated({ modelRoles: { tiny: ref(model) } });
 
@@ -87,7 +87,7 @@ describe("title generator", () => {
 
 		const title = await generateSessionTitle(
 			"Investigate the resolver",
-			registry([localModel, anthropic("claude-haiku-4-5")]),
+			registry([localModel, copilot("claude-haiku-4.5")]),
 			tinySettings(localModel),
 		);
 
@@ -127,29 +127,6 @@ describe("title generator", () => {
 			content: [{ type: "text", text: "Local Title" }],
 		});
 		expect(reports[0]?.message.usage.totalTokens).toBe(0);
-	});
-
-	it("prefills the title marker as a trailing assistant turn for Ollama-hosted models", async () => {
-		// LFM2.5's Ollama template opens a reasoning channel regardless of the disable flag; the gate comes from
-		// the rule-owned host flag, not the API (Ollama serves the OpenAI Responses API).
-		const model = buildModel({
-			id: "lfm2.5:2.6b",
-			name: "LFM2.5 2.6B",
-			api: "openai-responses",
-			provider: "ollama",
-			baseUrl: "http://127.0.0.1:11434/v1",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 32_768,
-			maxTokens: 8_192,
-		});
-		const complete = mockComplete("<title>Fix login button</title>");
-
-		expect(await titleWith(model, "the login button is broken on mobile")).toBe("Fix login button");
-		const messages = complete.mock.calls[0]![1].messages;
-		expect(messages.map(message => message.role)).toEqual(["user", "assistant"]);
-		expect(messages.at(-1)?.content).toEqual([{ type: "text", text: "<title>" }]);
 	});
 
 	const scratchpad = "Thinking process:\n<title>Wrong internal scratchpad</title>\n";
@@ -196,25 +173,25 @@ describe("title generator", () => {
 		["none sentinel", "sonnet", "<title>none</title>", null],
 		["self-closing <title/>", "sonnet", "<title/>", null],
 		["bare <title>", "sonnet", "<title>", null],
-		["markerless plain sentence", "deepseek", "Fix login button on mobile", "Fix login button on mobile"],
-		["markerless prose preamble (Here's)", "deepseek", "Here's a thinking process:", null],
-		["markerless prose preamble (Thinking)", "deepseek", "Thinking process:", null],
-		["markerless prose preamble (Reasoning)", "deepseek", "Reasoning process:", null],
-		["markerless title naming a <think> tag", "deepseek", "Fix <think> tag parsing", "Fix <think> tag parsing"],
+		["markerless plain sentence", "kimi", "Fix login button on mobile", "Fix login button on mobile"],
+		["markerless prose preamble (Here's)", "kimi", "Here's a thinking process:", null],
+		["markerless prose preamble (Thinking)", "kimi", "Thinking process:", null],
+		["markerless prose preamble (Reasoning)", "kimi", "Reasoning process:", null],
+		["markerless title naming a <think> tag", "kimi", "Fix <think> tag parsing", "Fix <think> tag parsing"],
 		[
 			"markerless title naming a ```thinking fence",
-			"deepseek",
+			"kimi",
 			"Fix ```thinking fence parsing",
 			"Fix ```thinking fence parsing",
 		],
 		[
 			"unclosed <title> from truncation",
-			"deepseek",
+			"kimi",
 			"<title>Refactor API client error handling",
 			"Refactor API client error handling",
 		],
 	] as const)("parses a %s reply (%s)", async (_shape, family, reply, expected) => {
-		const model = family === "sonnet" ? sonnet() : bundled("deepseek", "deepseek-v4-pro");
+		const model = family === "sonnet" ? sonnet() : copilot("kimi-k3");
 		const complete = mockComplete(reply);
 
 		expect(await titleWith(model, "I have a quick question about the login button")).toBe(expected);
@@ -252,7 +229,7 @@ describe("title generator", () => {
 	it.each(["<title>none</title>", "<title/>", '<title>"None."</title>'])(
 		"stops before the next paid model when the first model declines with %s",
 		async reply => {
-			const primary = anthropic("claude-haiku-4-5");
+			const primary = copilot("claude-haiku-4.5");
 			const fallback = sonnet();
 			const complete = mockComplete(model =>
 				textReply(model.id === primary.id ? reply : "<title>Unwanted fallback title</title>"),
@@ -274,7 +251,7 @@ describe("title generator", () => {
 		["an empty reply", []],
 		["a reply cut off after an opening <title>", [{ type: "text", text: "<title>" }]],
 	])("tries the next title model after %s", async (_shape, primaryContent) => {
-		const primary = anthropic("claude-haiku-4-5");
+		const primary = copilot("claude-haiku-4.5");
 		const fallback = sonnet();
 		const complete = mockComplete(model =>
 			model.id === primary.id
@@ -320,7 +297,7 @@ describe("title generator", () => {
 	});
 
 	it("stops title fallback traversal after cancellation", async () => {
-		const primary = anthropic("claude-haiku-4-5");
+		const primary = copilot("claude-haiku-4.5");
 		const fallback = sonnet();
 		const controller = new AbortController();
 		let apiKeyCalls = 0;
@@ -380,9 +357,9 @@ describe("title generator", () => {
 	});
 
 	it("resolves the model roles in precedence order: tiny -> commit -> smol", async () => {
-		const tiny = anthropic("claude-haiku-4-5");
+		const tiny = copilot("claude-haiku-4.5");
 		const commit = sonnet();
-		const smol = anthropic("claude-opus-4-8");
+		const smol = copilot("claude-opus-4.8");
 		const complete = mockComplete("<title>Test Title</title>");
 
 		for (const [roles, expected] of [
@@ -409,7 +386,18 @@ describe("title generator", () => {
 	});
 
 	it("preserves routed current-model title fallback for distinct @upstream routes", async () => {
-		const base = bundled("openrouter", "google/gemini-3.5-flash");
+		const base = buildModel({
+			id: "google/gemini-3.5-flash",
+			name: "Gemini 3.5 Flash",
+			api: "openai-completions",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 8_192,
+		});
 		const route = (upstream: string) =>
 			resolveModelOverride([`openrouter/google/gemini-3.5-flash@${upstream}`], {
 				getAvailable: () => [base],
@@ -437,9 +425,9 @@ describe("title generator", () => {
 	});
 
 	it("expands appended currentModel fallbackChains without merging role chains", async () => {
-		const current = anthropic("claude-opus-4-8");
+		const current = copilot("claude-opus-4.8");
 		const currentFallback = sonnet();
-		const roleOnly = bundled("openai", "gpt-4o-mini");
+		const roleOnly = bundled("github-copilot", "gpt-4o");
 		const complete = mockComplete(model =>
 			model.id === current.id ? errorReply("Model unavailable") : textReply(`<title>From ${model.id}</title>`),
 		);
@@ -465,7 +453,7 @@ describe("title generator", () => {
 	});
 
 	it.each([true, false])("honors modelFallback=%s when the title model returns a provider error", async enabled => {
-		const smol = anthropic("claude-opus-4-8");
+		const smol = copilot("claude-opus-4.8");
 		const fallback = sonnet();
 		const complete = mockComplete(model =>
 			model.id === smol.id ? errorReply("Model unavailable") : textReply("<title>Recovered Title</title>"),

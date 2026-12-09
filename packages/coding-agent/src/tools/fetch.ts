@@ -5,10 +5,8 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import { getEnvApiKey, type ImageContent, type TextContent } from "@oh-my-pi/pi-ai";
-import { resolveApiKeyOnce } from "@oh-my-pi/pi-ai/auth-retry";
-import { resolveXaiBaseUrl, XAI_DEFAULT_BASE_URL } from "@oh-my-pi/pi-ai/providers/xai-base-url";
-import { notebookToEditableText, type ReaderRemoteBackend } from "@oh-my-pi/pi-natives";
+import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
+import { notebookToEditableText } from "@oh-my-pi/pi-natives";
 import { $env, errorMessage, formatBytes, openSqliteReader, USER_AGENT } from "@oh-my-pi/pi-utils";
 import {
 	type ArchiveFormat,
@@ -18,24 +16,17 @@ import {
 	parseArchivePathCandidates,
 	sniffArchiveFormat,
 } from "@oh-my-pi/pi-utils/ar";
-import { cfgOffline } from "../config/auxiliary-model-policy";
-import type { Settings } from "../config/settings";
 import type { ToolSession } from "../sdk";
 import { URL_SEARCH_DIR } from "../session/artifacts-dir-entries";
 import { DEFAULT_MAX_BYTES, truncateHead, truncateHeadBytes } from "./streaming-output";
 import { webpExclusionForModel } from "../utils/image-input";
 import { formatDimensionNote, resizeImage } from "../utils/image-resize";
 import { CONVERTIBLE_EXTENSIONS } from "../utils/markit";
-import { configuredFirecrawlBaseUrl, findFirecrawlApiKey } from "../web/firecrawl";
-import { findParallelApiKey } from "../web/parallel";
 import { type ReadOutput, readUrl } from "../web/read";
 import { decodeBody } from "../web/response-body";
 import type { RenderResult } from "../web/scrapers/types";
 import { finalizeOutput, MAX_BYTES } from "../web/scrapers/types";
 import { convertWithMarkit, fetchBinary } from "../web/scrapers/utils";
-import { findCredential } from "../web/search/providers/utils";
-import { xaiModelChain } from "../web/search/providers/xai";
-import { parseXUrl } from "../web/x";
 import { applyListLimit } from "./list-limit";
 import { parseTailCount } from "./path-utils";
 import { parseLineRanges } from "./line-ranges";
@@ -48,7 +39,6 @@ import { toolResult } from "./tool-result";
 import { clampTimeout } from "./tool-timeouts";
 
 import { cfgFetchEnabled, cfgToolsMaxTimeout } from "./settings";
-import { cfgProvidersFetch, cfgProvidersWebKeyless } from "../session/settings";
 
 const FETCH_DEFAULT_MAX_LINES = 300;
 // One MIME per markit converter (pdf, docx, pptx, xlsx, epub). Legacy `application/msword`,
@@ -209,86 +199,12 @@ function buildBinaryNotice(finalUrl: string, mime: string, byteLength?: number, 
 	return `[Binary content: ${mime || "application/octet-stream"}, ${size}${failure ? `; ${failure}` : ""}] ${finalUrl}`;
 }
 
-async function remoteReaderOptions(settings: Settings) {
-	const storage = settings.getStorage();
-	const provider = cfgProvidersFetch.get(settings);
-	const remote: ReaderRemoteBackend[] = [];
-	const [parallelKey, firecrawlKey, jinaCredential] = await Promise.all([
-		findParallelApiKey(storage),
-		findFirecrawlApiKey(storage),
-		findCredential(storage, getEnvApiKey("jina"), "jina"),
-	]);
-	if (parallelKey) remote.push({ kind: "parallel", apiKey: parallelKey });
-	if (firecrawlKey) remote.push({ kind: "firecrawl", apiKey: firecrawlKey, baseUrl: configuredFirecrawlBaseUrl() });
-	const jinaKey = jinaCredential?.trim() || undefined;
-	if (jinaKey || cfgProvidersWebKeyless.get(settings)) remote.push({ kind: "jina", apiKey: jinaKey });
-	const preferredIndex = remote.findIndex(({ kind }) => kind === provider);
-	if (preferredIndex > 0) remote.unshift(...remote.splice(preferredIndex, 1));
-	return { remote, preferRemote: provider !== "auto" && provider !== "local" };
-}
-
-/**
- * Settings and credentials the native reader's site handlers read: the GitHub token, the
- * `providers.fetch` preference (YouTube prefers Parallel under `auto`/`parallel`), and for X URLs
- * the resolved Grok request target.
- */
-async function siteReaderOptions(url: string, { session, signal }: RenderContext) {
+/** Site credentials the native reader's site handlers read: the GitHub token. */
+function siteReaderOptions() {
 	const siteCredentials: { site: string; token: string }[] = [];
 	const githubToken = $env.GITHUB_TOKEN || $env.GH_TOKEN;
 	if (githubToken) siteCredentials.push({ site: "github", token: githubToken });
-	const siteSettings: { key: string; value: string }[] = [
-		{ key: "providers.fetch", value: cfgProvidersFetch.get(session.settings) },
-	];
-	const x = await resolveXReader(url, session, signal);
-	if (x) {
-		siteCredentials.push({ site: "x", token: x.token });
-		siteSettings.push(
-			{ key: "x.model", value: x.model },
-			{ key: "x.provider", value: x.provider },
-			{ key: "x.baseUrl", value: x.baseUrl },
-		);
-		for (const name in x.headers) siteSettings.push({ key: `x.header.${name}`, value: x.headers[name] });
-	}
-	return { siteCredentials, siteSettings };
-}
-
-/**
- * The Grok model, bearer, base URL and extra headers for reading an X URL: the first model of
- * {@link xaiModelChain} whose credential resolves (an API key or a refreshed OAuth access token),
- * never sending official xAI OAuth credentials to a custom endpoint. Under `--offline` only models on
- * the session model's provider qualify. `undefined` for other URLs, without a model registry, without
- * usable xAI credentials, and offline when no candidate is on the session model's provider.
- */
-async function resolveXReader(url: string, session: ToolSession, signal: AbortSignal | undefined) {
-	const { settings, modelRegistry } = session;
-	if (!modelRegistry) return undefined;
-	const target = parseXUrl(url);
-	if (!target || target.kind === "unsupported") return undefined;
-	const offline = cfgOffline.get(settings);
-	const sessionProvider = session.getActiveModel?.()?.provider;
-	for (const model of xaiModelChain(modelRegistry, settings)) {
-		if (model.provider !== "xai" && model.provider !== "xai-oauth") continue;
-		if (offline && model.provider !== sessionProvider) continue;
-		const customEndpoint = model.baseUrl.replace(/\/+$/, "") !== XAI_DEFAULT_BASE_URL;
-		const origin = modelRegistry.authStorage.keys.source(model.provider)?.kind;
-		const officialOAuthCredential =
-			model.provider === "xai-oauth" &&
-			!modelRegistry.hasCommandBackedApiKey(model.provider) &&
-			(origin === "oauth" || origin === "env");
-		if (customEndpoint && officialOAuthCredential) continue;
-		try {
-			const token = await resolveApiKeyOnce(modelRegistry.resolver(model), signal);
-			if (!token) continue;
-			const baseUrl = officialOAuthCredential
-				? model.baseUrl
-				: (resolveXaiBaseUrl(model.provider, model.baseUrl, token) ?? model.baseUrl);
-			const headers = (await modelRegistry.resolveModelHeaders(model, signal)) ?? {};
-			return { token, model: model.id, provider: model.provider, baseUrl, headers };
-		} catch {
-			if (signal?.aborted) throw new ToolAbortError();
-		}
-	}
-	return undefined;
+	return { siteCredentials };
 }
 
 async function renderSqlitePayload(bytes: Uint8Array): Promise<string> {
@@ -374,8 +290,7 @@ async function renderUrl(url: string, ctx: RenderContext): Promise<FetchRenderRe
 		sites: !raw,
 		apiUserAgent: USER_AGENT,
 		nowMs: Date.now(),
-		...(!raw && (await siteReaderOptions(url, ctx))),
-		...(!raw && (await remoteReaderOptions(session.settings))),
+		...(!raw && siteReaderOptions()),
 		timeoutMs: timeout * 1000,
 		signal,
 		fetch: session.fetch,

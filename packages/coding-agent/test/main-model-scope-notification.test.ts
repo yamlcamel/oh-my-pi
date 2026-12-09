@@ -25,7 +25,7 @@ import { createTestSession, type TestSessionContext } from "./utilities";
 import { initTheme } from "../src/ui/theme/service";
 
 function scopedModel(id: string): ScopedModel {
-	const base = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const base = getBundledModel("github-copilot", "claude-sonnet-4.5");
 	if (!base) throw new Error("expected bundled Anthropic model");
 	return { model: { ...base, id }, explicitThinkingLevel: false };
 }

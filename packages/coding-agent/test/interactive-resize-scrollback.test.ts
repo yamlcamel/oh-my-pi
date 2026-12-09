@@ -22,7 +22,7 @@ it("live resize settings take effect on the next terminal resize", async () => {
 	const settings = Settings.isolated();
 	const session = new AgentSession({
 		agent: new Agent({
-			initialState: { model: getTestModel("anthropic"), systemPrompt: ["Test"], tools: [], messages: [] },
+			initialState: { model: getTestModel("github-copilot"), systemPrompt: ["Test"], tools: [], messages: [] },
 		}),
 		sessionManager: SessionManager.create(dir.path(), dir.path()),
 		settings,

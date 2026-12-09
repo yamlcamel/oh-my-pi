@@ -12,7 +12,7 @@ import {
 } from "@oh-my-pi/pi-ai/registry/oauth";
 import { diskAuthFixture } from "./helpers/uai1";
 
-const PROVIDER = "anthropic";
+const PROVIDER = "github-copilot";
 const REASON = "paused for now";
 
 describe("a provider disabled in its auth rules", () => {
@@ -57,7 +57,7 @@ describe("a provider disabled in its auth rules", () => {
 
 	test("refuses a request even when the caller passes a key, naming the reason", async () => {
 		disable();
-		const model = getBundledModel(PROVIDER, "claude-haiku-4-5");
+		const model = getBundledModel(PROVIDER, "claude-haiku-4.5");
 		const outcome = await complete(model, { messages: [] }, { apiKey: "sk-direct" }).then(
 			message => message.errorMessage,
 			(error: unknown) => (error instanceof Error ? error.message : String(error)),

@@ -1,35 +1,22 @@
-import { type AuthStorage, type OAuthAccess, withOAuthAccess } from "@oh-my-pi/pi-ai";
-import { getProxyForUrl, wrapFetchForProxy } from "@oh-my-pi/pi-ai/utils/proxy";
-import { CODEX_BASE_URL, getCodexAccountId, OPENAI_HEADERS } from "@oh-my-pi/pi-catalog/wire/codex";
-import { getCodexClientVersion } from "@oh-my-pi/pi-catalog/wire/codex-version";
+import type { AuthStorage } from "@oh-my-pi/pi-ai";
+import { getProxyForUrl } from "@oh-my-pi/pi-ai/utils/proxy";
 import { LiveWebRtcPeer } from "@oh-my-pi/pi-natives";
 import { toError } from "@oh-my-pi/pi-utils";
 import type { ScopeLike } from "../config/registry";
 import { resolveConfigValue } from "../config/resolve-config-value";
-import { generateCodexAttestation } from "./attestation";
-import {
-	buildLiveSessionPayload,
-	buildLiveSessionUpdate,
-	type LiveClientMessage,
-	type LiveServerEvent,
-	parseLiveServerEvent,
-} from "./protocol";
+import { buildLiveSessionUpdate, type LiveClientMessage, type LiveServerEvent, parseLiveServerEvent } from "./protocol";
 import { cfgLiveApiKey, cfgLiveEndpoint } from "./settings";
 
-const SIGNALING_URL = `${CODEX_BASE_URL}/codex/realtime/calls?intent=quicksilver&architecture=avas`;
 const MAX_ERROR_BODY_LENGTH = 2_048;
 const SIDEBAND_CONNECT_ATTEMPTS = 5;
 const SIDEBAND_CONNECT_TIMEOUT_MS = 15_000;
-const LIVE_PROVIDER = "openai-codex";
-const LIVE_ORIGINATOR = "Codex Desktop";
-const LIVE_CALL_ID_PATTERN = /^rtc_[\w-]+$/;
 /** Proxy scope of a custom live endpoint: `PI_PROXY_LIVE`, else `PI_PROXY`, else the standard variables. */
 const LIVE_ENDPOINT_PROXY = "live";
 const MAX_ENDPOINT_REDIRECTS = 5;
 
 type Lifecycle = "idle" | "connecting" | "connected" | "closing" | "closed";
 
-/** A custom realtime server that replaces Codex for live calls (the `live.endpoint` setting). */
+/** The realtime server live calls use (the `live.endpoint` setting). */
 export interface LiveEndpoint {
 	/** Base URL the OpenAI Realtime WebRTC paths hang off, e.g. `http://127.0.0.1:8080/v1`. */
 	baseUrl: string;
@@ -39,8 +26,7 @@ export interface LiveEndpoint {
 
 /**
  * The custom endpoint live calls use, with `live.apiKey` resolved like other configured secrets
- * (literal, environment variable name, or `!command`); `undefined` when `live.endpoint` is empty,
- * so calls go to Codex.
+ * (literal, environment variable name, or `!command`); `undefined` when `live.endpoint` is empty.
  */
 export async function resolveLiveEndpoint(scope: ScopeLike): Promise<LiveEndpoint | undefined> {
 	const baseUrl = cfgLiveEndpoint.get(scope)?.trim();
@@ -85,8 +71,8 @@ export interface LiveTransportCallbacks {
 /** Configuration required to establish a live call. */
 export interface LiveTransportOptions {
 	authStorage: AuthStorage;
-	/** Custom realtime server; unset signals Codex with the session's ChatGPT (Codex) login. */
-	endpoint?: LiveEndpoint;
+	/** Realtime server the call signals. */
+	endpoint: LiveEndpoint;
 	sessionId: string;
 	instructions: string;
 	voice: string;
@@ -99,22 +85,6 @@ export interface LiveTransportOptions {
 	 * keeps only the sideband.
 	 */
 	sdpOffer?: string;
-}
-
-/** Extracts the server-assigned `rtc_*` call ID from a signaling Location header. */
-export function parseLiveCallId(location: string | null): string | undefined {
-	if (!location) return undefined;
-	return location
-		.split("?", 1)[0]
-		?.split("/")
-		.find(segment => LIVE_CALL_ID_PATTERN.test(segment));
-}
-
-/** Builds the Frameless Bidi sideband WebSocket URL for an accepted Codex call. */
-export function buildLiveSidebandUrl(callId: string): string {
-	const url = new URL(`https://api.openai.com/v1/live/${encodeURIComponent(callId)}`);
-	url.protocol = "wss:";
-	return url.toString();
 }
 
 /** Appends `path` to the endpoint base's path, keeping its query (`…/v1` → `…/v1/realtime`). */
@@ -152,31 +122,9 @@ export function parseLiveEndpointCallId(location: string | null): string | undef
 	}
 }
 
-/** Headers a custom endpoint receives: its own bearer key, never Codex credentials. */
+/** Headers the endpoint receives: its own bearer key. */
 export function liveEndpointHeaders(endpoint: LiveEndpoint): Record<string, string> {
 	return endpoint.apiKey ? { Authorization: `Bearer ${endpoint.apiKey}` } : {};
-}
-
-function liveSessionHeaders(
-	access: OAuthAccess,
-	sessionId: string,
-	realtimeSessionId: string,
-	attestation: string | undefined,
-): Record<string, string> {
-	const headers: Record<string, string> = {
-		Authorization: `Bearer ${access.accessToken}`,
-		"OpenAI-Alpha": "quicksilver=v2",
-		"User-Agent": `Codex Desktop/${getCodexClientVersion()}`,
-		"x-session-id": realtimeSessionId,
-		[OPENAI_HEADERS.ORIGINATOR]: LIVE_ORIGINATOR,
-		[OPENAI_HEADERS.VERSION]: getCodexClientVersion(),
-		[OPENAI_HEADERS.SESSION_ID]: sessionId,
-		[OPENAI_HEADERS.THREAD_ID]: sessionId,
-	};
-	const accountId = access.accountId ?? getCodexAccountId(access.accessToken);
-	if (accountId) headers[OPENAI_HEADERS.ACCOUNT_ID] = accountId;
-	if (attestation) headers["x-oai-attestation"] = attestation;
-	return headers;
 }
 
 function boundedErrorBody(body: string, statusText: string): string {
@@ -192,7 +140,7 @@ function abortReason(signal: AbortSignal | undefined): Error {
 }
 
 /**
- * WebRTC transport for a Frameless Bidi live session on Codex or a custom endpoint, with a native
+ * WebRTC transport for a live session on the configured endpoint, with a native
  * or caller-owned media peer.
  */
 export class LiveTransport {
@@ -201,7 +149,6 @@ export class LiveTransport {
 	readonly #label: string;
 	#peer: LiveWebRtcPeer | undefined;
 	#sdpAnswer: string | undefined;
-	readonly #realtimeSessionId = crypto.randomUUID();
 	#sideband: Bun.WebSocket | undefined;
 	#state: Lifecycle = "idle";
 	#connectPromise: Promise<void> | undefined;
@@ -213,7 +160,7 @@ export class LiveTransport {
 
 	constructor(options: LiveTransportOptions) {
 		this.#options = options;
-		this.#label = options.endpoint ? "Live endpoint" : "Codex live";
+		this.#label = "Live endpoint";
 		this.#abortListener = () => {
 			void this.close();
 		};
@@ -261,11 +208,9 @@ export class LiveTransport {
 		if (this.#state !== "connecting") throw abortReason(this.#options.signal);
 		await this.#connectSideband(signaling.sideband);
 		if (this.#state !== "connecting") throw abortReason(this.#options.signal);
-		// A custom endpoint got the bare SDP: the session configuration follows on the sideband.
-		if (this.#options.endpoint) {
-			const update = buildLiveSessionUpdate(this.#options.instructions, this.#options.voice);
-			this.#sideband?.send(JSON.stringify(update));
-		}
+		// The endpoint got the bare SDP: the session configuration follows on the sideband.
+		const update = buildLiveSessionUpdate(this.#options.instructions, this.#options.voice);
+		this.#sideband?.send(JSON.stringify(update));
 		this.#state = "connected";
 	}
 
@@ -290,59 +235,7 @@ export class LiveTransport {
 	}
 
 	async #signal(offer: string): Promise<LiveSignalingResult> {
-		if (this.#options.endpoint) return await this.#signalEndpoint(offer, this.#options.endpoint);
-		const attestation = await generateCodexAttestation();
-		return await withOAuthAccess(
-			this.#options.authStorage,
-			LIVE_PROVIDER,
-			access => this.#signalWithAccess(offer, access, attestation),
-			{
-				sessionId: this.#options.sessionId,
-				signal: this.#options.signal,
-				missingAccessMessage: "No Codex OAuth credential is available for a live call.",
-			},
-		);
-	}
-
-	async #signalWithAccess(
-		offer: string,
-		access: OAuthAccess,
-		attestation: string | undefined,
-	): Promise<LiveSignalingResult> {
-		const headers = new Headers({
-			...liveSessionHeaders(access, this.#options.sessionId, this.#realtimeSessionId, attestation),
-			Accept: "*/*",
-			"Content-Type": "application/json",
-		});
-		const fetchImpl = wrapFetchForProxy(fetch, LIVE_PROVIDER);
-		this.#options.signal?.throwIfAborted();
-		const response = await fetchImpl(SIGNALING_URL, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({
-				sdp: offer,
-				session: buildLiveSessionPayload(this.#options.instructions, this.#options.voice),
-			}),
-			signal: this.#options.signal,
-		});
-		const responseBody = await response.text();
-		if (!response.ok) {
-			const detail = boundedErrorBody(responseBody, response.statusText);
-			throw new LiveSignalingError(response.status, `Codex live signaling failed (${response.status}): ${detail}`);
-		}
-		const answer = responseBody;
-		if (!answer.trim())
-			throw new LiveSignalingError(response.status, "Codex live signaling returned an empty SDP answer");
-		const callId = parseLiveCallId(response.headers.get("location"));
-		if (!callId) {
-			throw new LiveSignalingError(response.status, "Codex live signaling returned no valid call ID");
-		}
-		const sideband = {
-			url: buildLiveSidebandUrl(callId),
-			headers: liveSessionHeaders(access, this.#options.sessionId, this.#realtimeSessionId, attestation),
-			proxyScope: LIVE_PROVIDER,
-		};
-		return { answer, sideband };
+		return await this.#signalEndpoint(offer, this.#options.endpoint);
 	}
 
 	/**

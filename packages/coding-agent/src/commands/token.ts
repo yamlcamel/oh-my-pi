@@ -12,7 +12,6 @@ import { refreshStoredManagedMcpOAuthCredential } from "../mcp/oauth-credentials
 import { isManagedMCPOAuthCredentialId, mcpOAuthCredentialProfile } from "../mcp/oauth-flow";
 import { discoverAuthStorage } from "../sdk";
 import type { AuthStorage } from "../session/auth-storage";
-import { getAvailableAuthMethods } from "../web/search/providers/perplexity-auth";
 
 async function resolveManagedMcpOAuthToken(
 	authStorage: AuthStorage,
@@ -164,21 +163,11 @@ export default class Token extends Command {
 			// Resolve the API key / token
 			let apiKey: string | undefined;
 
-			if (provider === "perplexity") {
-				const methods = await getAvailableAuthMethods(authStorage, undefined, {
-					forceRefresh: flags["force-refresh"],
-				});
-				const printable = methods.find(m => m.type === "oauth" || m.type === "api_key");
-				if (printable) {
-					apiKey = printable.type === "oauth" ? printable.access.accessToken : printable.apiKey;
-				}
-			}
-
-			if (!apiKey && managedMcpOAuth) {
+			if (managedMcpOAuth) {
 				apiKey = await resolveManagedMcpOAuthToken(authStorage, provider, {
 					forceRefresh: flags["force-refresh"],
 				});
-			} else if (!apiKey) {
+			} else {
 				apiKey = await modelRegistry.getApiKeyForProvider(provider, undefined, {
 					forceRefresh: flags["force-refresh"],
 				});

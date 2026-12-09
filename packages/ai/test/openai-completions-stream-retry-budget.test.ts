@@ -1,9 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
-import type { Model } from "@oh-my-pi/pi-ai/types";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { sseResponse, userContext } from "./helpers/tai8";
+import { completionsModel, sseResponse, userContext } from "./helpers/tai8";
 
 describe("issue #19729 - stream replay vs transport retries", () => {
 	it.each([
@@ -38,10 +36,14 @@ describe("issue #19729 - stream replay vs transport retries", () => {
 					return respond();
 				},
 			});
-			const model: Model<"openai-completions"> = {
-				...getBundledModel("deepseek", "deepseek-v4-flash"),
+			const model = completionsModel({
+				id: "reasoner",
+				provider: "custom",
 				baseUrl: `http://127.0.0.1:${server.port}/v1`,
-			};
+				reasoning: true,
+				thinking: { mode: "effort", efforts: [Effort.Low, Effort.Medium, Effort.High] },
+				compat: { thinkingFormat: "openai" },
+			});
 			const result = await streamSimple(model, userContext(), {
 				apiKey: "dummy",
 				reasoning: Effort.High,

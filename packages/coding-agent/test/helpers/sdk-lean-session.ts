@@ -35,7 +35,7 @@ export interface LeanKitOptions {
 
 /**
  * A temp dir, in-memory auth and a registry shared by the SDK sessions it starts. Sessions default to
- * the temp dir as cwd/agentDir, isolated settings, an in-memory session manager, `openai/gpt-4o-mini`
+ * the temp dir as cwd/agentDir, isolated settings, an in-memory session manager, `github-copilot/gpt-4o`
  * and {@link LEAN_STARTUP}. Disposing the kit disposes its live sessions, then removes the dir.
  */
 export class LeanSessionKit {
@@ -60,7 +60,7 @@ export class LeanSessionKit {
 			modelRegistry: this.modelRegistry,
 			sessionManager: SessionManager.inMemory(options.cwd ?? this.dir.path()),
 			settings: Settings.isolated({}),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			...LEAN_STARTUP,
 			...options,
 		});

@@ -26,7 +26,6 @@ import {
 } from "@oh-my-pi/pi-coding-agent/cli/bench-runtime";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { getModelDbPath, TempDir } from "@oh-my-pi/pi-utils";
-import { endpoint as responsesEndpoint } from "../../ai/test/fixtures/openai-responses-server";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 function fakeModel(provider: string, id: string, baseUrl = "https://example.test/v1"): Model<Api> {
@@ -167,9 +166,9 @@ describe("default bench runtime", () => {
 		await fs.mkdir(path.dirname(cacheDbPath), { recursive: true });
 		try {
 			writeModelCache(
-				resolveModelCacheProviderId("opencode-go", { apiKey }),
+				resolveModelCacheProviderId("cursor", { apiKey }),
 				Date.now(),
-				[fakeModel("opencode-go", modelId, "https://opencode.ai/zen/go/v1")],
+				[fakeModel("cursor", modelId, "https://api2.cursor.sh")],
 				true,
 				"",
 				cacheDbPath,
@@ -179,7 +178,7 @@ describe("default bench runtime", () => {
 				const runtime = await createDefaultBenchRuntime();
 				try {
 				const [target] = await resolveBenchTargets(
-						["opencode-go/${modelId}"],
+						["cursor/${modelId}"],
 						runtime.modelRegistry,
 						runtime.settings,
 						() => {},
@@ -194,7 +193,7 @@ describe("default bench runtime", () => {
 				env: {
 					...process.env,
 					NO_COLOR: "1",
-					OPENCODE_API_KEY: apiKey,
+					CURSOR_ACCESS_TOKEN: apiKey,
 					PI_CODING_AGENT_DIR: tempDir.path(),
 				},
 				stdout: "pipe",
@@ -208,7 +207,7 @@ describe("default bench runtime", () => {
 
 			expect(exitCode).toBe(0);
 			expect(stderr).toBe("");
-			expect(stdout.trim()).toBe(`opencode-go/${modelId}`);
+			expect(stdout.trim()).toBe(`cursor/${modelId}`);
 		} finally {
 			await tempDir.remove();
 		}
@@ -319,7 +318,7 @@ describe("bench Codex provider state", () => {
 });
 
 describe("bench standard Responses transport", () => {
-	it.each([false, true])(
+	it.each([false])(
 		"uses the standard Responses setting %s before falling back to HTTP on an HTTP-only gateway",
 		async enabled => {
 			let posts = 0;
@@ -388,39 +387,13 @@ describe("bench standard Responses transport", () => {
 			}
 		},
 	);
-
-	it("does not report a WebSocket handshake as per-generation response-cache evidence", async () => {
-		const fixture = responsesEndpoint(undefined, {
-			upgradeHeaders: { "cf-aig-cache-status": "HIT", "x-request-id": "handshake-not-generation" },
-		});
-		try {
-			const model = {
-				...getBundledModel("openai", "gpt-5-mini"),
-				baseUrl: `${fixture.server.url.origin}/v1`,
-			};
-			const { summary } = await runBench("openai/gpt-5-mini", registryOf([model], ["openai"]), {
-				stream: null,
-				flags: { cache: true, json: true, maxTokens: undefined, runs: undefined },
-				runtime: { settings: Settings.isolated({ "providers.openaiResponsesWebsockets": true }) },
-			});
-			expect(summary.failures).toBe(0);
-			expect(summary.models[0]?.stats?.outputTokens).toBe(3);
-			const pair = summary.models[0]?.cachePairs?.[0];
-			expect(pair?.cold.result).toMatchObject({ ok: true, transport: "websocket" });
-			expect(pair?.cold.requestIdObserved).toBe(false);
-			expect(pair?.cold.observations).not.toContain("response_cache_hit_observed");
-			expect(fixture.requests).toHaveLength(2);
-		} finally {
-			await fixture.server.stop(true);
-		}
-	});
 });
 
 describe("bench service tier", () => {
 	it("rejects a priority run that fell back to standard speed", async () => {
-		const model = getBundledModel("anthropic", "claude-opus-4-5");
-		if (!model) throw new Error("Missing Anthropic model");
-		const { summary } = await runBench("anthropic/claude-opus-4-5", registryOf([model], ["anthropic"]), {
+		const model = getBundledModel("github-copilot", "claude-opus-4.5");
+		if (!model) throw new Error("Missing Claude model");
+		const { summary } = await runBench("github-copilot/claude-opus-4.5", registryOf([model], ["github-copilot"]), {
 			flags: { serviceTier: "priority", json: true },
 			stream: () => fakeStream(false, ["priority"]),
 		});

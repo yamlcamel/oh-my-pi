@@ -47,7 +47,7 @@ describe("--no-context-files", () => {
 			Bun.write(tempDir.join("extra-claude/CLAUDE.md"), `${EXTRA_CLAUDE_MARKER}\n`),
 		]);
 		authStorage = await AuthStorage.create(tempDir.join("auth.db"));
-		authStorage.keys.setRuntime("openai", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
 	});
 
@@ -80,7 +80,7 @@ describe("--no-context-files", () => {
 			agentDir: getAgentDir(),
 			modelRegistry,
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			enableLsp: false,
 			skipPythonPreflight: true,
 		});

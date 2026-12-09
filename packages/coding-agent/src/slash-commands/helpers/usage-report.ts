@@ -2,11 +2,10 @@ import type { UsageLimit, UsageReport } from "@oh-my-pi/pi-ai";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { OAuthAccountIdentity } from "../../session/auth-storage";
 import { type AiuTotals, formatAiuCredits } from "../../session/aiu-billing";
-import { collapseSharedUsageReports, shownWindowLabel, summarizeUsageResetCredits } from "../../session/usage-display";
+import { collapseSharedUsageReports, shownWindowLabel } from "../../session/usage-display";
 import type { SlashCommandRuntime } from "../types";
 import { formatCodexUsageReportLabel, reportMatchesActiveAccount } from "./active-oauth-account";
 import { formatCoarseDuration, formatProviderName, renderAsciiBar } from "../../modes/view-model/chrome/format";
-import { oneLine } from "./reset-usage";
 import { formatRemainingOnlyTotal } from "./usage-amounts";
 import type { Settings } from "../../config/settings";
 import { usageRefreshIntervalMs } from "../../config/model-settings";
@@ -75,32 +74,6 @@ function oneLineNote(note: string): string {
 	return sanitizeText(note.replace(/[\r\n]+/g, " ").replace(/\t/g, "  "));
 }
 
-/** The saved rate-limit resets an account has banked, when it has any. */
-function formatResetLines(report: UsageReport, peers: readonly UsageReport[], nowMs: number): string[] {
-	const resets = summarizeUsageResetCredits(report.resetCredits, nowMs);
-	if (!resets || resets.bankedCount === 0) return [];
-	const email = report.metadata?.email;
-	const accountId = report.metadata?.accountId;
-	const identity = typeof email === "string" ? email : typeof accountId === "string" ? accountId : "account";
-	const label = accountLabel(report, peers, identity);
-	const availability =
-		resets.redeemableCount === resets.bankedCount ? "available" : `${resets.redeemableCount} usable now`;
-	const lines = [
-		`- ${report.provider === "openai-codex" ? label : oneLine(label)}: ${resets.bankedCount} saved rate-limit reset${resets.bankedCount === 1 ? "" : "s"} — ${availability} — /usage reset to spend`,
-	];
-	if (resets.soonestExpiry) {
-		const remaining = Date.parse(resets.soonestExpiry) - nowMs;
-		const day = resets.soonestExpiry.slice(0, 10);
-		lines.push(
-			remaining > 0 ? `  soonest expires in ${formatCoarseDuration(remaining)} (${day})` : `  expired (${day})`,
-		);
-	}
-	if (resets.redeemableCount === 0 && resets.unavailableReason) {
-		lines.push(`  unavailable: ${oneLine(resets.unavailableReason)}`);
-	}
-	return lines;
-}
-
 function renderUsageReports(
 	reports: UsageReport[],
 	nowMs: number,
@@ -125,12 +98,9 @@ function renderUsageReports(
 		}
 		for (const [reportIndex, report] of providerReports.entries()) {
 			const inUse = reportMatchesActiveAccount(report, activeAccount);
-			lines.push(...formatResetLines(report, providerReports, nowMs));
 			if (report.limits.length === 0) {
 				const email = typeof report.metadata?.email === "string" ? report.metadata.email : "account";
-				const label =
-					report.provider === "openai-codex" ? formatCodexUsageReportLabel(report, providerReports, email) : email;
-				lines.push(`- ${label}: no limits reported`);
+				lines.push(`- ${email}: no limits reported`);
 				continue;
 			}
 			for (const limit of report.limits) {

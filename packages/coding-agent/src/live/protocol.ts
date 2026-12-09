@@ -1,7 +1,7 @@
 import { isRecord } from "@oh-my-pi/pi-utils";
 
-/** Frameless Bidi model used by Codex Desktop live calls. */
-export const LIVE_MODEL = "gpt-live-1.1-codex" as const;
+/** Model label recorded on live-call transcript messages. */
+export const LIVE_MODEL = "live" as const;
 
 /** Maximum UTF-8 payload size accepted by each context append. */
 export const CONTEXT_CHUNK_BYTES = 500;
@@ -11,14 +11,6 @@ export type LiveContextChannel = "speakable" | "commentary";
 
 /** Text content item accepted by Frameless Bidi context appends. */
 export type LiveInputTextContent = { type: "input_text"; text: string };
-
-/** Session object posted alongside the SDP when opening a live call. */
-export type LiveSessionPayload = {
-	model: typeof LIVE_MODEL;
-	instructions: string;
-	audio: { output: { voice: string } };
-	delegation: { type: "client" };
-};
 
 /**
  * Session configuration a custom live endpoint receives in `session.update` once its sideband
@@ -170,16 +162,6 @@ export function parseLiveServerEvent(payload: unknown): LiveServerEvent | null {
 		default:
 			return { type: "unknown", wireType: parsed.type };
 	}
-}
-
-/** Build the session object posted in the multipart WebRTC call request. */
-export function buildLiveSessionPayload(instructions: string, voice: string): LiveSessionPayload {
-	return {
-		model: LIVE_MODEL,
-		instructions,
-		audio: { output: { voice } },
-		delegation: { type: "client" },
-	};
 }
 
 /** Build the `session.update` that configures a custom endpoint's call. */

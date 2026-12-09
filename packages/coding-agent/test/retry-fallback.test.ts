@@ -32,11 +32,10 @@ function lookup(models: Model[]): NonNullable<RetryFallbackResolutionContext["mo
 
 const bundledLookup = lookup(
 	[
-		getBundledModel("google", "gemini-3.5-flash"),
-		getBundledModel("google-vertex", "gemini-3.5-flash"),
-		getBundledModel("openrouter", "google/gemini-3.5-flash"),
-		getBundledModel("openai", "gpt-4o-mini"),
-		getBundledModel("xai-oauth", "grok-4.7"),
+		getBundledModel("github-copilot", "gemini-3.8-flash"),
+		getBundledModel("cursor", "gemini-3.8-flash"),
+		getBundledModel("github-copilot", "gpt-4o"),
+		getBundledModel("github-copilot", "grok-4.7"),
 	].filter(model => model !== undefined),
 );
 
@@ -53,26 +52,33 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("matches keys and entries by catalog identity across dotted and dashed spellings", () => {
-		const sonnet = getBundledModel("anthropic", "claude-sonnet-5-5");
-		const models = [sonnet, getBundledModel("openai", "gpt-4o-mini")].filter(model => model !== undefined);
+		const sonnet = getBundledModel("github-copilot", "claude-sonnet-4.5");
+		const models = [sonnet, getBundledModel("github-copilot", "gpt-4o")].filter(model => model !== undefined);
 		expect(models).toHaveLength(2);
 		const modelLookup = lookup(models);
-		const live = "anthropic/claude-sonnet-5-5";
+		const live = "github-copilot/claude-sonnet-4-5";
 
-		// The registry accepts the dotted key, so it must outrank the provider wildcard.
+		// The registry accepts the dotted key for the dashed selector, so it must outrank the provider wildcard.
 		const keyed = createContext(
-			{ "anthropic/*": ["openai/gpt-4o-mini:high"], "anthropic/claude-sonnet-5.5": ["openai/gpt-4o-mini"] },
+			{
+				"github-copilot/*": ["openai/gpt-4o-mini:high"],
+				"github-copilot/claude-sonnet-4.5": ["openai/gpt-4o-mini"],
+			},
 			{},
 			modelLookup,
 		);
 		const key = resolveRetryFallbackChainKey(keyed, live, sonnet);
-		expect(key).toBe("anthropic/claude-sonnet-5.5");
+		expect(key).toBe("github-copilot/claude-sonnet-4.5");
 		expect(findRetryFallbackCandidates(keyed, key!, live, sonnet).map(candidate => candidate.raw)).toEqual([
 			"openai/gpt-4o-mini",
 		]);
 
 		// A dotted entry naming the live model is the live model: never a candidate for itself.
-		const listed = createContext({ default: ["anthropic/claude-sonnet-5.5", "openai/gpt-4o-mini"] }, {}, modelLookup);
+		const listed = createContext(
+			{ default: ["github-copilot/claude-sonnet-4.5", "openai/gpt-4o-mini"] },
+			{},
+			modelLookup,
+		);
 		expect(
 			findRetryFallbackCandidates(listed, "default", live, sonnet, { allowMissingPrimary: true }).map(
 				candidate => candidate.raw,
@@ -164,14 +170,14 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("expands wildcard candidates from the current selector", () => {
-		const selector = "openrouter/google/gemini-3.5-flash";
-		const context = createContext({ "openrouter/google/*": ["google-vertex/*"] });
-		const candidates = findRetryFallbackCandidates(context, "openrouter/google/*", selector);
+		const selector = "cursor/gemini-3.8-flash";
+		const context = createContext({ "cursor/*": ["github-copilot/*"] });
+		const candidates = findRetryFallbackCandidates(context, "cursor/*", selector);
 		expect(candidates).toEqual([
 			{
-				raw: "google-vertex/gemini-3.5-flash",
-				provider: "google-vertex",
-				id: "gemini-3.5-flash",
+				raw: "github-copilot/gemini-3.8-flash",
+				provider: "github-copilot",
+				id: "gemini-3.8-flash",
 				thinkingLevel: undefined,
 			},
 		]);
@@ -184,23 +190,23 @@ describe("retry fallback selector resolution", () => {
 		expect(entries.map(entry => parseRetryFallbackSelector(entry, context.modelLookup)?.thinkingLevel)).toEqual([
 			...expected,
 		]);
-		const candidates = findRetryFallbackCandidates(context, "default", "xai-oauth/grok-4.7:high");
+		const candidates = findRetryFallbackCandidates(context, "default", "github-copilot/grok-4.7:high");
 		expect(candidates.map(candidate => candidate.raw)).toEqual(entries);
 		expect(candidates.map(candidate => candidate.thinkingLevel)).toEqual([...expected]);
 	});
 
 	it("matches an auto-keyed primary at any effort without demoting it behind a fixed effort", () => {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected bundled model claude-sonnet-4-5");
-		const auto = "anthropic/claude-sonnet-4-5:auto";
-		const low = "anthropic/claude-sonnet-4-5:low";
+		const auto = "github-copilot/claude-sonnet-4.5:auto";
+		const low = "github-copilot/claude-sonnet-4.5:low";
 		const context = createContext({
 			[auto]: ["openai/gpt-4o-mini"],
 			[low]: ["google/gemini-3.5-flash"],
 		});
 		expect(resolveRetryFallbackChainKey(context, auto, model)).toBe(auto);
 		expect(resolveRetryFallbackChainKey(context, low, model)).toBe(low);
-		expect(resolveRetryFallbackChainKey(context, "anthropic/claude-sonnet-4-5:high", model)).toBe(auto);
+		expect(resolveRetryFallbackChainKey(context, "github-copilot/claude-sonnet-4.5:high", model)).toBe(auto);
 	});
 
 	it("inherits the default chain only for chat roles and preserves explicit empty kind chains", () => {
@@ -216,8 +222,8 @@ describe("retry fallback selector resolution", () => {
 		expect(expanded.web).toBeUndefined();
 	});
 
-	const gemini = getBundledModel("google", "gemini-3.5-flash");
-	const base = "google/gemini-3.5-flash";
+	const gemini = getBundledModel("github-copilot", "gemini-3.8-flash");
+	const base = "github-copilot/gemini-3.8-flash";
 	const low = `${base}:low`;
 	const high = `${base}:high`;
 	const max = `${base}:max`;
@@ -256,9 +262,9 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("keeps a role's chain when the live effort differs from the role's explicit effort (#13789)", () => {
-		const model = getBundledModel("xai-oauth", "grok-4.7");
-		const high = "xai-oauth/grok-4.7:high";
-		const xhigh = "xai-oauth/grok-4.7:xhigh";
+		const model = getBundledModel("github-copilot", "grok-4.7");
+		const high = "github-copilot/grok-4.7:high";
+		const xhigh = "github-copilot/grok-4.7:xhigh";
 
 		// A spawn `effort` or `/thinking` moved the session off the role's effort.
 		const roleOnly = createContext({ task: ["openai/gpt-4o-mini"] }, { task: high });
@@ -280,26 +286,26 @@ describe("retry fallback selector resolution", () => {
 	});
 
 	it("does not adopt a model-kind role's chain for a chat session on the same model", () => {
-		const model = getBundledModel("google", "gemini-3.8-flash");
-		const webModel = getBundledModel("web", "parallel");
+		const model = getBundledModel("github-copilot", "gemini-3.8-flash");
+		const webModel = getBundledModel("web", "hosted");
 		if (!model || !webModel) throw new Error("Expected bundled Gemini and web-search test models");
-		const live = "google/gemini-3.8-flash:medium";
+		const live = "github-copilot/gemini-3.8-flash:medium";
 		const models = [model, webModel];
 		const roleModels: Record<string, string> = {
-			web: "google/gemini-3.8-flash:minimal",
+			web: "github-copilot/gemini-3.8-flash:minimal",
 			task: live,
 		};
 		const withWebChain = (chains: RetryFallbackResolutionContext["chains"]) =>
 			createContext(chains, roleModels, lookup(models));
 
 		// `web` owns the live model at a different effort; its chain is search providers.
-		const webOnly = withWebChain({ web: ["web/parallel"] });
+		const webOnly = withWebChain({ web: ["web/hosted"] });
 		expect(resolveRetryFallbackChainKey(webOnly, live, model)).toBeUndefined();
 
 		// A matching chat role or `default` is still found past the kind role.
-		const withTask = withWebChain({ web: ["web/parallel"], task: ["google/gemini-3.5-flash"] });
+		const withTask = withWebChain({ web: ["web/hosted"], task: ["google/gemini-3.5-flash"] });
 		expect(resolveRetryFallbackChainKey(withTask, live, model)).toBe("task");
-		const withDefault = withWebChain({ web: ["web/parallel"], default: ["google/gemini-3.5-flash"] });
+		const withDefault = withWebChain({ web: ["web/hosted"], default: ["google/gemini-3.5-flash"] });
 		expect(resolveRetryFallbackChainKey(withDefault, live, model)).toBe("default");
 
 		// A web-search caller names its role explicitly and keeps its own chain.
@@ -307,41 +313,8 @@ describe("retry fallback selector resolution", () => {
 	});
 });
 
-describe("retry fallback route validation", () => {
-	it("accepts upstream-pinned keys and entries without credentials or the full catalog but warns for unknown models", () => {
-		const model = getBundledModel("openrouter", "qwen/qwen3-coder");
-		if (!model) throw new Error("Expected bundled OpenRouter test model");
-		const models = [model];
-		const registry = {
-			find: (provider: string, id: string) => resolveProviderModelReference(provider, id, models),
-			hasProvider: (provider: string) => provider === "openrouter",
-			getProviderModels: (provider: string) => models.filter(candidate => candidate.provider === provider),
-			getAll: (): Model[] => {
-				throw new Error("Route validation must not compose the full catalog");
-			},
-		};
-		const pinned = "openrouter/qwen/qwen3-coder:exacto@cerebras";
-		const unknown = "openrouter/unknown-model:exacto@cerebras";
-		const settings = Settings.isolated({
-			"retry.fallbackChains": {
-				[pinned]: [],
-				[unknown]: [],
-				default: [pinned, "openrouter/qwen/qwen3-coder:high@cerebras", unknown],
-			},
-		});
-		const warnings: string[] = [];
-
-		validateRetryFallbackChains(settings, registry, warning => warnings.push(warning));
-
-		expect(warnings).toEqual([
-			`retry.fallbackChains key references unknown model: ${unknown}`,
-			`Fallback chain for role 'default' references unknown model: ${unknown}`,
-		]);
-	});
-});
-
 describe("retry fallback kind-role validation", () => {
-	const chatModel = getBundledModel("openai", "gpt-4o-mini");
+	const chatModel = getBundledModel("github-copilot", "gpt-4o");
 	if (!chatModel) throw new Error("Expected bundled OpenAI test model");
 	const judgeModel: Model = { ...chatModel, id: "test-judge", name: "Test Judge", kind: "judge" };
 	const imageModel: Model = { ...chatModel, id: "test-image", name: "Test Image", kind: "image" };

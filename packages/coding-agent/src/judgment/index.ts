@@ -18,45 +18,27 @@ import {
 	resolveTelemetry,
 } from "@oh-my-pi/pi-agent-core";
 import {
-	type Answer,
 	type AssistantMessage,
-	type BoxEdges,
 	chatTextBackend,
-	checkBoxQuestions,
-	createNativeJudge,
-	idMap,
 	type ImageContent,
-	isGatewayCredentialsExhausted,
-	isJudgmentApi,
-	judgmentImagesWithin,
-	nativeJudgmentImageBounds,
-	nativeJudgmentSupportsBoxes,
-	nativeJudgmentSupportsImages,
 	type Judge,
 	type JudgeOptions,
-	type JudgmentGatewayRoute,
 	type JudgmentRequest,
 	type JudgmentResult,
 	type Model,
-	type NativeJudge,
-	type Question,
 	type Questions,
 	type TextBackend,
 	type TextCompletion,
 	type TextPrompt,
 	TextJudge,
-	TYPESAFE_PROVIDER,
 	tokenUsage,
 	type Usage,
 } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { isEmbeddedImageContent } from "@oh-my-pi/pi-ai/images/shared";
 import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
-import type { JudgmentImageInput } from "@oh-my-pi/pi-catalog/compat/judgment-images";
-import { calculateCost, getModelPricingStatus } from "@oh-my-pi/pi-catalog/models";
 import { logger, prompt, untilAborted } from "@oh-my-pi/pi-utils";
 import { normalizeModelContextImages } from "../utils/image-loading";
-import { type FittedImage, fitImage } from "../utils/image-resize";
 import { cfgNoJudge, cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
 import { cfgJudgmentAttemptTimeoutMs } from "../config/model-settings";
@@ -69,12 +51,12 @@ import {
 import { roleCandidatePool } from "../config/model-roles";
 import type { Settings } from "../config/settings";
 import type { CostGateApi } from "../session/cost-gate";
-import type { JudgmentRecord, JudgmentRecordAnswer } from "../session/session-entries";
+import type { JudgmentRecord } from "../session/session-entries";
 import { isModelUsageLedger, type ModelUsageLedger } from "../session/model-usage-journal";
 import { getTinyLocalModelSpec } from "../tiny/models";
 import localPromptTemplate from "../prompts/system/judgment-local.md" with { type: "text" };
 import { tinyModelClient } from "../tiny/title-client";
-import { type JudgmentCache, judgmentStateId, sharedJudgmentCache } from "./cache";
+import { type JudgmentCache, sharedJudgmentCache } from "./cache";
 
 export * from "./cache";
 
@@ -139,7 +121,6 @@ interface JudgmentAttempt extends Omit<JudgmentUsage, "purpose"> {
 
 interface PreparedImages {
 	images: ImageContent[];
-	fitted?: FittedImage[];
 }
 
 /**
@@ -269,7 +250,6 @@ export function kindOf(candidate: RoleChainCandidate): JudgeKind;
 export function kindOf(model: Model): JudgeKind;
 export function kindOf(value: RoleChainCandidate | Model): JudgeKind {
 	const model = "model" in value ? value.model : value;
-	if (isJudgmentApi(model.api)) return "native";
 	if (model.api === "local-inference") return "local";
 	return "online";
 }
@@ -278,7 +258,6 @@ export function kindOf(value: RoleChainCandidate | Model): JudgeKind {
 function supportsImageJudgment(model: Model): boolean {
 	switch (kindOf(model)) {
 		case "native":
-			return nativeJudgmentSupportsImages(model);
 		case "local":
 			return false;
 		case "online":
@@ -303,85 +282,14 @@ function textJudgeRoleChain(chain: RoleChainCandidate[]): RoleChainCandidate[] {
  * judge gets each image fitted into its bounds ({@link fitNativeImages}), so only its image support and
  * count cap decide; prompted chat models normalize images per model, so their image support alone decides.
  */
-function imageJudgeRoleChain(chain: RoleChainCandidate[], images: readonly ImageContent[]): RoleChainCandidate[] {
-	return textJudgeRoleChain(
-		chain.filter(candidate =>
-			kindOf(candidate) === "native"
-				? nativeTakesImages(candidate.model, images)
-				: supportsImageJudgment(candidate.model),
-		),
-	);
-}
-
-/** Whether native `model` takes `images`: image support within its count cap. Size bounds never decide; {@link fitNativeImages} fits every image into them. */
-function nativeTakesImages(model: Model, images: readonly ImageContent[]): boolean {
-	const bounds = nativeJudgmentImageBounds(model);
-	return bounds !== undefined && images.length <= (bounds.maxCount ?? images.length);
+function imageJudgeRoleChain(chain: RoleChainCandidate[]): RoleChainCandidate[] {
+	return textJudgeRoleChain(chain.filter(candidate => supportsImageJudgment(candidate.model)));
 }
 
 /** Whether `questions` include a box question, which only natives whose wire forwards them answer. */
 function asksForBoxes(questions: Questions): boolean {
 	for (const id in questions) if (questions[id].type === "box") return true;
 	return false;
-}
-
-/** {@link FittedImage.content} of an image sent as is. */
-const WHOLE_IMAGE: BoxEdges = { top: 0, bottom: 1, left: 0, right: 1 };
-
-/**
- * `images` sized into `model`'s native judgment bounds, which the API enforces by rejecting rather than
- * resizing: an image within its even share of them is sent as is, any other goes through {@link fitImage}.
- * The share splits request-wide byte and patch caps so the fitted set also fits as a whole.
- */
-async function fitNativeImages(model: Model, images: readonly ImageContent[]): Promise<FittedImage[]> {
-	const bounds = nativeJudgmentImageBounds(model);
-	if (!bounds) return images.map(image => ({ image, content: WHOLE_IMAGE }));
-	const share: JudgmentImageInput = { ...bounds };
-	if (bounds.maxTotalBytes !== undefined) {
-		share.maxBytes = Math.min(bounds.maxBytes ?? Infinity, Math.floor(bounds.maxTotalBytes / images.length));
-	}
-	if (bounds.maxTotalPatches !== undefined) {
-		share.maxTotalPatches = Math.floor(bounds.maxTotalPatches / images.length);
-	}
-	const fitted: FittedImage[] = [];
-	// Sequential on purpose: each fit decodes and re-encodes a whole image.
-	for (const image of images) {
-		fitted.push(
-			judgmentImagesWithin([image], share)
-				? { image, content: WHOLE_IMAGE }
-				: await fitImage(image, { ...share, maxPatches: share.maxTotalPatches }),
-		);
-	}
-	return fitted;
-}
-
-/**
- * `result` with each box answer re-measured on the source image its question names: Jev measures the
- * image it was sent, and padding a fit shrinks the source to {@link FittedImage.content} of it. Answers
- * are copied, never mutated, since the answer cache may share them.
- */
-function sourceBoxes<Q extends Questions>(
-	questions: Q,
-	result: JudgmentResult<Q>,
-	fitted: readonly FittedImage[],
-): JudgmentResult<Q> {
-	let answers: Record<string, Answer> | undefined;
-	for (const id in questions) {
-		const question: Question = questions[id];
-		const answer: Answer = result.answers[id];
-		if (question.type !== "box" || answer.type !== "box") continue;
-		answers ??= { ...result.answers };
-		answers[id] = { ...answer, box: unfitBox(answer.box, fitted[question.image].content) };
-	}
-	// Only box answers change, and they stay box answers.
-	return answers ? { ...result, answers: answers as JudgmentResult<Q>["answers"] } : result;
-}
-
-/** `box`, measured on a fitted canvas, measured on the source whose edges on it are `content`; edges in the padding clamp onto the source. */
-function unfitBox(box: BoxEdges, content: BoxEdges): BoxEdges {
-	const x = (edge: number) => Math.min(1, Math.max(0, (edge - content.left) / (content.right - content.left)));
-	const y = (edge: number) => Math.min(1, Math.max(0, (edge - content.top) / (content.bottom - content.top)));
-	return { top: y(box.top), bottom: y(box.bottom), left: x(box.left), right: x(box.right) };
 }
 
 function judgeRoleChain(settings: Settings, registry: ModelRegistry): RoleChainCandidate[] {
@@ -415,7 +323,7 @@ export function hasNativeJudge(settings: Settings, registry: ModelRegistry, sess
  */
 export function judgeAnswersBoxes(settings: Settings, registry: ModelRegistry, sessionModel?: Model): boolean {
 	const primary = primaryJudgeCandidate(settings, registry, sessionModel);
-	return primary !== undefined && kindOf(primary) === "native" && nativeJudgmentSupportsBoxes(primary.model);
+	return primary !== undefined && kindOf(primary) === "native";
 }
 
 /** The judge role's first candidate that no active rejection skips, as a judgment would try it. */
@@ -576,25 +484,19 @@ export class ChainJudge implements Judge {
 				);
 			}
 		}
-		checkBoxQuestions(request);
 		return this.#withCandidate(
-			async (candidateJudge, _kind, _model, prepared) => {
-				if (!prepared) return candidateJudge.judge(request, options);
-				const result = await candidateJudge.judge({ ...request, images: prepared.images }, options);
-				return prepared.fitted ? sourceBoxes(request.questions, result, prepared.fitted) : result;
-			},
+			async (candidateJudge, _kind, _model, prepared) =>
+				candidateJudge.judge(prepared ? { ...request, images: prepared.images } : request, options),
 			options,
 			request,
 			requestImages.length === 0
 				? undefined
 				: async (model, kind) => {
 						if (kind === "local") return undefined;
-						const fitted = kind === "native" ? await fitNativeImages(model, requestImages) : undefined;
 						// Judge images are not user attachments, so they keep the cap.
-						const images = fitted
-							? fitted.map(fit => fit.image)
-							: ((await normalizeModelContextImages([...requestImages], { model, autoResize: true })) ?? []);
-						return { images, fitted };
+						const images =
+							(await normalizeModelContextImages([...requestImages], { model, autoResize: true })) ?? [];
+						return { images };
 					},
 		);
 	}
@@ -804,12 +706,8 @@ export class ChainJudge implements Judge {
 		const chain = restricted ? textJudgeRoleChain(roleChain) : resolved.list;
 		const images = request?.images ?? [];
 		// A prompted model cannot locate anything, so no session fallback either.
-		if (request && asksForBoxes(request.questions)) {
-			return roleChain.filter(
-				candidate => nativeJudgmentSupportsBoxes(candidate.model) && nativeTakesImages(candidate.model, images),
-			);
-		}
-		if (images.length > 0) return withSessionFallback(imageJudgeRoleChain(roleChain, images), sessionModel, true);
+		if (request && asksForBoxes(request.questions)) return [];
+		if (images.length > 0) return withSessionFallback(imageJudgeRoleChain(roleChain), sessionModel, true);
 		if (restricted) return withSessionFallback(chain, sessionModel);
 		if (chain === this.#candidates?.chain) return this.#candidates.list;
 		const list = withSessionFallback(chain, sessionModel);
@@ -824,21 +722,6 @@ export class ChainJudge implements Judge {
 		}
 		if (!(await this.#deps.registry.getApiKey(model, this.#deps.sessionId, { signal }))) return undefined;
 		const apiKey = this.#deps.registry.resolver(model, this.#deps.sessionId);
-		if (isJudgmentApi(model.api)) {
-			const headers = await this.#deps.registry.resolveModelHeaders(model, signal);
-			const judge = createNativeJudge(model, { apiKey, headers });
-			const registry = this.#deps.registry;
-			return withCandidateSignal(
-				nativeJudge(
-					judge,
-					model,
-					this.#deps.cache,
-					attempt => this.#report(attempt),
-					route => servedCatalogModel(registry, model, route),
-				),
-				signal,
-			);
-		}
 		// Resolve metadata after getApiKey so the session-sticky credential is recorded first.
 		const metadata = this.#deps.metadataResolver?.(model.provider);
 		const backend = chatTextBackend(model, {
@@ -908,198 +791,6 @@ class LocalTextBackend implements TextBackend {
 	}
 }
 
-/** Bind native transport cancellation even when a withCandidate callback omits its call options. */
-function withCandidateSignal(judge: Judge, parent: AbortSignal | undefined): Judge {
-	return {
-		label: judge.label,
-		...(judge.supportsImages === undefined ? {} : { supportsImages: judge.supportsImages }),
-		async judge<Q extends Questions>(
-			request: JudgmentRequest<Q>,
-			options?: JudgeOptions,
-		): Promise<JudgmentResult<Q>> {
-			const signal = parent
-				? options?.signal && options.signal !== parent
-					? AbortSignal.any([parent, options.signal])
-					: parent
-				: options?.signal;
-			return judge.judge(request, { ...options, signal });
-		},
-	};
-}
-
-/** `answers` reduced to the headline values a `model_usage` entry journals. */
-function journaledAnswers(answers: Readonly<Record<string, Answer>>): Record<string, JudgmentRecordAnswer> {
-	const journaled: Record<string, JudgmentRecordAnswer> = idMap();
-	for (const id in answers) {
-		const answer = answers[id];
-		switch (answer.type) {
-			case "noul":
-				journaled[id] = answer.noul;
-				break;
-			case "choice":
-				journaled[id] = [answer.choice, answer.confidence];
-				break;
-			case "score":
-				journaled[id] = [answer.score, answer.confidence];
-				break;
-			case "box":
-				journaled[id] = [answer.box.top, answer.box.bottom, answer.box.left, answer.box.right, answer.confidence];
-				break;
-		}
-	}
-	return journaled;
-}
-
-/**
- * The priced catalog model behind a gateway-reported route: the gateway-qualified id under the requested
- * model's provider (`<gateway>/<provider>/<model>`), then the plain upstream `<provider>/<model>`.
- * Entries without known pricing are skipped (zero rates count only when the catalog declares them, e.g. a
- * free tier); `undefined` when none is priced.
- */
-function servedCatalogModel(registry: ModelRegistry, requested: Model, route: JudgmentGatewayRoute): Model | undefined {
-	const qualified = `${route.provider}/${route.model}`;
-	const references: [string, string][] = [
-		[requested.provider, qualified],
-		[route.provider, route.model],
-	];
-	for (const [provider, id] of references) {
-		const served = registry.find(provider, id);
-		if (!served) continue;
-		const pricing = getModelPricingStatus(served);
-		if (pricing !== "unknown" && pricing !== "variable") return served;
-	}
-	return undefined;
-}
-
-/**
- * Native judgment backend. Questions already answered about the same state
- * under this model come from `cache`; only the rest reach the provider (none
- * when every answer is cached). Each call reports exactly one attempt — failed
- * requests included so the ledger shows why a judgment errored — carrying the
- * state's identity and the answers the provider produced. Most judgment
- * APIs report tokens only, so a response without a billed amount is priced from
- * the catalog model (the served one when a gateway reports routing to another
- * model the catalog prices, else the requested one); a route that bills
- * (OpenRouter) keeps its reported cost. An answer a gateway routed to another
- * model is never cached. Attempts and results carry the catalog id, not the
- * wire id the judge sends.
- */
-function nativeJudge(
-	judge: NativeJudge,
-	model: Model,
-	cache: JudgmentCache | undefined,
-	report: (attempt: JudgmentAttempt) => void,
-	servedModel: (route: JudgmentGatewayRoute) => Model | undefined,
-): Judge {
-	const cacheModel = `${model.provider}/${model.id}`;
-	return {
-		label: judge.label,
-		...(judge.supportsImages === undefined ? {} : { supportsImages: judge.supportsImages }),
-		async judge<Q extends Questions>(
-			request: JudgmentRequest<Q>,
-			options?: JudgeOptions,
-		): Promise<JudgmentResult<Q>> {
-			const startedAt = Date.now();
-			const cacheRequest =
-				request.images === undefined
-					? request
-					: {
-							...request,
-							images: request.images.map(image => ({
-								...image,
-								detail: judge.effectiveImageDetail(image.detail),
-							})),
-						};
-			const cached = cache?.lookup(cacheModel, cacheRequest);
-			const known = cached?.answers ?? idMap<Answer>();
-			const pending: Questions = idMap();
-			let questions = 0;
-			let pendingCount = 0;
-			for (const id in request.questions) {
-				questions++;
-				if (known[id] !== undefined) continue;
-				pending[id] = request.questions[id];
-				pendingCount++;
-			}
-			const attempt = {
-				role: TYPESAFE_PROVIDER,
-				api: judge.api,
-				provider: judge.provider,
-				model: model.id,
-				startedAt,
-				questions,
-				cachedQuestions: questions - pendingCount,
-			};
-			// Journaled with the attempt's usage; a failed request has no answers to add.
-			const judgment: JudgmentRecord = {
-				state: cached?.stateId ?? judgmentStateId(cacheRequest),
-				answers: {},
-				...(pendingCount < questions ? { cached: questions - pendingCount } : {}),
-			};
-			let fresh: JudgmentResult | undefined;
-			// Provider round trip only; a judgment answered wholly from the cache sends nothing.
-			let duration = 0;
-			if (pendingCount > 0 || questions === 0) {
-				let partial = tokenUsage(0, 0);
-				const sentAt = Date.now();
-				try {
-					fresh = await judge.judge(
-						{
-							state: request.state,
-							questions: pending,
-							...(request.images === undefined ? {} : { images: request.images }),
-						},
-						{
-							signal: options?.signal,
-							// Each request is priced at the model its own route reports, before a split judgment sums them.
-							priceUsage: (usage, route) => calculateCost((route && servedModel(route)) ?? model, usage),
-							onPartialUsage: usage => {
-								partial = usage;
-							},
-						},
-					);
-				} catch (error) {
-					report({
-						...attempt,
-						usage: partial,
-						stopReason: isAbortOrTimeout(error) ? "aborted" : "error",
-						errorMessage: error instanceof Error ? error.message : String(error),
-						duration: Date.now() - sentAt,
-						judgment,
-					});
-					throw error;
-				}
-				duration = Date.now() - sentAt;
-				// A routed answer came from whatever model the gateway chose this time; never cache it.
-				if (cache && cached && fresh.gatewayRoute === undefined) cache.record(cacheModel, cached, pending, fresh);
-			}
-			const usage = fresh?.usage ?? tokenUsage(0, 0);
-			report({
-				...attempt,
-				usage,
-				stopReason: "stop",
-				responseModel: fresh?.model,
-				duration,
-				judgment: fresh ? { ...judgment, answers: journaledAnswers(fresh.answers) } : judgment,
-			});
-			const answers: Record<string, Answer> = idMap();
-			for (const id in request.questions) {
-				const answer = known[id] ?? fresh?.answers[id];
-				if (answer) answers[id] = answer;
-			}
-			return {
-				api: judge.api,
-				provider: judge.provider,
-				model: fresh?.model ?? model.id,
-				// Every id was answered by the cache or by `fresh`, which NativeJudge validated per question type.
-				answers: answers as JudgmentResult<Q>["answers"],
-				usage,
-				...(fresh?.gatewayRoute === undefined ? {} : { gatewayRoute: fresh.gatewayRoute }),
-			};
-		},
-	};
-}
-
 /** Why a candidate is skipped until {@link CandidateRejection.until}; rendered as `<identity> <reason> recently`. */
 interface CandidateRejection {
 	until: number;
@@ -1113,9 +804,6 @@ interface CandidateRejection {
  * the model failed, for {@link CANDIDATE_REJECTION_COOLDOWN_MS}. Else `undefined`.
  */
 function rejectionOf(error: unknown): { reason: string; cooldownMs: number } | undefined {
-	if (isGatewayCredentialsExhausted(error)) {
-		return { reason: "had no usable gateway credentials", cooldownMs: CANDIDATE_REJECTION_COOLDOWN_MS };
-	}
 	const status = AIError.status(error);
 	switch (status) {
 		case 401:

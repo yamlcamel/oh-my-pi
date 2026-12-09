@@ -8,9 +8,6 @@ import type { Database, Statement } from "bun:sqlite";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
-import { parseAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
-import { parseCloudflareCredential } from "@oh-my-pi/pi-catalog/wire/cloudflare";
-import { parseOtariCredential } from "@oh-my-pi/pi-catalog/wire/otari";
 import {
 	getAgentDbPath,
 	getDbBusyTimeoutMs,
@@ -324,24 +321,7 @@ export function matchesReplacementCredential(
 ): boolean {
 	if (!existing || existing.type !== incoming.type) return false;
 	if (incoming.type === "api_key") {
-		if (existing.type !== "api_key") return false;
-		if (existing.key === incoming.key) return true;
-		if (provider === "alibaba-token-plan") {
-			const existingToken = parseAlibabaTokenPlanCredential(existing.key)?.token;
-			const incomingToken = parseAlibabaTokenPlanCredential(incoming.key)?.token;
-			return existingToken !== undefined && existingToken === incomingToken;
-		}
-		if (provider === "otari") {
-			const existingToken = parseOtariCredential(existing.key)?.token;
-			const incomingToken = parseOtariCredential(incoming.key)?.token;
-			return existingToken !== undefined && existingToken === incomingToken;
-		}
-		if (provider === "cloudflare-ai-gateway" || provider === "cloudflare-workers-ai") {
-			const existingToken = parseCloudflareCredential(existing.key)?.token;
-			const incomingToken = parseCloudflareCredential(incoming.key)?.token;
-			return existingToken !== undefined && existingToken === incomingToken;
-		}
-		return false;
+		return existing.type === "api_key" && existing.key === incoming.key;
 	}
 	const incomingIdentifiers = extractOAuthCredentialIdentifiers(incoming);
 	const incomingIdentityKey = resolveProviderCredentialIdentityKey(

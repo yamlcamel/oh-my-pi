@@ -42,7 +42,7 @@ describe("issue #11820 prewalk into a models.yml discovery provider target", () 
 		tempDir = TempDir.createSync("pi-prewalk-discovery-");
 		authStorage = createInMemoryAuthStorage();
 		authStorage.keys.setRuntime("my-provider", "test-provider-key");
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		requestedUrls = [];
 	});
 
@@ -75,7 +75,7 @@ describe("issue #11820 prewalk into a models.yml discovery provider target", () 
 		return target && `${target.provider}/${target.id}`;
 	}
 
-	const sonnet = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const sonnet = getBundledModel("github-copilot", "claude-sonnet-4.5");
 	test.each<[string, string[], (settings: Settings) => void, string | undefined, string[]]>([
 		[
 			"arms prewalk for the configured smol role after discovery",

@@ -12,12 +12,23 @@ import type {
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
 import { classifyModel } from "@oh-my-pi/pi-catalog/compat/taxonomy";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import * as utils from "@oh-my-pi/pi-utils";
 
 type Body = Record<string, unknown>;
 
-const model = getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">;
+const model: Model<"openai-responses"> = buildModel({
+	id: "gpt-5-mini",
+	name: "GPT-5 mini",
+	api: "openai-responses",
+	provider: "openai",
+	baseUrl: "https://api.openai.com/v1",
+	reasoning: true,
+	input: ["text", "image"],
+	cost: { input: 0.25, output: 2, cacheRead: 0.025, cacheWrite: 0 },
+	contextWindow: 400_000,
+	maxTokens: 128_000,
+	compat: { statefulResponses: true },
+});
 const explicitPromptCacheModel: Model<"openai-responses"> = {
 	...model,
 	id: "gpt-5.6",
@@ -364,14 +375,6 @@ describe("openai-responses stateful chaining", () => {
 		["lets the env opt-in override model opt-out", "openai", false, "1", undefined, true],
 		["lets the call opt-in override env and model opt-outs", "custom", false, "0", true, true],
 		["lets the call opt-out override env and model opt-ins", "openai", true, "1", false, false],
-		[
-			"preserves model opt-in through OpenRouter's Responses dispatch",
-			"openrouter",
-			true,
-			undefined,
-			undefined,
-			true,
-		],
 	] as const)("%s", async (_name, provider, compatValue, envValue, callValue, enabled) => {
 		const originalFlag = utils.$flag;
 		vi.spyOn(utils, "$flag").mockImplementation((name, fallback) =>
@@ -379,7 +382,6 @@ describe("openai-responses stateful chaining", () => {
 		);
 		const endpointModel = buildModel({
 			...model,
-			api: provider === "openrouter" ? "openrouter" : "openai-responses",
 			provider,
 			baseUrl: provider === "openai" ? model.baseUrl : "https://proxy.example.com/v1",
 			compat: { statefulResponses: compatValue },

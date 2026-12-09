@@ -19,8 +19,6 @@ const RATE_LIMIT_ERROR =
 const SOCKET_CLOSE_MID_STREAM =
 	"The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
 const RETRIABLE_SERVER_ERROR = "503 service unavailable: overloaded_error";
-const CODEX_STEER_REJECTION =
-	"Codex error event: The experimental native turn lane cannot accept stateful WebSocket messages while a native turn is running. Start a new independent response.create turn instead. (code=unsupported_native_inflight_message)";
 const CREDENTIAL_NOTE = "rate-limited; switched account; retried";
 
 function resolveInitialApiKey(apiKey: ApiKey | undefined): string {
@@ -61,7 +59,7 @@ function expectRecoveredExcludedFromModelContext(sessionManager: SessionManager)
 }
 
 describe("AgentSession retry recovery", () => {
-	const harness = useSessionHarness({ anthropic: "anthropic-test-key" });
+	const harness = useSessionHarness({ "github-copilot": "copilot-test-key" });
 	beforeEach(() => {
 		vi.spyOn(envApiKey, "getEnvApiKey").mockReturnValue(undefined);
 	});
@@ -152,10 +150,10 @@ describe("AgentSession retry recovery", () => {
 	});
 
 	it("marks a recovered credential retry, emits and persists it durably, and excludes it only from model context", async () => {
-		harness.auth.keys.removeRuntime("anthropic");
-		await harness.auth.credentials.set("anthropic", [
-			{ type: "api_key", key: "anthropic-key-1" },
-			{ type: "api_key", key: "anthropic-key-2" },
+		harness.auth.keys.removeRuntime("github-copilot");
+		await harness.auth.credentials.set("github-copilot", [
+			{ type: "api_key", key: "copilot-key-1" },
+			{ type: "api_key", key: "copilot-key-2" },
 		]);
 		const mock = createMockModel({
 			responses: [{ throw: RATE_LIMIT_ERROR }, { content: ["recovered after credential switch"] }],
@@ -170,7 +168,7 @@ describe("AgentSession retry recovery", () => {
 		});
 		await prompt("Trigger account rate limit recovery");
 
-		expect(new Set(requestedKeys)).toEqual(new Set(["anthropic-key-1", "anthropic-key-2"]));
+		expect(new Set(requestedKeys)).toEqual(new Set(["copilot-key-1", "copilot-key-2"]));
 		expect(retryEndEvents).toEqual([expect.objectContaining({ success: true, attempt: 1 })]);
 		const [recoveredEntry] = errorEntries(sessionManager);
 		const successful = expectAssistantText(sessionManager, "recovered after credential switch").message;
@@ -456,28 +454,21 @@ describe("AgentSession retry recovery", () => {
 		expect(sessionManager.buildSessionContext().messages.map(message => message.role)).toEqual(["user"]);
 	});
 
-	const sonnetToGpt = { primary: sonnet(), fallback: getBundledModel("openai", "gpt-5.5")! };
-	const codex = {
-		primary: getBundledModel("openai-codex", "gpt-6-astra")!,
-		fallback: getBundledModel("openai-codex", "gpt-6.1-sol")!,
-	};
+	const sonnetToGpt = { primary: sonnet(), fallback: getBundledModel("cursor", "gpt-5.5")! };
 	const thinking: MockResponse["content"] = [{ type: "thinking", thinking: "partial plan for the edit" }];
 	const drop: MockResponse = { content: thinking, stopReason: "error", errorMessage: SOCKET_CLOSE_MID_STREAM };
 	const bareDrop: MockResponse = { stopReason: "error", errorMessage: SOCKET_CLOSE_MID_STREAM };
-	const steer: MockResponse = { content: thinking, stopReason: "error", errorMessage: CODEX_STEER_REJECTION };
 	type Route = "primary" | "fallback";
 
-	// A transport drop or Codex steering rejection after streamed reasoning says nothing about
+	// A transport drop after streamed reasoning says nothing about
 	// model health, so the first attempt replays the primary; the chain applies once that
 	// same-model retry is spent or unavailable (`maxRetries: 0`). A drop with no streamed
 	// progress switches routes immediately.
-	it.each<[string, typeof codex, MockResponse[], number, Route[]]>([
+	it.each<[string, typeof sonnetToGpt, MockResponse[], number, Route[]]>([
 		["socket drop after reasoning retries the same model", sonnetToGpt, [drop], 2, ["primary"]],
 		["second socket drop falls through to the chain", sonnetToGpt, [drop, drop], 2, ["primary", "fallback"]],
 		["socket drop with no same-model budget uses the chain", sonnetToGpt, [drop], 0, ["fallback"]],
 		["socket drop with no streamed content falls back immediately", sonnetToGpt, [bareDrop], 2, ["fallback"]],
-		["Codex steering rejection retries the same model", codex, [steer], 2, ["primary"]],
-		["Codex steering rejection with no same-model budget uses the chain", codex, [steer], 0, ["fallback"]],
 	])("%s", async (_title, models, failures, maxRetries, retryRoutes) => {
 		const routes: Record<Route, string> = {
 			primary: `${models.primary.provider}/${models.primary.id}`,

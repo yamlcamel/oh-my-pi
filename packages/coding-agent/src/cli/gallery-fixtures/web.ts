@@ -25,8 +25,8 @@ export const webFixtures: Record<string, GalleryFixture> = {
 			],
 			details: {
 				response: {
-					provider: "perplexity",
-					model: "sonar-pro",
+					provider: "anthropic",
+					model: "claude-haiku-4-5",
 					authMode: "api_key",
 					requestId: "req_a1b2c3d4e5f6",
 					answer: [
@@ -90,7 +90,7 @@ export const webFixtures: Record<string, GalleryFixture> = {
 			content: [{ type: "text", text: "Web search failed: provider returned HTTP 429 (rate limited)." }],
 			details: {
 				response: {
-					provider: "perplexity",
+					provider: "anthropic",
 					sources: [],
 				},
 				error: "Provider returned HTTP 429 (rate limited). Retry after 30s.",

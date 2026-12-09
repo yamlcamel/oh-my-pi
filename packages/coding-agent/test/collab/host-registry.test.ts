@@ -257,7 +257,7 @@ describe("collab host guest asks", () => {
 		"notifies the submitting guest when %s discards an admitted prompt",
 		async transition => {
 			const auth = await AuthStorage.create(":memory:");
-			auth.keys.setRuntime("anthropic", "test-key");
+			auth.keys.setRuntime("github-copilot", "test-key");
 			const models = new ModelRegistry(auth);
 			const manager = SessionManager.create(tmp, tmp);
 			manager.appendMessage({ role: "user", content: "Retained", timestamp: 1 });
@@ -266,7 +266,7 @@ describe("collab host guest asks", () => {
 				agent: new Agent({
 					getApiKey: () => "test-key",
 					initialState: {
-						model: getBundledModel("anthropic", "claude-sonnet-4-5")!,
+						model: getBundledModel("github-copilot", "claude-sonnet-4.5")!,
 						systemPrompt: ["Test"],
 						tools: [],
 						messages: manager.buildSessionContext().messages,

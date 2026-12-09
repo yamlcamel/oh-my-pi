@@ -45,7 +45,7 @@ describe("AgentSession.getAllToolInfos", () => {
 		const tools = [read, custom, createTool("git"), mcp("search", true), mcp("send", false), mcp("archive")];
 		const session = new AgentSession({
 			agent: new Agent({
-				initialState: { model: getBundledModel("openai", "gpt-4o-mini"), systemPrompt: ["test"], tools: [read] },
+				initialState: { model: getBundledModel("github-copilot", "gpt-4o"), systemPrompt: ["test"], tools: [read] },
 				streamFn: createMockModel().stream,
 			}),
 			sessionManager: SessionManager.inMemory(tempDir.path()),

@@ -68,11 +68,6 @@ describe("cross-API thinking-block replay into chat-completions targets", () => 
 		expectFields(replay(zai, foreign()), { reasoning_content: THOUGHT, content: "Done." });
 	});
 
-	it("keeps the OpenCode compat split between thinking on and off", () => {
-		expect(kimi.compat.whenThinking?.requiresReasoningContentForToolCalls).toBe(true);
-		expect(kimi.compat.requiresReasoningContentForToolCalls).toBe(false);
-	});
-
 	it.each<[string, Model<"openai-completions">, ResolvedOpenAICompat | undefined, unknown]>([
 		// DeepSeek still needs the schema placeholder.
 		["DeepSeek", deepseek, undefined, ""],

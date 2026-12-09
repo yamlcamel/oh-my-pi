@@ -32,11 +32,11 @@ const baseSpec: ModelSpec<"anthropic-messages"> = {
 	maxTokens: 128_000,
 };
 const fableModel = buildModel(baseSpec);
-const umansModel = buildModel({
+const gatewayModel = buildModel({
 	...baseSpec,
-	id: "umans-kimi-k2.7",
-	provider: "umans",
-	baseUrl: "https://api.code.umans.ai",
+	id: "gateway-model",
+	provider: "anthropic-gateway",
+	baseUrl: "https://gateway.example.test/anthropic",
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 });
 const context: Context = { messages: [{ role: "user", content: "Say hi", timestamp: 0 }] };
@@ -158,15 +158,12 @@ afterEach(() => {
 describe("anthropic server-side fallback opt-in", () => {
 	const optIn: AnthropicOptions = { apiKey: "sk-ant-test", fallbacks: [{ model: "claude-opus-4-8" }] };
 
-	it("forwards fallbacks, promotes the served model, persists the fallback block, and prices per iteration", async () => {
+	it("forwards fallbacks, promotes the served model, and persists the fallback block", async () => {
 		const requests = mockCreate(() => mockRequest(fallbackServedEvents("claude-opus-4-8")));
 		const result = await streamAnthropic(fableModel, context, optIn).result();
 		expect(requests[0]?.fallbacks).toEqual([{ model: "claude-opus-4-8" }]);
 		expect(result.model).toBe("claude-opus-4-8");
 		expect(JSON.parse(JSON.stringify(result.content))).toEqual([FABLE_TO_OPUS, text("continued")]);
-		// Opus 4.8 rates: 4 output tokens × $25/M; fallback input (12 tokens) rebilled as cache-read at $0.5/M.
-		expect(result.usage.cost.output).toBeCloseTo(0.0001, 10);
-		expect(result.usage.cost.cacheRead).toBeCloseTo(0.000006, 10);
 		expect(result.usage.cost.input).toBe(0);
 	});
 
@@ -205,7 +202,7 @@ describe("anthropic fallback content-block replay policy", () => {
 			[FABLE_TO_OPUS, text("continued")],
 		],
 		["drops the block when the request does not opt in", fableModel, false, [text("continued")]],
-		["drops the block on non-official targets even when opted in", umansModel, true, [text("continued")]],
+		["drops the block on non-official targets even when opted in", gatewayModel, true, [text("continued")]],
 	] as const)("%s", (_label, model: Model<"anthropic-messages">, serverSideFallbackEnabled, expected) => {
 		expect(convertAnthropicMessages(prior(), model, false, { serverSideFallbackEnabled })[0]?.content).toEqual([
 			...expected,

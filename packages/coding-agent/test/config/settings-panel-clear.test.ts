@@ -3,8 +3,8 @@ import * as path from "node:path";
 import { Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createSettingsHost } from "@oh-my-pi/pi-coding-agent/config/settings-ui";
 import { createPluginSettingsHost } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/settings-host";
+import { cfgImagesUrlsPublicBaseUrl } from "@oh-my-pi/pi-coding-agent/blob-broker/settings";
 import { cfgTaskPerCallModelAllow } from "@oh-my-pi/pi-coding-agent/task/settings";
-import { cfgSearxngEndpoint } from "@oh-my-pi/pi-coding-agent/web/settings";
 import { createTestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
 import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { SettingsWindow } from "../../src/ui/overlays/settings/settings";
@@ -14,9 +14,11 @@ const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
 const box = useSettingsSandbox();
 
-it("clearing a settings-panel text field removes the key from config.yml so its env fallback applies again", async () => {
-	Bun.env.SEARXNG_ENDPOINT = "https://env.example";
-	await writeYaml(box.configPath, { searxng: { endpoint: "https://cfg.example" }, temperature: 0.4 });
+it("clearing a settings-panel text field removes the key from config.yml", async () => {
+	await writeYaml(box.configPath, {
+		images: { urls: { publicBaseUrl: "https://cfg.example" } },
+		temperature: 0.4,
+	});
 	await Settings.init({ cwd: box.cwd, agentDir: box.agentDir });
 	const host = createSettingsHost();
 
@@ -34,7 +36,7 @@ it("clearing a settings-panel text field removes the key from config.yml so its 
 	});
 	try {
 		term.focus(term.surface.layer()[0] ?? null);
-		term.type("searxng endpoint");
+		term.type("image url public base");
 		term.press("enter"); // open the text field
 		term.press("ctrl+u"); // clear it
 		term.press("enter"); // submit
@@ -42,7 +44,7 @@ it("clearing a settings-panel text field removes the key from config.yml so its 
 		term.dispose();
 	}
 
-	expect(cfgSearxngEndpoint.get(settings)).toBe("https://env.example");
+	expect(cfgImagesUrlsPublicBaseUrl.get(settings)).toBeUndefined();
 	await settings.flush();
 	expect(await readYaml(box.configPath)).toEqual({ temperature: 0.4 });
 });

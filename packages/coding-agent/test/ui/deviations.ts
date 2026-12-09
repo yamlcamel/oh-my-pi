@@ -276,14 +276,6 @@ const PANELS: Deviation[] = [
 		reason:
 			"End @40: the old panel kept the end offset of the last width it drew (120 columns) at every width; the new one scrolls to the end of the body at each width",
 	})),
-	{
-		screen: "overlays/codex-reset-fireworks",
-		case: "*",
-		kind: "rows",
-		category: "design change",
-		reason:
-			"the fireworks sky is a new animation (own stars, rockets and bursts); the banner rows match the old screen",
-	},
 ];
 
 // ── overlays: pickers ──────────────────────────────────────────────────────
@@ -312,28 +304,10 @@ const UNKNOWN_ACTIVITY_GLYPH =
 	"the capture's activity rows are of a kind (`message`) the hub does not know: the old hub drew their glyph as the text `undefined` (a `null` span natively); the new one draws none";
 const STALE_KILL_NOTICE =
 	"the old hub re-described only on a repaint request, which `x` on a running agent does not make before its release settles: its native tree kept the cleared notice";
-const PENDING_SPEND =
-	"the old screen dropped the pending spend silently when an unknown account was selected (stage 3) and kept drawing the stale confirm strip, so its `cancel` closed the sheet; ours keeps the pending spend until `cancel` drops it";
 const NO_NATIVE_LINKS =
 	"the old browser had no native form (a Tern terminal clicks extension links in the transcript); the new one describes its link list";
 
 const PICKERS: Deviation[] = [
-	{
-		screen: "overlays/reset-usage-selector",
-		case: "many",
-		stages: [5],
-		kind: "native",
-		category: "old bug",
-		reason: PENDING_SPEND,
-	},
-	{
-		screen: "overlays/reset-usage-selector",
-		case: "many",
-		stages: [5],
-		kind: "rows",
-		category: "old bug",
-		reason: PENDING_SPEND,
-	},
 	{
 		screen: "overlays/agent-hub",
 		case: "*",

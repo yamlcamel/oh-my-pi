@@ -37,18 +37,12 @@ import { mockFetch } from "./helpers/fetch-mock";
 import { e2eApiKey } from "./utilities";
 
 const tokenizer = new Tokenizer();
-const sonnet = getBundledModel("anthropic", "claude-sonnet-4-5")!;
-const gpt51 = getBundledModel("openai", "gpt-5.1")!;
-const codex: Model = {
+const sonnet = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
+const copilotGpt51 = getBundledModel("github-copilot", "gpt-5.1")!;
+const gpt51: Model = { ...copilotGpt51, remoteCompaction: { ...copilotGpt51.remoteCompaction, enabled: true } };
+const configured: Model = {
 	...gpt51,
-	api: "openai-codex-responses",
-	provider: "openai-codex",
-	baseUrl: "https://chatgpt.com/backend-api",
-	remoteCompaction: {
-		...gpt51.remoteCompaction,
-		enabled: true,
-		endpoint: "https://chatgpt.com/backend-api/codex/responses/compact",
-	},
+	remoteCompaction: { ...gpt51.remoteCompaction, endpoint: "https://compact.example.test/v1/responses/compact" },
 };
 const frame = { data: "ZmFrZQ==", mimeType: "image/png", cols: 64, rows: 40, chars: 4 };
 const frameImage = { type: "image", data: "ZmFrZQ==", mimeType: "image/png" };
@@ -210,7 +204,7 @@ function remoteFetch(payload: object) {
 
 const preserved = (replacementHistory: unknown[], extra: Record<string, unknown> = {}) => ({
 	...extra,
-	openaiRemoteCompaction: { provider: "openai", replacementHistory, compactionItem: newCompaction },
+	openaiRemoteCompaction: { provider: "github-copilot", replacementHistory, compactionItem: newCompaction },
 });
 
 const userItem = (text: string) => ({ type: "message", role: "user", content: [{ type: "input_text", text }] });
@@ -332,9 +326,16 @@ describe("compact", () => {
 		});
 		const remote = remoteFetch({ summary: "remote summary" });
 		const spy = summarize("Local history summary", "Local turn summary", "Local short summary");
-		const result = await compact(preparation, getBundledModel("openai", "gpt-4o")!, "key", undefined, undefined, {
-			fetch: remote.fetch,
-		});
+		const result = await compact(
+			preparation,
+			getBundledModel("github-copilot", "gpt-4o")!,
+			"key",
+			undefined,
+			undefined,
+			{
+				fetch: remote.fetch,
+			},
+		);
 		expect(remote.handler).not.toHaveBeenCalled();
 		expect(spy).toHaveBeenCalledTimes(3);
 		expect(result.summary).toContain("Local history summary");
@@ -346,7 +347,7 @@ describe("compact", () => {
 		const entries = [
 			...archive("Previous summary", {
 				openaiRemoteCompaction: {
-					provider: "openai",
+					provider: "github-copilot",
 					replacementHistory: [userItem("Previous preserved user"), prior],
 					compactionItem: prior,
 				},
@@ -383,7 +384,7 @@ describe("compact", () => {
 			msg(
 				openaiAssistant("generic assistant", gpt51, usage(0, 100, 9000), "enc", {
 					type: "openaiResponsesHistory",
-					provider: "openai",
+					provider: "github-copilot",
 					items: assistantHistory,
 				}),
 			),
@@ -395,9 +396,9 @@ describe("compact", () => {
 		expect(remote.body().input).toEqual([...assistantHistory, userItem("follow-up user")]);
 	});
 
-	it("posts codex models to the configured compact endpoint with text signature metadata", async () => {
+	it("posts to the configured compact endpoint with text signature metadata", async () => {
 		const answer: AssistantMessage = {
-			...assistant("Answer 1", usage(0, 100, 9000), codex),
+			...assistant("Answer 1", usage(0, 100, 9000), configured),
 			content: [
 				{ type: "text", text: "Answer 1", textSignature: encodeTextSignatureV1("msg_original", "commentary") },
 			],
@@ -406,11 +407,11 @@ describe("compact", () => {
 		summarize("Short summary");
 		await compactWith(
 			prepare([msg(user("Turn 1")), msg(answer)], { keepRecentTokens: 1, remoteEnabled: true }),
-			codex,
+			configured,
 			{ fetch: remote.fetch },
 		);
 		expect(remote.handler).toHaveBeenCalledTimes(1);
-		expect(remote.handler.mock.calls[0]?.[0]).toBe("https://chatgpt.com/backend-api/codex/responses/compact");
+		expect(remote.handler.mock.calls[0]?.[0]).toBe("https://compact.example.test/v1/responses/compact");
 		const items: Array<Record<string, unknown>> = remote.body().input;
 		expect(items.find(item => item.type === "message" && item.role === "assistant")).toMatchObject({
 			id: "msg_original",
@@ -545,7 +546,7 @@ describe("prepareCompaction retained history", () => {
 	it("partitions retained history across successive compactions without rewriting the journal", () => {
 		const a = msg(user("Already summarized A"));
 		const b1 = msg(user("Retained B1"));
-		const modelChange = chain<ModelChangeEntry>({ type: "model_change", model: "anthropic/claude-sonnet-4-5" });
+		const modelChange = chain<ModelChangeEntry>({ type: "model_change", model: "github-copilot/claude-sonnet-4.5" });
 		const b2 = msg(user("Retained B2"));
 		const entries: SessionEntry[] = [a, b1, modelChange, b2];
 		const first = prepare(entries, {
@@ -735,7 +736,7 @@ describe("buildSessionContext", () => {
 		const loaded = buildSessionContext(convo("1", "a", "2", "b"));
 		expect(loaded.messages.length).toBe(4);
 		expect(loaded.thinkingLevel).toBe("off");
-		expect(loaded.models.default).toBe("anthropic/claude-sonnet-4-5");
+		expect(loaded.models.default).toBe("github-copilot/claude-sonnet-4.5");
 	});
 
 	it("replaces history before the latest compaction's kept entry with its summary", () => {

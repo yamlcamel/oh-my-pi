@@ -28,7 +28,7 @@ import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 // SESSION_CHANGE_PROVIDER_SESSION_ID=<id> pins AgentSession's providerSessionId.
 const cwd = process.cwd();
 const authStorage = await AuthStorage.create(path.join(cwd, "auth.db"));
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
 const sessionManager = SessionManager.create(cwd, cwd);
 const runtime = new ExtensionRuntime();
@@ -90,7 +90,7 @@ const mock = createMockModel({
 });
 const agent = new Agent({
 	getApiKey: () => "test-key",
-	initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
+	initialState: { model: getBundledModel("github-copilot", "claude-sonnet-4.5")!, systemPrompt: ["Test"], tools: [] },
 	streamFn: mock.stream,
 });
 const providerSessionId = Bun.env.SESSION_CHANGE_PROVIDER_SESSION_ID || undefined;

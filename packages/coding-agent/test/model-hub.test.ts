@@ -105,8 +105,8 @@ const MODEL_B = makeModel("test", "model-b");
 const MODEL_C = makeModel("test", "model-c");
 const PROV_A = makeModel("prov-a", "model-a");
 const PROV_B = makeModel("prov-b", "model-b");
-const GPT_55 = bundled("openai", "gpt-5.5");
-const GPT_56 = bundled("openai", "gpt-5.6");
+const GPT_55 = bundled("github-copilot", "gpt-5.2");
+const GPT_56 = bundled("github-copilot", "gpt-6-sol");
 
 interface RegistryOverrides {
 	refreshIfStale?: () => Promise<boolean>;
@@ -422,7 +422,7 @@ describe("ModelHub", () => {
 		});
 
 		test("tags the selected model's roles in the detail line, including custom roles", () => {
-			const model = bundled("anthropic", "claude-sonnet-4-5");
+			const model = bundled("github-copilot", "claude-sonnet-4.5");
 			const selector = `${model.provider}/${model.id}`;
 			const settings = {
 				cycleOrder: ["smol", "custom-fast", "default"],
@@ -444,7 +444,7 @@ describe("ModelHub", () => {
 		test("roles view reflects auto thinking from defaultThinkingLevel and :auto suffixes", () => {
 			const settings = {
 				defaultThinkingLevel: AUTO_THINKING,
-				modelRoles: { default: "openai/gpt-5.5", smol: "openai/gpt-5.5:auto" },
+				modelRoles: { default: "github-copilot/gpt-5.2", smol: "github-copilot/gpt-5.2:auto" },
 			};
 			const { hub } = createHub([GPT_55], { scoped: true, settings });
 			press(hub, UP);
@@ -454,8 +454,8 @@ describe("ModelHub", () => {
 
 		test("thinking-only edits preserve the model and scope from the persisted role layer", () => {
 			const settings = Settings.isolated({ modelRoleStorage: "project" });
-			settings.setModelRole("default", "openai/gpt-5.5");
-			settings.overrideModelRoles({ default: "openai/gpt-5.6" });
+			settings.setModelRole("default", "github-copilot/gpt-5.2");
+			settings.overrideModelRoles({ default: "github-copilot/gpt-6-sol" });
 			const { hub, onAssign } = createHub([GPT_55, GPT_56], { scoped: true, settings });
 			press(hub, UP, ENTER, "t", RIGHT, ENTER); // DEFAULT row: thinking inherit → off.
 			expect(assignment(onAssign)).toMatchObject({ model: GPT_55, role: "default", scope: "global" });
@@ -711,7 +711,9 @@ describe("ModelHub", () => {
 			press(hub, ENTER, ENTER); // sidebar → model list → strip
 			expectText(footer(hub), ["default", "retry-fallback"], ["project default", "global default"]);
 			press(hub, ENTER); // assign to default (first chip)
-			expect(onAssign.mock.calls).toEqual([[GPT_55, "default", ThinkingLevel.Inherit, "openai/gpt-5.5", "global"]]);
+			expect(onAssign.mock.calls).toEqual([
+				[GPT_55, "default", ThinkingLevel.Inherit, "github-copilot/gpt-5.2", "global"],
+			]);
 		});
 
 		// After assigning the first chip, the thinking strip follows the model's real ladder: no invented
@@ -720,7 +722,11 @@ describe("ModelHub", () => {
 		test.each([
 			[GPT_55, ["inherit", "xhigh"], ["max"]],
 			[GPT_56, ["xhigh", "max"], []],
-			[bundled("xai", "grok-code-fast-1"), ["inherit", "off", "auto"], ["high"]],
+			[
+				{ ...bundled("github-copilot", "grok-code-fast-1"), thinking: undefined },
+				["inherit", "off", "auto"],
+				["high"],
+			],
 			[STT, [], ["inherit", "auto"]],
 		])("thinking strip for %#  follows the model's ladder", (model, shown, hidden) => {
 			const { hub, onAssign } = createHub([model], { scoped: true });
@@ -839,12 +845,12 @@ describe("ModelHub", () => {
 			}
 		});
 
-		/** gpt-5.5 configured via global smol (:low plus an unavailable fallback); both defaults point at @smol. */
+		/** gpt-5.2 configured via global smol (:low plus an unavailable fallback); both defaults point at @smol. */
 		function aliasHub(projectSmol?: string) {
 			const settings = Settings.isolated({ modelRoleStorage: "project" });
-			settings.setModelRole("smol", "openai/gpt-5.5:low,missing/unavailable:high");
+			settings.setModelRole("smol", "github-copilot/gpt-5.2:low,missing/unavailable:high");
 			settings.setModelRole("default", "@smol");
-			if (projectSmol) settings.setProjectModelRole("smol", `openai/gpt-5.5:${projectSmol}`);
+			if (projectSmol) settings.setProjectModelRole("smol", `github-copilot/gpt-5.2:${projectSmol}`);
 			settings.setProjectModelRole("default", "@smol");
 			return createHub([GPT_55, GPT_56], { scoped: true, settings });
 		}
@@ -1001,13 +1007,13 @@ describe("ModelHub", () => {
 		// [entry, key, saved, models, registry]: routes (@upstream) survive, a literal @ in the id is
 		// no route, locked entries resolve their ladder from the catalog, case variants save canonically.
 		test.each([
-			["openai/gpt-5.5", RIGHT, "openai/gpt-5.5:off", [GPT_55], {}],
-			["openai/gpt-5.5:off", LEFT, "openai/gpt-5.5", [GPT_55], {}],
+			["github-copilot/gpt-5.2", RIGHT, "github-copilot/gpt-5.2:off", [GPT_55], {}],
+			["github-copilot/gpt-5.2:off", LEFT, "github-copilot/gpt-5.2", [GPT_55], {}],
 			[routed, RIGHT, `${routed}:off`, glm, {}],
 			[`${routed}:off`, LEFT, routed, glm, {}],
 			["test/model@default", RIGHT, "test/model@default:off", [makeModel("test", "model@default")], {}],
 			["locked/model-x", RIGHT, "locked/model-x:off", [MODEL_A], locked],
-			["OpenAI/GPT-5.5", RIGHT, "openai/gpt-5.5:off", [GPT_55], {}],
+			["GitHub-Copilot/GPT-5.2", RIGHT, "github-copilot/gpt-5.2:off", [GPT_55], {}],
 		] as const)("t on fallback entry %s saves %#", (entry, key, saved, models, registry: RegistryOverrides) => {
 			const { hub, onFallbackChainChange } = rolesHub([...models], { default: [entry] }, registry);
 			press(hub, DOWN); // default → its fallback entry
@@ -1111,13 +1117,13 @@ describe("ModelHub", () => {
 		});
 
 		test("catalog providers without credentials appear locked and forward to login", () => {
-			const { hub, onLoginRequest } = createHub([makeModel("anthropic", "claude-locked-test")], {
+			const { hub, onLoginRequest } = createHub([makeModel("cursor", "claude-locked-test")], {
 				registry: { getAvailable: () => [] },
 			});
-			press(hub, DOWN); // All models → locked anthropic (separator skipped)
-			expectText(screen(hub), ["anthropic has no credentials configured", "claude-locked-test"]);
+			press(hub, DOWN); // All models → locked cursor (separator skipped)
+			expectText(screen(hub), ["cursor has no credentials configured", "claude-locked-test"]);
 			press(hub, ENTER);
-			expect(onLoginRequest).toHaveBeenCalledWith("anthropic");
+			expect(onLoginRequest).toHaveBeenCalledWith("cursor");
 			expect(screen(hub)).not.toContain("All available models");
 			press(hub, "t"); // typing switches to All models
 			expect(screen(hub)).toContain("All available models");

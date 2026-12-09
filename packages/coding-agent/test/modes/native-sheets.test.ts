@@ -15,7 +15,6 @@ import { presentFullscreen } from "../../src/ui/apps/fullscreen";
 import { GitHelp, gitHelpSheet } from "../../src/ui/apps/git";
 import { AnnotationReview, annotationReviewSheet } from "../../src/ui/overlays/panels/annotation-review";
 import { AnnotationReviewModel } from "../../src/ui/overlays/panels/annotation-review-model";
-import { CodexResetFireworks, FIREWORKS_SHEET } from "../../src/ui/overlays/panels/codex-reset-fireworks";
 import { PAUSE_SHEET, PauseScreen } from "../../src/ui/overlays/panels/pause-screen";
 import { PLAN_SAVE_SHEET, PlanSave } from "../../src/ui/overlays/panels/plan-save";
 import { CONSOLE_SHEET, PtyConsole, PtyConsoleModel } from "../../src/ui/overlays/panels/pty-console";
@@ -268,25 +267,6 @@ describe("sheets Tern draws", () => {
 		);
 
 		expectLayout(ui, "spotlight", "lg", "center", expect.stringMatching(/^⭐ Spotlight · bash · /));
-
-		ui.type(ESCAPE);
-		closed();
-	});
-
-	it("drops the fireworks sheet from the top edge without a title", async () => {
-		await using ui = await nativeShell(mode.shell);
-		const closed = await overDraft(ui, () =>
-			showClosable(FIREWORKS_SHEET, onClose =>
-				CodexResetFireworks({
-					event: { kind: "unscheduled-weekly-reset" },
-					startedAt: 0,
-					onClose,
-				}),
-			),
-		);
-
-		expectLayout(ui, "fireworks", "md", "top");
-		expect(ui.node("shimmer").p.text).toBe("OpenAI reset");
 
 		ui.type(ESCAPE);
 		closed();

@@ -5,7 +5,7 @@ import { TempDir } from "@oh-my-pi/pi-utils/temp";
 import { registerOAuthProvider, unregisterOAuthProviders } from "../src/registry/oauth";
 import { authSchemaVersion, createLegacyCredentialSchema, oauthCredential } from "./helpers/uai1";
 
-const CODEX = "openai-codex";
+const PROVIDER = "unit-oauth";
 const EMAIL = "shared@example.com";
 const SOURCE = "auth-storage-login-upgrade-test";
 
@@ -81,24 +81,6 @@ describe("email-first credential identity", () => {
 	});
 	afterEach(() => auth.close());
 
-	it.each([CODEX, "anthropic"])("%s keeps different emails even with a shared account id", async provider => {
-		const first = account("shared", "first@example.com");
-		const second = oauthCredential("second", { accountId: "shared", email: "second@example.com" });
-		await auth.credentials.set(provider, [first, second]);
-		expect(emails(auth, provider)).toEqual(["first@example.com", "second@example.com"]);
-		expectIdentity(db, provider, "email:first@example.com", "email:second@example.com");
-	});
-
-	it.each([
-		{ provider: CODEX, create: account },
-		{ provider: CODEX, create: jwtAccount },
-		{ provider: "anthropic", create: account },
-	])("$provider collapses different accounts with a shared email", async ({ provider, create }) => {
-		const latest = create("second");
-		await auth.credentials.set(provider, [create("first"), latest]);
-		expect(store.listAuthCredentials(provider).map(row => row.credential)).toEqual([latest]);
-	});
-
 	it("uses explicit, normalized identity before conflicting JWT claims", async () => {
 		const credential = {
 			...jwtAccount("jwt-account", "jwt@example.com"),
@@ -106,48 +88,25 @@ describe("email-first credential identity", () => {
 			email: " EXPLICIT@example.com ",
 			orgId: " org-1 ",
 		};
-		await store.upsertAuthCredential(CODEX, credential);
 		await store.upsertAuthCredential("fixture-account-first", credential);
-		expectIdentity(db, CODEX, "email:explicit@example.com|org:org-1");
 		expectIdentity(db, "fixture-account-first", "account:explicit-account");
-	});
-
-	it.each(["replace", "upsert"] as const)("%s updates an existing email row in place", async method => {
-		const save = (credential: OAuthCredential) =>
-			method === "replace"
-				? store.replaceAuthCredentials(CODEX, [credential])
-				: auth.credentials.set(CODEX, credential);
-		const create = method === "replace" ? jwtAccount : account;
-		await save(create("first"));
-		const [before] = store.listAuthCredentials(CODEX);
-		const latest = create("second");
-		await save(latest);
-		expect(store.listAuthCredentials(CODEX)).toEqual([{ ...before, credential: latest }]);
-		expectIdentity(db, CODEX, `email:${EMAIL}`);
-	});
-
-	it.each([account, jwtAccount])("keeps the most recent email duplicate after reload (%p)", async create => {
-		const latest = create("second");
-		await store.replaceAuthCredentials(CODEX, [create("first"), latest]);
-		await auth.credentials.reload();
-		expect(auth.credentials.list(CODEX).map(row => row.credential)).toEqual([latest]);
 	});
 
 	it("preserves existing accounts as distinct logins are added", async () => {
 		const credentials = [account("a", "a@example.com"), account("b", "b@example.com"), account("c", "c@example.com")];
-		await auth.credentials.set(CODEX, credentials[0]);
-		await auth.credentials.set(CODEX, credentials.slice(0, 2));
-		await auth.credentials.set(CODEX, credentials);
-		expect(emails(auth, CODEX)).toEqual(["a@example.com", "b@example.com", "c@example.com"]);
-		expectIdentity(db, CODEX, "email:a@example.com", "email:b@example.com", "email:c@example.com");
+		await auth.credentials.set(PROVIDER, credentials[0]);
+		await auth.credentials.set(PROVIDER, credentials.slice(0, 2));
+		await auth.credentials.set(PROVIDER, credentials);
+		expect(emails(auth, PROVIDER)).toEqual(["a@example.com", "b@example.com", "c@example.com"]);
+		expectIdentity(db, PROVIDER, "account:a", "account:b", "account:c");
 	});
 
 	it("records the disable cause and excludes the soft-disabled account", async () => {
-		const [row] = await store.replaceAuthCredentials(CODEX, [account("a")]);
+		const [row] = await store.replaceAuthCredentials(PROVIDER, [account("a")]);
 		const cause = "oauth refresh failed: invalid_grant";
 		await store.deleteAuthCredential(row.id, cause);
-		expect(store.listAuthCredentials(CODEX)).toEqual([]);
-		expect(identityRows(db, CODEX)).toEqual([{ identity_key: `email:${EMAIL}`, disabled_cause: cause }]);
+		expect(store.listAuthCredentials(PROVIDER)).toEqual([]);
+		expect(identityRows(db, PROVIDER)).toEqual([{ identity_key: "account:a", disabled_cause: cause }]);
 	});
 
 	it("creates fresh auth schema without unixepoch defaults", () => {
@@ -163,16 +122,16 @@ it("saveOAuth preserves accounts missing from a stale AuthStorage cache", async 
 	const fresh = await SqliteAuthCredentialStore.open(dbPath);
 	const auth = new AuthStorage(stale);
 	try {
-		await stale.saveOAuth(CODEX, account("first", "a@example.com"));
+		await stale.saveOAuth(PROVIDER, account("first", "a@example.com"));
 		await auth.credentials.reload();
-		await fresh.saveOAuth(CODEX, account("second", "b@example.com"));
-		await stale.saveOAuth(CODEX, account("renewed", "a@example.com"));
-		expect(stale.listAuthCredentials(CODEX).map(row => row.credential)).toEqual([
+		await fresh.saveOAuth(PROVIDER, account("second", "b@example.com"));
+		await stale.saveOAuth(PROVIDER, oauthCredential("renewed", { accountId: "first", email: "a@example.com" }));
+		expect(stale.listAuthCredentials(PROVIDER).map(row => row.credential)).toEqual([
 			expect.objectContaining({ access: "access-renewed" }),
 			expect.objectContaining({ access: "access-second" }),
 		]);
 		using observer = new Database(dbPath, { readonly: true });
-		expectIdentity(observer, CODEX, "email:a@example.com", "email:b@example.com");
+		expectIdentity(observer, PROVIDER, "account:first", "account:second");
 	} finally {
 		auth.close();
 		fresh.close();
@@ -192,34 +151,34 @@ describe("legacy auth credentials", () => {
 		}
 	}
 
-	it.each([CODEX, "anthropic"])("backfills the %s email identity when migrating v1", async provider => {
+	it("backfills the identity when migrating v1", async () => {
 		using db = new Database(":memory:");
 		createLegacyCredentialSchema(db, 1);
-		insertLegacy(db, provider, account("legacy"));
+		insertLegacy(db, PROVIDER, account("legacy"));
 		new SqliteAuthCredentialStore(db);
-		expectIdentity(db, provider, `email:${EMAIL}`);
+		expectIdentity(db, PROVIDER, "account:legacy");
 	});
 
 	it("preserves v3 identities while migrating SQLite timestamp defaults", async () => {
 		using db = new Database(":memory:");
 		createLegacyCredentialSchema(db, 3);
-		insertLegacy(db, CODEX, account("legacy"));
+		insertLegacy(db, PROVIDER, account("legacy"));
 		db.run("UPDATE auth_credentials SET identity_key = ?", [`email:${EMAIL}`]);
 		await migrate(db, () => {
 			expect(authSchemaVersion(db)).toBe(9);
 			expectModernDefaults(db);
-			expectIdentity(db, CODEX, `email:${EMAIL}`);
+			expectIdentity(db, PROVIDER, `email:${EMAIL}`);
 		});
 	});
 
 	it("backfills the identity and disabled cause on legacy disabled rows", async () => {
 		using db = new Database(":memory:");
 		createLegacyCredentialSchema(db, null);
-		insertLegacy(db, CODEX, account("legacy"));
+		insertLegacy(db, PROVIDER, account("legacy"));
 		db.run("UPDATE auth_credentials SET disabled = 1");
 		await migrate(db, store => {
-			expect(store.listAuthCredentials(CODEX)).toEqual([]);
-			expect(identityRows(db, CODEX)).toEqual([{ identity_key: `email:${EMAIL}`, disabled_cause: "disabled" }]);
+			expect(store.listAuthCredentials(PROVIDER)).toEqual([]);
+			expect(identityRows(db, PROVIDER)).toEqual([{ identity_key: "account:legacy", disabled_cause: "disabled" }]);
 		});
 	});
 
@@ -317,29 +276,6 @@ describe("login upgrades", () => {
 				{ identity_key: "email:a@example.com", disabled_cause: null },
 				{ identity_key: "email:b@example.com", disabled_cause: null },
 			]);
-		} finally {
-			auth.close();
-		}
-	});
-
-	it("keeps existing NVIDIA login keys active and usable alongside new keys", async () => {
-		const auth = await AuthStorage.create(":memory:");
-		const keys = ["nvapi-first", "nvapi-second"];
-		try {
-			for (const key of keys) {
-				await auth.oauth.login("nvidia", {
-					onAuth() {},
-					onPrompt: async () => key,
-					fetch: async () => Response.json({}),
-				});
-			}
-			expect(auth.credentials.list("nvidia").map(row => row.credential)).toEqual(
-				keys.map(key => ({ type: "api_key", key, source: "login" })),
-			);
-			const selected = new Set<string | undefined>();
-			for (let i = 0; i < 64 && selected.size < keys.length; i++)
-				selected.add(await auth.keys.get("nvidia", `session-${i}`));
-			expect(selected).toEqual(new Set(keys));
 		} finally {
 			auth.close();
 		}

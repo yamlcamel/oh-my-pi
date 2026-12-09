@@ -411,8 +411,8 @@ To bind with a specific model instead, pass `provider` and `modelId` together, a
 	"id": "open-1",
 	"type": "open_session",
 	"sessionDir": "/srv/threads/t1",
-	"provider": "anthropic",
-	"modelId": "claude-sonnet-4-5"
+	"provider": "github-copilot",
+	"modelId": "claude-sonnet-4.5"
 }
 ```
 
@@ -497,9 +497,7 @@ Both wait behind user input received before them, so a `prompt` sent just before
 `tokensPerSecond` is a number when output throughput is available and `null`
 otherwise. `fastModeEnabled` reports the session's selected model-family tier
 (`priority` or `ultrafast`), while `fastModeActive` reports the actual computed
-active state. For Fireworks, `providers.fireworksTier: priority` is independent
-of the `/fast` family setting, so `fastModeActive` may remain `true` for a model
-that `/fast` cannot toggle. Fireworks `-fast` serving variants do not use priority.
+active state.
 
 For direct Anthropic, a provider rejection of `speed: "fast"` uses a sticky
 fallback scoped by the resolved endpoint and exact model: `fastModeEnabled` may
@@ -714,8 +712,7 @@ request is:
 
 On success, `data` always contains both `enabled` and `active`. These are the
 actual computed values: `enabled` reports the session setting, and `active`
-reports the resulting active state, including any provider-level Fireworks
-priority setting:
+reports the resulting active state:
 
 For direct Anthropic, an explicit enable also re-arms a provider attempt after
 the sticky rejection fallback, even when fast mode was already enabled.
@@ -743,32 +740,9 @@ model that does not offer the priority tier, fails with the error below:
 }
 ```
 
-Disabling fast mode is idempotent, including on an unsupported model. It
-succeeds as an off/no-op result, but disabling `/fast` does not override
-provider-level settings, so a successful disable does not guarantee
-`active: false`. For example, with an unsupported
-`fireworks/deepseek-v4-flash` model and `providers.fireworksTier: priority`,
-the response reports the session setting as disabled while the provider
-priority keeps the computed active state true:
-
-```json
-{
-	"id": "req_fast_off",
-	"type": "response",
-	"command": "set_fast_mode",
-	"success": true,
-	"data": { "enabled": false, "active": true }
-}
-```
-
-The corresponding `get_state` result reports the same computed state:
-
-```json
-{
-	"fastModeEnabled": false,
-	"fastModeActive": true
-}
-```
+Disabling fast mode is idempotent, including on an unsupported model: it
+succeeds as an off/no-op result. `get_state` reports the same computed state
+as `fastModeEnabled` and `fastModeActive`.
 
 ### `set_ask_dialog` payload
 
@@ -1017,7 +991,7 @@ A `compact` call refused before it starts (another compaction is running, or
 { "type": "manual_compaction_start" }
 { "type": "manual_compaction_end", "aborted": false, "result": { "summary": "…", "firstKeptEntryId": "…", "tokensBefore": 48210, "details": {} } }
 { "type": "manual_compaction_end", "aborted": false, "skipped": true, "errorMessage": "Already compacted" }
-{ "type": "retry_fallback_applied", "from": "anthropic/claude-sonnet-4-5:high", "to": "openai/gpt-4o-mini", "role": "default", "reason": "Request failed: overloaded_error: provider returned error 503" }
+{ "type": "retry_fallback_applied", "from": "github-copilot/claude-sonnet-4.5:high", "to": "github-copilot/gpt-4o", "role": "default", "reason": "Request failed: overloaded_error: provider returned error 503" }
 { "type": "ttsr_triggered", "rules": [{ "name": "no-forbidden", "path": "/repo/.omp/rules/no-forbidden.md", "content": "Never write the forbidden word." }] }
 ```
 
@@ -1617,12 +1591,11 @@ process exits.
 
 ### Custom live endpoint
 
-Live sessions signal Codex with the session's ChatGPT (Codex) sign-in. Set
-`live.endpoint` to a server's base URL (for example `http://127.0.0.1:8080/v1`)
-to run every live session (`/live`, `live_start`, `live_connect`, extension
-`startLive`) on that server instead; no Codex sign-in is needed, and offline mode
-(`models.offline`) allows it. Empty uses Codex. The server speaks the public
-OpenAI Realtime WebRTC API relative to the base:
+Live sessions require `live.endpoint`. Set it to a server's base URL (for example
+`http://127.0.0.1:8080/v1`) to run every live session (`/live`, `live_start`,
+`live_connect`, extension `startLive`) on that server; offline mode
+(`models.offline`) allows it. Without it, live voice fails to start. The server
+speaks the public OpenAI Realtime WebRTC API relative to the base:
 
 1. `POST {base}/realtime/calls` with the SDP offer as the body
    (`Content-Type: application/sdp`); the response body is the SDP answer and
@@ -1632,15 +1605,14 @@ OpenAI Realtime WebRTC API relative to the base:
 2. A WebSocket at `{base}/realtime?call_id=<id>` (`http` → `ws`, `https` → `wss`;
    a trailing slash and any query on the base are kept). omp's first message there is
    `{ "type": "session.update", "session": { "type": "realtime", "instructions", "audio": { "output": { "voice" } }, "delegation": { "type": "client" } } }`;
-   the server picks the model. The session then runs the same events as on Codex:
+   the server picks the model. The session then runs these events:
    `session.started`/`session.updated`, `input_transcript.added`,
    `output_transcript.added`, `turn.done`, `delegation.created` and `error` from the
    server, `delegation.context.append`, `session.context.append` and `session.close`
    from omp.
 
 `live.apiKey`, when set, is sent as `Authorization: Bearer <key>` on both
-requests and only to this endpoint; Codex credentials and attestation are never
-sent there. Like provider API keys in `models.yml`, it is a literal, the name of
+requests and only to this endpoint. Like provider API keys in `models.yml`, it is a literal, the name of
 an environment variable, or `!command` whose output is the key. `live.voice` is
 passed through unchanged, so set it to a voice the server accepts.
 
@@ -1912,7 +1884,7 @@ The bundled [`omp-rpc`](../sdk/python/omp-rpc/pyproject.toml) distribution provi
 ```python
 from omp_rpc import RpcClient
 
-with RpcClient(provider="anthropic", model="claude-sonnet-4-5") as client:
+with RpcClient(provider="github-copilot", model="claude-sonnet-4.5") as client:
     state = client.get_state()
     turn = client.prompt_and_wait("Reply with just the word hello")
     print(turn.require_assistant_text())

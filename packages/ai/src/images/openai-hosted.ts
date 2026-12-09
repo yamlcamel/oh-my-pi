@@ -1,13 +1,5 @@
 import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
-import {
-	applyCodexResidencyHeader,
-	CODEX_BASE_URL,
-	getCodexAccountId,
-	OPENAI_HEADER_VALUES,
-	OPENAI_HEADERS,
-	URL_PATHS,
-} from "@oh-my-pi/pi-catalog/wire/codex";
-import { prompt, readSseJson, USER_AGENT } from "@oh-my-pi/pi-utils";
+import { readSseJson } from "@oh-my-pi/pi-utils";
 import { withAuth } from "../auth-retry";
 import * as AIError from "../error";
 import { applySessionHeader } from "../providers/inference-headers";
@@ -20,12 +12,9 @@ import {
 	toDataUrl,
 	usageFromWire,
 } from "./shared";
-import codexFormatDirective from "./codex-format-directive.md" with { type: "text" };
 import type { GeneratedImage, ImageGenerationOptions, ImageGenerationRequest, ImageGenerationResult } from "./types";
 
 const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
-const IMAGE_SYSTEM_INSTRUCTION =
-	"You are an AI image generator. Generate images based on user descriptions. Focus on creating high-quality, visually appealing images that match the user's request.";
 
 interface HostedOutput {
 	type: "image_generation_call" | "message";
@@ -52,18 +41,7 @@ interface HostedEvent {
 }
 
 function responsesUrl(model: Model<Api>): string {
-	const fallback =
-		model.api === "openai-codex-responses" || model.provider === "openai-codex"
-			? CODEX_BASE_URL
-			: DEFAULT_OPENAI_BASE_URL;
-	const baseUrl = (model.baseUrl || fallback).replace(/\/+$/, "");
-	if (model.api !== "openai-codex-responses" && model.provider !== "openai-codex") {
-		return `${baseUrl}/responses`;
-	}
-	const baseWithSlash = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-	return new URL(URL_PATHS.RESPONSES.slice(1), baseWithSlash)
-		.toString()
-		.replace(URL_PATHS.RESPONSES, URL_PATHS.CODEX_RESPONSES);
+	return `${(model.baseUrl || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, "")}/responses`;
 }
 
 async function headers(
@@ -76,15 +54,6 @@ async function headers(
 	result.set("Content-Type", "application/json");
 	result.set("Authorization", `Bearer ${key}`);
 	applySessionHeader(result, carrier.compat, sessionId);
-	if (carrier.api === "openai-codex-responses" || carrier.provider === "openai-codex") {
-		const accountId = getCodexAccountId(key);
-		result.delete("x-api-key");
-		if (accountId) result.set(OPENAI_HEADERS.ACCOUNT_ID, accountId);
-		applyCodexResidencyHeader(result, key);
-		result.set(OPENAI_HEADERS.ORIGINATOR, OPENAI_HEADER_VALUES.ORIGINATOR_CODEX);
-		result.set("User-Agent", USER_AGENT);
-		if (sessionId) result.set(OPENAI_HEADERS.SESSION_ID, sessionId);
-	}
 	return result;
 }
 
@@ -140,27 +109,6 @@ async function parseSse(response: Response, signal?: AbortSignal): Promise<Image
 	return collectResponse(completed?.output?.length ? completed : { ...completed, output: fallbackOutput });
 }
 
-/**
- * The Codex backend runs its image tool with `size: "auto"`, ignoring the requested `size`, and
- * shapes the canvas from the prompt alone. Spell the requested shape out so it is honored.
- */
-function withCodexFormatDirective(request: ImageGenerationRequest): string {
-	const dimensions = request.imageSize?.match(/^(\d+)x(\d+)$/);
-	const ratio = dimensions ? undefined : request.aspectRatio?.match(/^(\d+):(\d+)$/);
-	const match = dimensions ?? ratio;
-	if (!match) return request.prompt;
-	const width = Number(match[1]);
-	const height = Number(match[2]);
-	const shape = width === height ? "square" : width > height ? "landscape" : "portrait";
-	return prompt.render(codexFormatDirective, {
-		prompt: request.prompt,
-		shape,
-		width,
-		height,
-		pixels: dimensions !== undefined,
-	});
-}
-
 export async function generateHostedImage(
 	model: Model,
 	request: ImageGenerationRequest,
@@ -168,12 +116,10 @@ export async function generateHostedImage(
 ): Promise<ImageGenerationResult> {
 	const carrier = options.carrier;
 	if (!carrier) throw new AIError.ValidationError("Hosted image generation requires an explicit carrier model");
-	if (carrier.api !== "openai-responses" && carrier.api !== "openai-codex-responses") {
+	if (carrier.api !== "openai-responses") {
 		throw new AIError.ValidationError(`Hosted image carrier API ${carrier.api} is unsupported`);
 	}
-	const stream = carrier.api === "openai-codex-responses";
-	const inputText = stream ? withCodexFormatDirective(request) : request.prompt;
-	const content: Array<Record<string, unknown>> = [{ type: "input_text", text: inputText }];
+	const content: Array<Record<string, unknown>> = [{ type: "input_text", text: request.prompt }];
 	for (const image of request.inputImages ?? []) {
 		content.push({ type: "input_image", detail: "auto", image_url: toDataUrl(image) });
 	}
@@ -194,7 +140,6 @@ export async function generateHostedImage(
 		tools: [tool],
 		tool_choice: { type: "image_generation" },
 		store: false,
-		...(stream ? { instructions: IMAGE_SYSTEM_INSTRUCTION, stream: true } : {}),
 	};
 	const fetchImpl = options.fetch ?? fetch;
 	return withAuth(
@@ -214,7 +159,7 @@ export async function generateHostedImage(
 					{ headers: response.headers },
 				);
 			}
-			if (stream || response.headers.get("content-type")?.includes("text/event-stream")) {
+			if (response.headers.get("content-type")?.includes("text/event-stream")) {
 				return parseSse(response, options.signal);
 			}
 			const value = (await response.json()) as HostedResponse;

@@ -311,57 +311,6 @@ export function findOpenRouterRouteVariant(selector: string, models: Model<Api>[
 	return base ? cloneModelWithRequestedId(base, modelId) : undefined;
 }
 
-const AMAZON_BEDROCK_PROVIDER = "amazon-bedrock";
-const BEDROCK_INFERENCE_PROFILE_ARN =
-	/^arn:aws(?:-[a-z]+)*:bedrock:[a-z0-9-]+:[0-9]*:(?:application-inference-profile|inference-profile)\/[a-z0-9][a-z0-9._:-]*$/i;
-
-function hasBedrockInferenceProfileThinkingSuffix(modelId: string): boolean {
-	const { base, level } = splitThinkingSuffix(modelId, -1, MAX_THINKING_SUFFIX_OPTIONS);
-	return level !== undefined && BEDROCK_INFERENCE_PROFILE_ARN.test(base.trim());
-}
-
-function resolveBedrockInferenceProfileModelId(
-	modelId: string,
-	availableModels: readonly Model<Api>[],
-): Model<Api> | undefined {
-	const requestedId = modelId.trim();
-	if (hasBedrockInferenceProfileThinkingSuffix(requestedId) || !BEDROCK_INFERENCE_PROFILE_ARN.test(requestedId)) {
-		return undefined;
-	}
-
-	const template = availableModels.find(model => model.provider.toLowerCase() === AMAZON_BEDROCK_PROVIDER);
-	if (!template) return undefined;
-
-	return buildModel({
-		id: requestedId,
-		name: "Bedrock inference profile",
-		api: "bedrock-converse-stream",
-		provider: AMAZON_BEDROCK_PROVIDER,
-		baseUrl: template.baseUrl,
-		reasoning: false,
-		input: ["text"],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: null,
-		maxTokens: null,
-		...(template.headers ? { headers: template.headers } : {}),
-		...(template.resolveHeaders ? { resolveHeaders: template.resolveHeaders } : {}),
-		...(template.transport !== undefined ? { transport: template.transport } : {}),
-		...(template.guardrailIdentifier !== undefined ? { guardrailIdentifier: template.guardrailIdentifier } : {}),
-		...(template.guardrailVersion !== undefined ? { guardrailVersion: template.guardrailVersion } : {}),
-		...(template.guardrailTrace !== undefined ? { guardrailTrace: template.guardrailTrace } : {}),
-		...(template.requestMetadata !== undefined ? { requestMetadata: template.requestMetadata } : {}),
-	});
-}
-
-function resolveBedrockInferenceProfileReference(
-	provider: string,
-	modelId: string,
-	availableModels: readonly Model<Api>[],
-): Model<Api> | undefined {
-	if (provider.toLowerCase() !== AMAZON_BEDROCK_PROVIDER) return undefined;
-	return resolveBedrockInferenceProfileModelId(modelId, availableModels);
-}
-
 /** OpenRouter and Vercel AI Gateway are the aggregators that honor per-request upstream routing. */
 function supportsUpstreamRouting(model: Model<Api>): boolean {
 	return modelMatchesHost(model, "openrouter") || modelMatchesHost(model, "vercelAIGateway");
@@ -610,11 +559,6 @@ export function resolveProviderModelReference(
 	const routed = getProviderWireRouteIndex(availableModels).get(`${normalizedProvider}\u0000${normalizedModelId}`);
 	if (routed) {
 		return routed;
-	}
-
-	const bedrockInferenceProfile = resolveBedrockInferenceProfileReference(provider, modelId, availableModels);
-	if (bedrockInferenceProfile) {
-		return bedrockInferenceProfile;
 	}
 
 	// Dotted vs dashed revision spelling (`anthropic/claude-fable-5.1` for the
@@ -942,11 +886,6 @@ function matchModel(
 			return pickPreferredModel(unlockedMatches, context);
 		}
 		return undefined;
-	}
-
-	const bedrockInferenceProfile = resolveBedrockInferenceProfileModelId(modelPattern, availableModels);
-	if (bedrockInferenceProfile) {
-		return bedrockInferenceProfile;
 	}
 
 	// Retired effort-tier variant ids (bare, no provider prefix) resolve to
@@ -2624,7 +2563,6 @@ export async function tryResolveStartupModelRole(
 			// fuzzy matches (including matches against display names).
 			if (!id.startsWith(`${provider}/`)) return rejectStartupRoleScope("conservative:unqualified-spelling");
 			if (stripThinkingVariantSuffix(id)) return rejectStartupRoleScope("conservative:thinking-variant");
-			if (BEDROCK_INFERENCE_PROFILE_ARN.test(id)) return rejectStartupRoleScope("conservative:bedrock-profile");
 		}
 		const blocker = registry.hydratedStartupRoleBlocker(provider, shadowSelectors);
 		if (blocker) return rejectStartupRoleScope(blocker);

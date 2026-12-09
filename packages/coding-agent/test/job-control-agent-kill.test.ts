@@ -20,8 +20,8 @@ describe("proc://<id>/kill of a running subagent", () => {
 	it("records the parent agent's kill on the child's transcript instead of a user interrupt", async () => {
 		using tempDir = TempDir.createSync("pi-agent-kill-label-");
 		const authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
-		const model = getTestModel("anthropic");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
+		const model = getTestModel("github-copilot");
 		const streaming = Promise.withResolvers<void>();
 		const endedAssistants: AssistantMessage[] = [];
 		const mock = createMockModel({

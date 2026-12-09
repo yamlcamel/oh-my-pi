@@ -91,16 +91,6 @@ function anthropicSuccess(): Response {
 	});
 }
 
-function googleSuccess(): Response {
-	return new Response(
-		`data: ${JSON.stringify({
-			candidates: [{ content: { parts: [{ text: "391" }] }, finishReason: "STOP" }],
-			usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 3, totalTokenCount: 13 },
-		})}\n\n`,
-		{ headers: { "content-type": "text/event-stream" } },
-	);
-}
-
 function nested(body: Record<string, unknown>, key: string): Record<string, unknown> {
 	const value = body[key];
 	return isRecord(value) ? value : {};
@@ -323,23 +313,6 @@ describe("unknown-model thinking negotiation", () => {
 		expect(nested(sent, "thinking")).toMatchObject({ type: "enabled", budget_tokens: 16384 });
 		expect(Number(sent.max_tokens)).toBeGreaterThan(16384);
 		expect(sent.output_config).toBeUndefined();
-	});
-
-	it("falls back from Google levels to thinkingBudget and sends the learned budget on the real turn", async () => {
-		await using temp = await TempDir.create("thinking-probe-");
-		const test = probe(
-			temp,
-			body => {
-				const thinking = nested(nested(body, "generationConfig"), "thinkingConfig");
-				return thinking.thinkingLevel === undefined ? googleSuccess() : rejection();
-			},
-			"google-generative-ai",
-		);
-		const result = await test.run(Effort.Medium);
-		expect(result.stopReason).toBe("stop");
-		expect(test.saved()?.format).toBe("google-budget");
-		const sent = test.sent();
-		expect(nested(nested(sent, "generationConfig"), "thinkingConfig")).toMatchObject({ thinkingBudget: 8192 });
 	});
 
 	it("does not save a rate-limit failure as lack of thinking support", async () => {

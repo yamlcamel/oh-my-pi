@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { Settings } from "../../src/config/settings";
 import { AgentSession } from "../../src/session/agent-session";
@@ -12,7 +13,7 @@ import { computeNonMessageBreakdown, type SystemPromptSources } from "@oh-my-pi/
 import type { Skill } from "../../src/extensibility/skills";
 import type { ContextViewData } from "@oh-my-pi/pi-coding-agent/session/context-view-model";
 
-const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+const model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 const sessions: AgentSession[] = [];
 afterEach(async () => {
 	for (const session of sessions.splice(0)) await session.dispose();
@@ -89,6 +90,22 @@ const reply = (content: AssistantMessage["content"]): AssistantMessage => ({
 	stopReason: "toolUse",
 	timestamp: 10,
 });
+
+/** A Responses reader that replays its own native history. */
+function responsesReader(): Model {
+	return buildModel({
+		id: "responses-model",
+		name: "Responses model",
+		api: "openai-responses",
+		provider: "responses-host",
+		baseUrl: "https://responses.example/v1",
+		reasoning: true,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 272_000,
+		maxTokens: 128_000,
+	});
+}
 
 function payloadReply(reader: Model, explicitThinking = false): AssistantMessage {
 	const reasoning = { type: "reasoning", id: "rs_private", summary: [], encrypted_content: "private-ciphertext" };
@@ -379,7 +396,7 @@ describe("context snapshot assistant reasoning", () => {
 		{ name: "payload-only reasoning", explicitThinking: false },
 		{ name: "payload with an explicit thinking block", explicitThinking: true },
 	])("counts one reasoning budget without exposing its payload: $name", ({ explicitThinking }) => {
-		const reader = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol")!;
+		const reader = responsesReader();
 		const message = payloadReply(reader, explicitThinking);
 		const session = sessionWith({ model: reader, prompt: [], messages: [message] });
 		const before = structuredClone(session.messages);
@@ -395,7 +412,7 @@ describe("context snapshot assistant reasoning", () => {
 	});
 
 	it("keeps the tokenizer's thinking budget at message scope without assigning it to individual blocks", () => {
-		const reader = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol")!;
+		const reader = responsesReader();
 		const summary = "A visible summary of the second reasoning item.";
 		const message: AssistantMessage = {
 			...reply([
@@ -435,7 +452,7 @@ describe("context snapshot assistant reasoning", () => {
 		expect(totalTokens(data)).toBe(messageTokens);
 		expect(JSON.stringify(data)).not.toMatch(/private-first|private-second|rs_first|rs_second/);
 
-		session.agent.setModel(getBundledModel("openai-codex", "gpt-6-sol")!);
+		session.agent.setModel(getBundledModel("github-copilot", "gpt-6-sol")!);
 		const demoted = buildSessionContextView(session);
 		expect(category(demoted, "assistant-thinking").tokens).toBe(session.agent.tokenizer.countTokens(summary));
 	});

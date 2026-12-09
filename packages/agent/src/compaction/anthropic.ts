@@ -22,7 +22,6 @@ import * as AIError from "@oh-my-pi/pi-ai/error";
 import {
 	declaresAnthropicCompactionEndpoint,
 	supportsAnthropicCompaction,
-	supportsBedrockConverseCompaction,
 } from "@oh-my-pi/pi-ai/providers/anthropic-compaction";
 import { isRecord, prompt } from "@oh-my-pi/pi-utils";
 import { type InstrumentedChatSpanOptions, instrumentedCompleteSimple } from "../telemetry";
@@ -57,10 +56,6 @@ function isAnthropicMessagesModel(model: Model): model is Model<"anthropic-messa
 	return model.api === "anthropic-messages";
 }
 
-function isBedrockConverseModel(model: Model): model is Model<"bedrock-converse-stream"> {
-	return model.api === "bedrock-converse-stream";
-}
-
 /**
  * Whether a custom api (an extension's `registerProvider` stream, never a
  * built-in adapter) declares that it dispatches its model to Anthropic
@@ -83,13 +78,11 @@ function declaresAnthropicCompaction(model: Model): boolean {
  * lineage the beta documents); endpoint eligibility is resolved the way the
  * provider routes requests, so a Foundry or `ANTHROPIC_BASE_URL` reroute of a
  * first-party model is excluded unless the route opted in with
- * `remoteCompaction.enabled`. Bedrock Converse models compact through a
- * Bedrock Runtime side request; their ordinary turns stay on Converse. A
- * custom api qualifies through {@link declaresAnthropicCompaction}.
+ * `remoteCompaction.enabled`. A custom api qualifies through
+ * {@link declaresAnthropicCompaction}.
  */
 export function shouldUseAnthropicNativeCompaction(model: Model): boolean {
 	if (isAnthropicMessagesModel(model)) return supportsAnthropicCompaction(model);
-	if (isBedrockConverseModel(model)) return supportsBedrockConverseCompaction(model);
 	return declaresAnthropicCompaction(model);
 }
 

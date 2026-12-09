@@ -2,14 +2,29 @@ import { afterEach, describe, expect, test, vi } from "bun:test";
 import { compact, generateHandoff } from "@oh-my-pi/pi-agent-core/compaction";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
 import { Effort, type Model, type SimpleStreamOptions } from "@oh-my-pi/pi-ai";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { makePreparation, SPLIT_TURN, sonnet, spyComplete, textReply, userMessage } from "./helpers/tagent2";
 
 // Regression: compaction summarizers hardcoded `reasoning: Effort.High`, ignoring the user's
-// thinking selection (and failing on models without effort support, e.g. xai-oauth/grok-build).
+// thinking selection (and failing on reasoning models without effort support).
 // `resolveCompactionEffort`: Off → undefined; undefined/Inherit → High; explicit → itself; all clamped per model.
 
-const grokBuild = (): Model => getBundledModel("xai-oauth", "grok-build");
+/** A reasoning model with no controllable effort surface (`thinking: undefined`). */
+const noEffortModel = (): Model => ({
+	...buildModel({
+		id: "no-effort-model",
+		name: "No Effort Model",
+		api: "openai-completions",
+		provider: "custom-provider",
+		baseUrl: "https://example.invalid/v1",
+		reasoning: true,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 128_000,
+		maxTokens: 16_000,
+	}),
+	thinking: undefined,
+});
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -20,8 +35,8 @@ const cases: [string, () => Model, ThinkingLevel | undefined, Effort | undefined
 	["Off on Anthropic", sonnet, ThinkingLevel.Off, undefined],
 	["Low on Anthropic", sonnet, ThinkingLevel.Low, Effort.Low],
 	["Inherit on Anthropic", sonnet, ThinkingLevel.Inherit, Effort.High],
-	// grok-build has no supported efforts, so the clamp drops reasoning.
-	["High on grok-build", grokBuild, ThinkingLevel.High, undefined],
+	// A model with no supported efforts: the clamp drops reasoning.
+	["High on a model without efforts", noEffortModel, ThinkingLevel.High, undefined],
 ];
 
 const reasoningOf = (calls: unknown[][]) => calls.map(call => call[2] as SimpleStreamOptions | undefined);

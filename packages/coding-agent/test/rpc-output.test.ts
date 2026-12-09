@@ -22,9 +22,9 @@ it("drains RPC command responses after stdin EOF while the real stdout pipe is b
 			"--no-tools",
 			"--no-session",
 			"--provider",
-			"anthropic",
+			"github-copilot",
 			"--model",
-			"claude-sonnet-4-5",
+			"claude-sonnet-4.5",
 		],
 		{
 			cwd: import.meta.dir,

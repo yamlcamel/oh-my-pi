@@ -62,18 +62,9 @@ import {
 	readToolSupersedeKey,
 } from "@oh-my-pi/pi-agent-core/compaction/pruning";
 import type { ProtectedToolMatcher } from "@oh-my-pi/pi-agent-core/compaction/tool-protection";
-import type {
-	AssistantMessage,
-	CodexCompactionContext,
-	Context,
-	Message,
-	Model,
-	ProviderSessionState,
-} from "@oh-my-pi/pi-ai";
+import type { AssistantMessage, Context, Message, Model, ProviderSessionState } from "@oh-my-pi/pi-ai";
 import { completeSimple } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import { antigravityCliReplayedDigests } from "@oh-my-pi/pi-ai/providers/antigravity-cli";
-import { transcriptDigest } from "@oh-my-pi/pi-ai/providers/antigravity-cli/reconcile";
 import { replaysNativeResponsesHistory } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
 import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
@@ -179,7 +170,7 @@ import {
 	cfgSnapcompactShape,
 } from "./context-settings";
 import { resolveModelCompactionSettings } from "./model-compaction-threshold";
-import { cfgProvidersOpenaiCodexDaybreak, cfgRetry, cfgTextVerbosity } from "./settings";
+import { cfgRetry, cfgTextVerbosity } from "./settings";
 
 export type CompactionCheckResult = Readonly<{
 	continuationScheduled: boolean;
@@ -339,7 +330,6 @@ interface ThinkingWire {
 	/** Whether the active Responses session replays native history items. */
 	nativeHistoryReplay: boolean;
 	/** Digests of the messages the active Antigravity CLI conversation already holds. */
-	agyDigests: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -380,21 +370,6 @@ function usageOverflowDeadEndNotice(reportedInputTokens: number, contextWindow: 
 	);
 }
 
-/** Creates one provider-scoped compaction lifecycle descriptor. */
-export function createCodexCompactionContext(options: {
-	trigger: CodexCompactionContext["trigger"];
-	reason: CodexCompactionContext["reason"];
-	phase: CodexCompactionContext["phase"];
-}): CodexCompactionContext {
-	return {
-		operationId: crypto.randomUUID(),
-		trigger: options.trigger,
-		reason: options.reason,
-		phase: options.phase,
-		strategy: "memento",
-	};
-}
-
 /**
  * Per-turn prune cache window. A tool result whose all-message suffix exceeds
  * this is in the warm, already-sent prompt-cache prefix: re-writing it costs the
@@ -431,7 +406,6 @@ interface ArmedSpeculation {
 	result: CompactionResult;
 	action: "context-full" | "handoff" | "remote";
 	method: CompactionMethod;
-	codexCompaction?: CodexCompactionContext;
 	/** Last branch entry covered by the speculated summary's source snapshot. */
 	snapshotLeafId: string;
 	/** Context size when speculation started; drives refresh-on-growth. */
@@ -627,7 +601,6 @@ export interface SessionMaintenanceHost {
 	/** Gated cache identity: the agent's explicit key, else the Task family key when `model` opts in. */
 	getPromptCacheKeyForModel(model: CatalogPolicyInputs | undefined): string | undefined;
 	closeCodexProviderSessionsForHistoryRewrite(): void;
-	resetCodexProviderAfterCompaction(compaction: CodexCompactionContext): void;
 	resetPlanReference(): void;
 	syncTodoPhasesFromBranch(): void;
 	/** `compacted` marks a rewrite that replaced history with a summary. */
@@ -1244,8 +1217,6 @@ export class SessionMaintenance {
 					if (note.content === "" && note.excludeFromContext) continue;
 					const projected = "role" in note ? note : customMessageEntryMessage(note);
 					const messages = projected ? convertToLlm([projected], wire.model) : [];
-					const { agyDigests } = wire;
-					if (agyDigests && messages.some(message => agyDigests.has(transcriptDigest([message])))) continue;
 					saved = this.#tokenizer.countMessages(messages, countOptions);
 					// Keep the ID for forks and compaction cutoffs, and the marker
 					// for its aborted assistant; never emit the emptied note itself.
@@ -1485,22 +1456,17 @@ export class SessionMaintenance {
 		return {
 			model,
 			nativeHistoryReplay: openAIResponsesReplaysNativeHistory(model, sessions),
-			agyDigests: antigravityCliReplayedDigests(model, sessions, this.#host.sessionId()),
 		};
 	}
 
 	/**
 	 * Context tokens the next request stops carrying once `message` drops its
 	 * thinking blocks, or `undefined` when the provider replays the turn natively
-	 * (Antigravity CLI history, a native Responses payload), so dropping them would
+	 * (a native Responses payload), so dropping them would
 	 * change nothing it receives. Shared by `/shake thinking` and elide.
 	 */
 	#thinkingSavings(message: AssistantMessage, wire: ThinkingWire): number | undefined {
-		const payload = message.providerPayload;
-		if (
-			wire.agyDigests?.has(payload?.type === "antigravityCli" ? payload.digest : transcriptDigest([message])) ||
-			replaysNativeResponsesHistory(message, wire.model, { nativeHistoryReplay: wire.nativeHistoryReplay })
-		) {
+		if (replaysNativeResponsesHistory(message, wire.model, { nativeHistoryReplay: wire.nativeHistoryReplay })) {
 			return undefined;
 		}
 		const countOptions = { excludeEncryptedReasoning: true } as const;
@@ -2033,7 +1999,6 @@ export class SessionMaintenance {
 			let firstKeptEntryId: string;
 			let tokensBefore: number;
 			let details: unknown;
-			let codexCompaction: CodexCompactionContext | undefined;
 
 			// Snapcompact runs locally first. The frame cap is sized from the room
 			// under the compaction trigger via #computeSnapcompactMaxFrames (and
@@ -2128,11 +2093,6 @@ export class SessionMaintenance {
 				firstKeptEntryId = preparation.firstKeptEntryId;
 				tokensBefore = preparation.tokensBefore;
 			} else {
-				codexCompaction = createCodexCompactionContext({
-					trigger: "manual",
-					reason: "user_requested",
-					phase: "standalone_turn",
-				});
 				// Generate compaction result. Only convert known abort-shaped
 				// rejections (AbortError raised while the abort signal is set,
 				// or an already-typed sentinel) into `CompactionCancelledError`
@@ -2157,7 +2117,6 @@ export class SessionMaintenance {
 							// `before_agent_start` override included — so a provider-native
 							// compaction shares the live request's cached prefix.
 							remoteSystemPrompt: this.#host.agent.state.systemPrompt,
-							codexCompaction,
 						},
 						compactionCandidates,
 					);
@@ -2211,7 +2170,6 @@ export class SessionMaintenance {
 					fromExtension,
 					preserveData,
 					method: fromExtension ? undefined : selectedMethod,
-					codexCompaction,
 					providerReplayThroughEntryId,
 					advisorResetReason: "compact",
 					detachExtensionEmit: activeMessages !== undefined,
@@ -2442,7 +2400,6 @@ export class SessionMaintenance {
 			...result,
 			fromExtension,
 			method: undefined,
-			codexCompaction: undefined,
 			advisorResetReason: "experimental-context-rollover",
 		});
 		this.#experimentalNotesReminderBoundaryId = undefined;
@@ -2613,7 +2570,6 @@ export class SessionMaintenance {
 				...result,
 				fromExtension,
 				method: undefined,
-				codexCompaction: undefined,
 				advisorResetReason: "experimental-context-rollover",
 				detachExtensionEmit: detachPostCommit,
 			});
@@ -3158,11 +3114,6 @@ export class SessionMaintenance {
 					: undefined,
 			);
 			if (candidates.length === 0) return clear();
-			const codexCompaction = createCodexCompactionContext({
-				trigger: "auto",
-				reason: "context_limit",
-				phase: "standalone_turn",
-			});
 			const result = await this.#compactWithFallbackModel(
 				method,
 				preparation,
@@ -3172,7 +3123,6 @@ export class SessionMaintenance {
 					promptOverride: this.#host.obfuscateTextForProvider(compactionPrep.hookPrompt),
 					extraContext: compactionPrep.hookContext,
 					remoteSystemPrompt: this.#host.agent.state.systemPrompt,
-					codexCompaction,
 				},
 				candidates,
 				onAttempt,
@@ -3184,7 +3134,6 @@ export class SessionMaintenance {
 				},
 				action: method === "remote" ? "remote" : "context-full",
 				method,
-				codexCompaction,
 				snapshotLeafId,
 				contextTokensAtStart: contextTokens,
 			};
@@ -3334,7 +3283,6 @@ export class SessionMaintenance {
 		fromExtension: boolean;
 		preserveData: Record<string, unknown> | undefined;
 		method: CompactionMethod | undefined;
-		codexCompaction: CodexCompactionContext | undefined;
 		providerReplayThroughEntryId?: string;
 		advisorResetReason: string;
 		detachExtensionEmit?: boolean;
@@ -3373,11 +3321,7 @@ export class SessionMaintenance {
 		this.#host.resetPlanReference();
 		this.#host.resetAdvisorRuntimes(args.advisorResetReason, { compacted: true });
 		this.#host.syncTodoPhasesFromBranch();
-		if (args.codexCompaction) {
-			this.#host.resetCodexProviderAfterCompaction(args.codexCompaction);
-		} else {
-			this.#host.closeCodexProviderSessionsForHistoryRewrite();
-		}
+		this.#host.closeCodexProviderSessionsForHistoryRewrite();
 		const savedCompactionEntry = newEntries.find(e => e.type === "compaction" && e.id === entryId) as
 			| CompactionEntry
 			| undefined;
@@ -4715,7 +4659,6 @@ export class SessionMaintenance {
 			providerSessionState: this.#host.providerSessionState,
 			preferWebsockets: this.#host.preferWebsockets(candidate),
 			textVerbosity: cfgTextVerbosity.get(this.#host.settings),
-			codexAccessPrograms: cfgProvidersOpenaiCodexDaybreak.get(this.#host.settings),
 		};
 	}
 
@@ -6434,7 +6377,7 @@ export class SessionMaintenance {
 			/** Stored context before pending messages, measured before preparation rewrites its representation. */
 			preparedContextTokens?: number;
 			suppressContinuation?: boolean;
-			phase?: CodexCompactionContext["phase"];
+			phase?: "standalone_turn" | "pre_turn" | "mid_turn";
 			terminalTextAnswer?: boolean;
 			/** Mid-turn: splice history then return; do not await UI/extension fan-out. */
 			detachPostCommit?: boolean;
@@ -6670,7 +6613,6 @@ export class SessionMaintenance {
 					details: armedSpec.result.details,
 					preserveData: armedSpec.result.preserveData,
 					fromExtension: false,
-					codexCompaction: armedSpec.codexCompaction,
 					method: armedSpec.method,
 					providerReplayThroughEntryId:
 						armedSpec.result.providerReplayThroughEntryId ??
@@ -6877,7 +6819,6 @@ export class SessionMaintenance {
 			let hookCompaction: CompactionResult | undefined;
 			let fromExtension = false;
 			let preserveData: Record<string, unknown> | undefined;
-			let codexCompaction: CodexCompactionContext | undefined;
 			let providerReplayThroughEntryId: string | undefined;
 
 			if (this.#host.extensionRunner?.hasHandlers("session_before_compact")) {
@@ -7188,13 +7129,6 @@ export class SessionMaintenance {
 				let lastError: unknown;
 				let nativeCompactionFailure: { error: NativeCompactionError; provider: string } | undefined;
 				const journal = this.#journalCompaction(method);
-				codexCompaction = createCodexCompactionContext({
-					trigger: "auto",
-					reason: "context_limit",
-					phase:
-						options.phase ??
-						(reason === "threshold" ? "pre_turn" : reason === "idle" ? "standalone_turn" : "mid_turn"),
-				});
 
 				for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
 					const candidate = candidates[candidateIndex];
@@ -7237,7 +7171,6 @@ export class SessionMaintenance {
 									remoteSystemPrompt: this.#host.agent.state.systemPrompt,
 									...this.#sessionSummaryOptions(candidate, convertToLlm, telemetry),
 									initiatorOverride: "agent",
-									codexCompaction,
 									// On the final soft fallback, split summaries recover independently: a failed
 									// prefix does not repeat a successful history request. Other fallbacks and
 									// errors deferred by the inner policy remain owned by this outer loop.
@@ -7478,7 +7411,6 @@ export class SessionMaintenance {
 				details,
 				preserveData,
 				fromExtension,
-				codexCompaction,
 				method: fromExtension ? undefined : method,
 				providerReplayThroughEntryId,
 				action,
@@ -7574,7 +7506,6 @@ export class SessionMaintenance {
 		details: unknown;
 		preserveData: Record<string, unknown> | undefined;
 		fromExtension: boolean;
-		codexCompaction: CodexCompactionContext | undefined;
 		method: CompactionMethod | undefined;
 		providerReplayThroughEntryId?: string;
 		action: "context-full" | "handoff" | "snapcompact" | "remote" | "smolscan";
@@ -7617,7 +7548,6 @@ export class SessionMaintenance {
 			details: args.details,
 			fromExtension: args.fromExtension,
 			preserveData: args.preserveData,
-			codexCompaction: args.codexCompaction,
 			method: args.method,
 			providerReplayThroughEntryId: args.providerReplayThroughEntryId,
 			advisorResetReason: "auto-compaction",

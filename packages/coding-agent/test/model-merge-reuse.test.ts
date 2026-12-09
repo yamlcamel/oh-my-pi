@@ -1,20 +1,15 @@
 import { afterEach, describe, expect, spyOn, test, vi } from "bun:test";
 import { setRuntimeProviderRule } from "@oh-my-pi/pi-catalog/compat/cascade";
-import { readModelCache, writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { fingerprintStaticModels } from "@oh-my-pi/pi-catalog/model-manager";
-import * as catalogModels from "@oh-my-pi/pi-catalog/models";
 import { EARLIEST_EFFECTIVE_FROM, NO_RECURRING_TARIFF } from "@oh-my-pi/pi-catalog/pricing";
 import type { Api } from "@oh-my-pi/pi-catalog/types";
 import { mergeDiscoveredModel } from "@oh-my-pi/pi-coding-agent/config/model-patch";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { testModel, useRegistryFixture } from "./helpers/t-model-3";
+import { testModel } from "./helpers/t-model-3";
 
 const OPENAI_URL = "https://api.openai.com/v1";
 const fixtureModel = (id = "merge-fixture") =>
 	testModel({ id, provider: "openai", baseUrl: OPENAI_URL, contextWindow: 8192, maxTokens: 1024 });
 
 describe("model merge reuse", () => {
-	const fx = useRegistryFixture("model-merge-reuse-");
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});
@@ -78,35 +73,5 @@ describe("model merge reuse", () => {
 		} finally {
 			setRuntimeProviderRule(model.provider, undefined);
 		}
-	});
-
-	test("cached replacements inherit missing limits and flags without overwriting explicit false values", () => {
-		fx.auth.keys.setRuntime("openai", "fixture-key");
-		const flags = { omitMaxOutputTokens: true, supportsTools: true };
-		const existing = ["fallback", "explicit"].map(id => ({ ...fixtureModel(id), ...flags }));
-		spyOn(catalogModels, "getBundledModels").mockImplementation(provider => (provider === "openai" ? existing : []));
-		const cachePath = fx.dir.join("models.db");
-		const explicit = { contextWindow: 4096, maxTokens: 512, omitMaxOutputTokens: false, supportsTools: false };
-		writeModelCache(
-			"openai",
-			Date.now(),
-			[
-				{ ...fixtureModel("fallback"), contextWindow: null, maxTokens: null },
-				{ ...fixtureModel("explicit"), ...explicit },
-			],
-			false,
-			fingerprintStaticModels(existing, { additive: true }),
-			cachePath,
-		);
-		const cached = readModelCache("openai", 60_000, Date.now, cachePath);
-		const registry = new ModelRegistry(fx.auth, fx.dir.join("models.yml"));
-
-		const available = registry.getAvailableForProviders(new Set(["openai"]));
-		expect(available.map(model => model.id)).toEqual(["fallback", "explicit"]);
-		expect(registry.getAll().filter(model => model.provider === "openai")).toEqual(available);
-		expect(registry.find("openai", "fallback")).toMatchObject({ contextWindow: 8192, maxTokens: 1024, ...flags });
-		expect(registry.find("openai", "explicit")).toMatchObject(explicit);
-		expect(registry.find("openai", "explicit")).toBe(cached?.models[1]);
-		expect(cached?.models[0]).toMatchObject({ contextWindow: null, maxTokens: null });
 	});
 });

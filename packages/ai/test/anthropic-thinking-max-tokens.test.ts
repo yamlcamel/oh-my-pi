@@ -2,7 +2,6 @@ import { testModel } from "./helpers/uai2";
 import { describe, expect, it } from "bun:test";
 import { ANTHROPIC_THINKING, streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { simplePayload } from "./helpers/uai4";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 
 const context: Context = {
@@ -15,6 +14,14 @@ function anthropicModel(id: string, maxTokens: number): Model<"anthropic-message
 		baseUrl: "https://api.anthropic.com",
 		contextWindow: 1_000_000,
 		maxTokens,
+		...(id === "claude-opus-5-5"
+			? {
+					thinking: {
+						mode: "anthropic-adaptive",
+						efforts: [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh, Effort.Max],
+					},
+				}
+			: {}),
 	});
 }
 
@@ -53,20 +60,5 @@ describe("Anthropic thinking leaves a capped request its output budget", () => {
 		if (path === "interleaved")
 			expect(payload.thinking).toMatchObject({ type: "enabled", budget_tokens: ANTHROPIC_THINKING.high });
 		if (path === "minimum thinking won't fit") expect(payload.thinking?.type).not.toBe("enabled");
-	});
-
-	it("adds the thinking budget to a capped adaptive request on Bedrock", async () => {
-		// Bedrock-hosted adaptive Claude shares maxTokens with thinking the same way.
-		const model = testModel("bedrock-converse-stream", "amazon-bedrock", "anthropic.claude-opus-4-7", {
-			name: "Claude Opus 4.7",
-			baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
-			maxTokens: 64_000,
-			thinking: { mode: "anthropic-adaptive", efforts: [Effort.Low, Effort.Medium, Effort.High] },
-		});
-		const payload = await simplePayload<{ inferenceConfig?: { maxTokens?: number } }>(model, context, {
-			maxTokens: 13_107,
-			reasoning: Effort.High,
-		});
-		expect(payload.inferenceConfig?.maxTokens).toBe(13_107 + 16_384);
 	});
 });

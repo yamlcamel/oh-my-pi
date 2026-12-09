@@ -57,7 +57,7 @@ import { bareSessionOptions } from "./helpers/sdk-bare-session";
 
 const RUNTIME = "runtime-provider/runtime-model";
 const RUNTIME_FALLBACK = "runtime-provider/runtime-fallback-model";
-const SONNET = "anthropic/claude-sonnet-4-5";
+const SONNET = "github-copilot/claude-sonnet-4.5";
 const MISSING = "missing-provider/missing-model";
 const RESTORE_FAILED = `Could not restore model ${MISSING}`;
 const zeroCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -91,8 +91,8 @@ const cachedModel = (provider: string, id: string, baseUrl: string) =>
 	});
 
 function sonnet() {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
-	if (!model) throw new Error("Expected bundled anthropic/claude-sonnet-4-5");
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
+	if (!model) throw new Error("Expected bundled github-copilot/claude-sonnet-4.5");
 	return model;
 }
 
@@ -298,8 +298,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	const openSaved = async (models: string[], options?: { smol?: string }) =>
 		SessionManager.open(await writeSession(models, options), path.join(tempDir, "sessions"));
 
-	const codexOverride =
-		"providers:\n  openai-codex:\n    modelOverrides:\n      gpt-5.6-sol:\n        contextWindow: 123456\n";
+	const contextOverride =
+		"providers:\n  github-copilot:\n    modelOverrides:\n      gpt-5.6-sol:\n        contextWindow: 123456\n";
 	test.each([
 		{ name: "resolves an explicit deferred pattern after extensions register", pattern: RUNTIME, model: RUNTIME },
 		{ name: "resolves a deferred role alias", pattern: "@smol", roles: { smol: RUNTIME }, model: RUNTIME },
@@ -353,40 +353,32 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			thinking: Effort.XHigh,
 		},
 		{
-			// Regression: the startup fallback picked the first anthropic model in catalog order.
+			// Regression: the startup fallback picked the first provider model in catalog order.
 			name: "prefers the provider default over catalog order in the startup fallback",
-			keyed: ["anthropic"],
-			values: { enabledModels: ["anthropic/*"] },
-			model: `anthropic/${DEFAULT_MODEL_PER_PROVIDER.anthropic}`,
+			keyed: ["github-copilot"],
+			values: { enabledModels: ["github-copilot/*"] },
+			model: `github-copilot/${DEFAULT_MODEL_PER_PROVIDER["github-copilot"]}`,
 		},
 		{
-			// Regression: devin/swe-1-6 reasons without an effort ladder, so `high` must resolve away.
-			name: "resolves the default thinking level against the startup fallback model",
-			keyed: ["devin"],
-			values: { enabledModels: ["devin/swe-1-6"], defaultThinkingLevel: Effort.High },
-			model: "devin/swe-1-6",
-			thinking: undefined,
-		},
-		{
-			name: "caps premium Codex context before a new session starts",
-			keyed: ["openai-codex"],
-			pattern: "openai-codex/gpt-5.6-sol",
+			name: "caps premium extended context before a new session starts",
+			keyed: ["github-copilot"],
+			pattern: "github-copilot/gpt-5.6-sol",
 			values: { extendedContext: false },
-			model: "openai-codex/gpt-5.6-sol",
+			model: "github-copilot/gpt-5.6-sol",
 			contextWindow: 272_000,
 		},
 		{
 			name: "loads model overrides from the supplied agent directory",
-			keyed: ["openai-codex"],
-			pattern: "openai-codex/gpt-5.6-sol",
+			keyed: ["github-copilot"],
+			pattern: "github-copilot/gpt-5.6-sol",
 			values: { extendedContext: true },
-			modelsYml: codexOverride,
-			model: "openai-codex/gpt-5.6-sol",
+			modelsYml: contextOverride,
+			model: "github-copilot/gpt-5.6-sol",
 			contextWindow: 123_456,
 		},
 		{
 			name: "restores role model max selector from extension provider after startup resume",
-			keyed: ["anthropic"],
+			keyed: ["github-copilot"],
 			saved: SONNET,
 			smol: `${RUNTIME_FALLBACK}:max`,
 			model: RUNTIME_FALLBACK,
@@ -395,8 +387,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		{
 			// The saved default lacks credentials; the last active role resolves only once extensions register.
 			name: "restores extension role model when saved default cannot be restored before extensions load",
-			keyed: ["anthropic"],
-			saved: "anthropic/not-available",
+			keyed: ["github-copilot"],
+			saved: "github-copilot/not-available",
 			smol: RUNTIME,
 			roles: { default: SONNET },
 			model: RUNTIME,
@@ -408,19 +400,19 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		},
 		{
 			name: "uses auth fallback when a deferred subagent pattern resolves without working credentials",
-			keyed: ["anthropic"],
+			keyed: ["github-copilot"],
 			pattern: RUNTIME,
 			parent: SONNET,
-			anthropicAuthOnly: true,
+			copilotAuthOnly: true,
 			model: SONNET,
 		},
 	])("$name", async row => {
 		const { pattern, parent, keyed = [], roles = {}, values, saved, smol, modelsYml, model, message } = row;
 		if (modelsYml) await Bun.write(modelsPath(), modelsYml);
 		const env = authed(keyed);
-		if (row.anthropicAuthOnly) {
+		if (row.copilotAuthOnly) {
 			vi.spyOn(env.modelRegistry, "getApiKey").mockImplementation(async requested =>
-				requested.provider === "anthropic" ? "test-key" : undefined,
+				requested.provider === "github-copilot" ? "test-key" : undefined,
 			);
 		}
 		const { session, modelFallbackMessage } = await start({
@@ -512,17 +504,17 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			name: "an earlier extension role target over a later bundled fallback",
 			into: "@default",
 			roles: { default: `${RUNTIME_FALLBACK}:low,${SONNET}` },
-			keyed: ["anthropic"],
+			keyed: ["github-copilot"],
 			thinking: Effort.Low,
 		},
 		{
 			name: "a bundled fallback when the earlier extension target is absent",
 			into: "@default",
-			startup: "anthropic/claude-opus-4-5",
+			startup: "github-copilot/claude-opus-4.5",
 			roles: { default: `runtime-provider/missing,${SONNET}` },
-			keyed: ["anthropic"],
+			keyed: ["github-copilot"],
 			noExtension: true,
-			model: "anthropic/claude-opus-4-5",
+			model: "github-copilot/claude-opus-4.5",
 			target: SONNET,
 		},
 	])(
@@ -544,7 +536,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const unrelatedFetch = vi.fn(async () => []);
 		const session = await startPrewalk("Runtime-Provider/cached-runtime-model", {
 			model: SONNET,
-			keyed: ["anthropic"],
+			keyed: ["github-copilot"],
 			hasUI: true,
 			extension: pi => {
 				pi.registerProvider("runtime-provider", dynamicOnlyProviderConfig);
@@ -584,7 +576,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("defers online runtime discovery until the UI starts it after first paint", async () => {
-		const env = authed(["anthropic"]);
+		const env = authed(["github-copilot"]);
 		let fetches = 0;
 		const extension: ExtensionFactory = pi => {
 			pi.registerProvider("deferred-runtime-provider", {
@@ -604,10 +596,10 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("preserves an explicit model when a reused registry already finished discovery", async () => {
-		const env = authed(["anthropic"]);
+		const env = authed(["github-copilot"]);
 		env.modelRegistry.refreshInBackground("offline");
 		await env.modelRegistry.awaitInitialBackgroundRefresh();
-		const catalogModel = env.modelRegistry.find("anthropic", "claude-sonnet-4-5");
+		const catalogModel = env.modelRegistry.find("github-copilot", "claude-sonnet-4.5");
 		if (!catalogModel) throw new Error("missing bundled registry model");
 		const model = buildModel({
 			id: catalogModel.id,
@@ -631,10 +623,10 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("hydrates credential-scoped model caches before fallback validation", async () => {
-		const authStorage = auth("openai");
+		const authStorage = auth();
 		const providers = [
-			["opencode-go", "https://opencode.ai/zen/go/v1"],
-			["opencode-zen", "https://opencode.ai/zen/v1"],
+			["cursor", "https://api2.cursor.sh"],
+			["factory-droid", "https://api.factory.ai"],
 			["github-copilot", "https://api.githubcopilot.com"],
 		] as const;
 		for (const [provider, baseUrl] of providers) {
@@ -650,13 +642,13 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			settings: Settings.isolated({
 				"retry.fallbackChains": { default: providers.map(([provider]) => `${provider}/discovered-only-model`) },
 			}),
-			modelPattern: "openai/gpt-4o-mini",
+			modelPattern: "github-copilot/gpt-4o",
 		});
 		expect(session.configWarnings.filter(warning => warning.includes("discovered-only-model"))).toEqual([]);
 	});
 
 	test("rehydrates credential-scoped caches after credentials change", async () => {
-		const provider = "opencode-go";
+		const provider = "cursor";
 		const { authStorage, modelRegistry } = authed();
 		for (const [apiKey, id] of [
 			["first-key", "first-credential-model"],
@@ -664,7 +656,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		]) {
 			authStorage.keys.setRuntime(provider, apiKey);
 			writeCache(resolveModelCacheProviderId(provider, { apiKey }), [
-				cachedModel(provider, id, "https://opencode.ai/zen/go/v1"),
+				cachedModel(provider, id, "https://api2.cursor.sh"),
 			]);
 			await modelRegistry.hydrateCredentialScopedModelCaches();
 			expect(modelRegistry.find(provider, id)).toBeDefined();
@@ -677,7 +669,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const { fetch, calls } = await discoveryProviders({ gateway: ["http://127.0.0.1:9995", "dynamic-model"] });
 		const { session, modelFallbackMessage } = await start({
 			...authed([], { fetch }),
-			settings: Settings.isolated({ disabledProviders: ["anthropic"] }),
+			settings: Settings.isolated({ disabledProviders: ["github-copilot"] }),
 			modelPattern: [SONNET, "gateway/dynamic-model"],
 		});
 		expect(calls.gateway).toBeGreaterThan(0);
@@ -702,11 +694,11 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		{
 			name: "a bare role chain, preferring authenticated providers",
 			arg: "task",
-			roles: { task: `${MISSING},gpt-4o-mini` },
-			values: { modelProviderOrder: ["aimlapi", "openai"] },
-			keyed: "openai",
+			roles: { task: `${MISSING},gpt-4o` },
+			values: { modelProviderOrder: ["cursor", "github-copilot"] },
+			keyed: "github-copilot",
 			noExtension: true,
-			model: "openai/gpt-4o-mini",
+			model: "github-copilot/gpt-4o",
 		},
 		{
 			// `low` differs from the fallback model's default (`high`): the suffix is inherited.
@@ -735,32 +727,6 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			expect(modelFallbackMessage).toBeUndefined();
 		},
 	);
-
-	test("uses a default fallback whose provider authenticates only through a cross-provider env alias", async () => {
-		const fallback = `xai-oauth/${DEFAULT_MODEL_PER_PROVIDER["xai-oauth"]}`;
-		const saved = { XAI_API_KEY: Bun.env.XAI_API_KEY, XAI_OAUTH_TOKEN: Bun.env.XAI_OAUTH_TOKEN };
-		// XAI_API_KEY authenticates `xai-oauth` requests through an alias, but
-		// default availability ignores that alias and offers `xai` instead.
-		Bun.env.XAI_API_KEY = "xai-env-key";
-		delete Bun.env.XAI_OAUTH_TOKEN;
-		try {
-			const { session, modelFallbackMessage } = await start({
-				...authed(),
-				settings: withRoles(
-					{ default: MISSING },
-					{ "retry.modelFallback": true, "retry.fallbackChains": { default: [fallback] } },
-				),
-			});
-			expect(modelKey(session.model)).toBe(fallback);
-			expect(modelFallbackMessage).toBeUndefined();
-		} finally {
-			for (const key in saved) {
-				const value = saved[key as keyof typeof saved];
-				if (value === undefined) delete Bun.env[key];
-				else Bun.env[key] = value;
-			}
-		}
-	});
 
 	test.each([
 		{ name: "remaining modelPattern array candidates", pattern: [RUNTIME, RUNTIME_FALLBACK] as string[] },
@@ -912,7 +878,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		"selects the settings default model without waiting for %s usage prefetch or validating auth",
 		async prefetchState => {
 			const defaultModel = sonnet();
-			const env = authed(["anthropic"]);
+			const env = authed(["github-copilot"]);
 			const getApiKey = vi
 				.spyOn(env.modelRegistry, "getApiKey")
 				.mockRejectedValue(new Error("settings default model should not validate auth during startup"));
@@ -926,7 +892,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			const { session } = await start({ ...env, settings: withRoles({ default: SONNET }) });
 			expect(modelKey(session.model)).toBe(SONNET);
 			expect(getApiKey).not.toHaveBeenCalled();
-			expect(prefetch).toHaveBeenCalledWith("anthropic", session.sessionId, {
+			expect(prefetch).toHaveBeenCalledWith("github-copilot", session.sessionId, {
 				baseUrl: defaultModel.baseUrl,
 				modelId: defaultModel.id,
 				accountIds: undefined,
@@ -934,77 +900,63 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		},
 	);
 
-	test.each(["no native judge", "cached-only native judge"] as const)(
-		"publishes the first interactive auto-find roster with %s",
-		async fixture => {
-			const cachedJudge = fixture === "cached-only native judge";
-			const authStorage = auth();
-			hideEnvAuth(authStorage);
-			authStorage.keys.setRuntime("anthropic", "fixture-chat-key");
-			const judgeId = "cached-startup-judge";
-			const settings = Settings.isolated({
-				"find.enabled": "auto",
-				modelRoles: cachedJudge ? { judge: `opencode-go/${judgeId}` } : {},
-			});
-			if (cachedJudge) {
-				const bundledJudge = getBundledModel("opencode-go", "jev-1.13-free");
-				if (!bundledJudge) throw new Error("Expected a native judge cache reference");
-				const apiKey = "fixture-judge-key";
-				authStorage.keys.setRuntime("opencode-go", apiKey);
-				writeCache(
-					resolveModelCacheProviderId("opencode-go", { apiKey }),
-					[{ ...bundledJudge, id: judgeId }],
-					[bundledJudge],
-				);
-			}
-			const modelRegistry = new ModelRegistry(authStorage, modelsPath(), { settings });
-			expect(modelRegistry.find("opencode-go", judgeId)).toBeUndefined();
-			const eventBus = new EventBus();
-			const preloadedExtensions = await loadSessionExtensions(
-				{ disableExtensionDiscovery: true },
-				tempDir,
-				settings,
-				eventBus,
-			);
-			const hydrate = modelRegistry.createStartupModelCacheHydrator();
-			let offlineReadsFinished = false;
-			const { session, hydrateDeferredModelCaches } = await start({
-				authStorage,
-				modelRegistry,
-				settings,
-				model: sonnet(),
-				eventBus,
-				preloadedExtensions,
-				hasUI: true,
-				deferStartupModelCacheHydration: true,
-				deferRetryFallbackValidation: true,
-				hydrateStartupModelCaches: async providers => {
-					await hydrate(providers);
-					if (!providers) offlineReadsFinished = true;
+	test("publishes the first interactive auto-find roster with no native judge", async () => {
+		const authStorage = auth();
+		hideEnvAuth(authStorage);
+		await Bun.write(
+			modelsPath(),
+			YAML.stringify({
+				providers: {
+					"chat-host": {
+						baseUrl: "https://chat.example.com/v1",
+						api: "openai-completions",
+						apiKey: "fixture-chat-key",
+						models: [inlineModel("chat-model")],
+					},
 				},
-				toolNames: ["grep", "find"],
-			});
-			expect(session.getEnabledToolNames().includes("find")).toBe(cachedJudge);
-			expect(session.getFindHintVisible()).toBe(cachedJudge);
-			expect(offlineReadsFinished).toBe(cachedJudge);
-			if (cachedJudge) {
-				expect(modelRegistry.find("opencode-go", judgeId)?.api).toBe("typesafe");
-				expect(hydrateDeferredModelCaches).toBeUndefined();
-			} else {
-				if (!hydrateDeferredModelCaches) throw new Error("Expected the host's offline catalog callback");
-				await hydrateDeferredModelCaches();
-				expect(offlineReadsFinished).toBe(true);
-				expect(session.getFindHintVisible()).toBe(false);
-			}
-		},
-	);
+			}),
+		);
+		const settings = Settings.isolated({ "find.enabled": "auto" });
+		const modelRegistry = new ModelRegistry(authStorage, modelsPath(), { settings });
+		const eventBus = new EventBus();
+		const preloadedExtensions = await loadSessionExtensions(
+			{ disableExtensionDiscovery: true },
+			tempDir,
+			settings,
+			eventBus,
+		);
+		const hydrate = modelRegistry.createStartupModelCacheHydrator();
+		let offlineReadsFinished = false;
+		const { session, hydrateDeferredModelCaches } = await start({
+			authStorage,
+			modelRegistry,
+			settings,
+			model: sonnet(),
+			eventBus,
+			preloadedExtensions,
+			hasUI: true,
+			deferStartupModelCacheHydration: true,
+			deferRetryFallbackValidation: true,
+			hydrateStartupModelCaches: async providers => {
+				await hydrate(providers);
+				if (!providers) offlineReadsFinished = true;
+			},
+			toolNames: ["grep", "find"],
+		});
+		expect(session.getEnabledToolNames().includes("find")).toBe(false);
+		expect(session.getFindHintVisible()).toBe(false);
+		expect(offlineReadsFinished).toBe(false);
+		if (!hydrateDeferredModelCaches) throw new Error("Expected the host's offline catalog callback");
+		await hydrateDeferredModelCaches();
+		expect(offlineReadsFinished).toBe(true);
+		expect(session.getFindHintVisible()).toBe(false);
+	});
 
 	test.each([
 		"thinking",
 		"routing",
 		"unrelated available roster",
 		"literal shadow",
-		"standard cache shadow",
 		"disabled shadow",
 		"unkeyed variant alias",
 	] as const)("preserves default model precedence at startup with %s", async selection => {
@@ -1014,9 +966,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const id = "reasoner";
 		const aliasTarget = "startup-alias-target";
 		const routes = selection === "routing" || selection === "literal shadow";
-		const literal =
-			selection === "literal shadow" || selection === "standard cache shadow" || selection === "disabled shadow";
-		if (selection === "unrelated available roster") authStorage.keys.setRuntime("openrouter", "test-key");
+		const literal = selection === "literal shadow" || selection === "disabled shadow";
+		if (selection === "unrelated available roster") authStorage.keys.setRuntime("github-copilot", "test-key");
 		const variantAlias = selection === "unkeyed variant alias";
 		const selector = `${provider}/${id}${routes ? "@test-upstream" : ""}:high`;
 		const model = { id, name: "Startup Reasoner", reasoning: true, contextWindow: 128_000, maxTokens: 16_384 };
@@ -1034,13 +985,12 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			}),
 		);
 		const settings = Settings.isolated({
-			disabledProviders: selection === "disabled shadow" ? ["opencode-go"] : [],
+			disabledProviders: selection === "disabled shadow" ? ["cursor"] : [],
 			modelRoles: { default: `@startupTest, ${provider}/${aliasTarget}`, startupTest: selector },
 		});
 		if (literal || variantAlias || selection === "thinking") {
 			// A cached unkeyed roster by itself is not a competing model.
-			const cacheProvider =
-				selection === "standard cache shadow" ? "openai" : literal ? "opencode-go" : "factory-droid";
+			const cacheProvider = literal ? "cursor" : "factory-droid";
 			const apiKey = literal ? "test-key" : undefined;
 			if (apiKey) authStorage.keys.setRuntime(cacheProvider, apiKey);
 			const cached = buildModel({
@@ -1048,19 +998,14 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				id: literal ? selector : variantAlias ? aliasTarget : "unrelated-public-model",
 				provider: cacheProvider,
 				api: literal ? "openai-responses" : "factory-droid-agent",
-				baseUrl: literal ? "https://opencode.ai/zen/go/v1" : "https://api.factory.ai",
+				baseUrl: literal ? "https://api2.cursor.sh" : "https://api.factory.ai",
 				input: ["text"],
 				cost: zeroCost,
 				...(variantAlias
 					? { thinking: { mode: "effort", efforts: [Effort.High], effortRouting: { [Effort.High]: selector } } }
 					: {}),
 			});
-			writeCache(
-				selection === "standard cache shadow"
-					? cacheProvider
-					: resolveModelCacheProviderId(cacheProvider, { apiKey }),
-				[cached],
-			);
+			writeCache(resolveModelCacheProviderId(cacheProvider, { apiKey }), [cached]);
 		}
 		const modelRegistry = new ModelRegistry(authStorage, modelsPath(), { settings });
 		const hydrate = modelRegistry.createStartupModelCacheHydrator();
@@ -1080,8 +1025,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				return hydrate(providers);
 			},
 		});
-		if (selection === "literal shadow" || selection === "standard cache shadow") {
-			expect(session.model?.provider).toBe(selection === "standard cache shadow" ? "openai" : "opencode-go");
+		if (selection === "literal shadow") {
+			expect(session.model?.provider).toBe("cursor");
 			expect(session.model?.id).toBe(selector);
 			expect(events[0]).toBe("hydrate-all");
 		} else if (variantAlias) {
@@ -1097,14 +1042,13 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		}
 	});
 
-	test.each(["default role", "discovered default role", "default retry chain"] as const)(
+	test.each(["discovered default role", "default retry chain"] as const)(
 		"honors enabledModels pins when selecting from the %s",
 		async source => {
-			const discovery = source === "discovered default role";
 			const retry = source === "default retry chain";
-			const id = discovery ? "test/sdk-discovered-routing" : "z-ai/glm-4.7";
+			const id = "test/sdk-discovered-routing";
 			const selectors = [`openrouter/${id}@sambanova`, `openrouter/${id}@cerebras`];
-			const { fetch, calls } = await discoveryProviders({ openrouter: ["http://127.0.0.1:9995", id] }, discovery);
+			const { fetch, calls } = await discoveryProviders({ openrouter: ["http://127.0.0.1:9995", id] });
 			const { session, modelFallbackMessage } = await start({
 				...authed(["openrouter"], { fetch }),
 				settings: Settings.isolated({
@@ -1114,7 +1058,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 					"retry.fallbackChains": retry ? { default: selectors } : {},
 				}),
 			});
-			if (discovery) expect(calls.openrouter).toBeGreaterThan(0);
+			expect(calls.openrouter).toBeGreaterThan(0);
 			expect(session.model && formatModelStringWithRouting(session.model)).toBe(selectors[1]);
 			expect(modelFallbackMessage).toBeUndefined();
 		},
@@ -1122,14 +1066,14 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 	test.each([
 		// Not in the catalog at all.
-		["anthropic/claude-sonnet-9-9", "not found"],
+		["github-copilot/claude-sonnet-9-9", "not found"],
 		// In the catalog, but its provider has no credentials here.
-		["google/gemini-2.5-pro", "is unavailable (no credentials, or not in enabledModels)"],
+		["cursor/claude-4.5-sonnet", "is unavailable (no credentials, or not in enabledModels)"],
 	] as const)(
 		"names a configured default %s that does not resolve instead of switching silently",
 		async (configured, reason) => {
 			const { session, modelFallbackMessage } = await start({
-				...authed(["anthropic"]),
+				...authed(["github-copilot"]),
 				settings: withRoles({ default: configured }),
 			});
 			expect(session.model).toBeDefined();
@@ -1138,33 +1082,11 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		},
 	);
 
-	test("refreshes cached llama.cpp vision metadata for the startup default model", async () => {
-		writeCache("llama.cpp", [cachedModel("llama.cpp", "vision-model", "http://127.0.0.1:8080")]);
-		const fetch: FetchImpl = async input => {
-			const url = String(input);
-			if (url === "http://127.0.0.1:8080/models") {
-				return Response.json({ data: [{ id: "vision-model", object: "model", meta: { n_ctx: 239104 } }] });
-			}
-			if (url === "http://127.0.0.1:8080/props") {
-				return Response.json({
-					default_generation_settings: { n_ctx: 239104, params: { max_tokens: -1, n_predict: -1 } },
-					modalities: { vision: true },
-				});
-			}
-			throw new Error(`Unexpected URL: ${url}`);
-		};
-		const env = authed([], { fetch });
-		expect(env.modelRegistry.find("llama.cpp", "vision-model")?.input).toEqual(["text"]);
-		const { session } = await start({ ...env, settings: withRoles({ default: "llama.cpp/vision-model" }) });
-		expect(session.model?.input).toEqual(["text", "image"]);
-		expect(env.modelRegistry.find("llama.cpp", "vision-model")?.input).toEqual(["text", "image"]);
-	});
-
 	test("restores the saved session model without resolving auth over the network", async () => {
 		// Regression: restore probed saved-model candidates with async `getApiKey`, which refreshes
 		// OAuth tokens via the broker and hung resume ~10s when it was unreachable. Selection must use
 		// the synchronous `hasConfiguredAuth` probe; a rejecting getApiKey stands in for the broker.
-		const env = authed(["anthropic"]);
+		const env = authed(["github-copilot"]);
 		const getApiKey = vi
 			.spyOn(env.modelRegistry, "getApiKey")
 			.mockRejectedValue(new Error("startup model restore must not resolve auth over the network"));
@@ -1181,13 +1103,13 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	test.each(["resume", "provider default", "raw default selector"] as const)(
 		"hydrates a cached-only model for %s",
 		async selection => {
-			const provider = "opencode-go";
+			const provider = "cursor";
 			const apiKey = "cached-startup-key";
 			const id = selection === "raw default selector" ? "retired-vendor/cache-only-default" : "cache-only-model";
 			const authStorage = auth();
 			authStorage.keys.setRuntime(provider, apiKey);
 			writeCache(resolveModelCacheProviderId(provider, { apiKey }), [
-				cachedModel(provider, id, "https://opencode.ai/zen/go/v1"),
+				cachedModel(provider, id, "https://api2.cursor.sh"),
 			]);
 			const selector = selection === "raw default selector" ? id : `${provider}/${id}`;
 			const settings = Settings.isolated(selection === "resume" ? {} : { modelRoles: { default: selector } });
@@ -1211,7 +1133,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const sessionManager = SessionManager.inMemory();
 		sessionManager.appendModelChange(MISSING);
 		return {
-			...authed(["anthropic"]),
+			...authed(["github-copilot"]),
 			sessionManager,
 			settings: Settings.isolated({ modelRoles: { default: SONNET } }),
 		};
@@ -1246,7 +1168,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			name: "keeps the restore failure when the settings default is also stale on interactive resume",
 			hasUI: true,
 			staleDefault: true,
-			parts: [RESTORE_FAILED, "Default model anthropic/claude-sonnet-9-9 not found"],
+			parts: [RESTORE_FAILED, "Default model github-copilot/claude-sonnet-9-9 not found"],
 		},
 		{ name: "honors an explicit model instead of the unavailable saved model", explicitModel: true },
 		{ name: "honors an explicit modelPattern instead of the unavailable saved model", modelPattern: SONNET },
@@ -1257,7 +1179,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			modelPattern,
 			...(explicitModel ? { model: sonnet() } : {}),
 			...(staleDefault
-				? { settings: Settings.isolated({ modelRoles: { default: "anthropic/claude-sonnet-9-9" } }) }
+				? { settings: Settings.isolated({ modelRoles: { default: "github-copilot/claude-sonnet-9-9" } }) }
 				: {}),
 		});
 		if (staleDefault) expect(session.model).toBeDefined();
@@ -1275,7 +1197,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			sessionManager.appendModelChange(SONNET);
 			sessionManager.appendThinkingLevelChange(Effort.High);
 			// A `:xhigh` chain entry: the hop records the fallback model, then the entry's level.
-			sessionManager.appendModelChange("openai-codex/gpt-5.6-sol", EPHEMERAL_MODEL_CHANGE_ROLE, {
+			sessionManager.appendModelChange("github-copilot/gpt-5.6-sol", EPHEMERAL_MODEL_CHANGE_ROLE, {
 				fallback: { from: SONNET, trigger: "request-error" },
 			});
 			sessionManager.appendThinkingLevelChange(Effort.XHigh, Effort.XHigh);
@@ -1334,7 +1256,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			await expect(session.switchSession(await unavailableTarget())).rejects.toThrow(RESTORE_FAILED);
 			expect(session.sessionFile).toBe(previousFile);
 			expect(session.messages).toEqual([]);
-			expect(session.model?.id).toBe("claude-sonnet-4-5");
+			expect(session.model?.id).toBe("claude-sonnet-4.5");
 		},
 	);
 
@@ -1347,7 +1269,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const target = await unavailableTarget();
 		await expect(session.switchSession(target)).resolves.toBe(true);
 		expect(session.sessionFile).toBe(target);
-		expect(session.model?.id).toBe("claude-sonnet-4-5");
+		expect(session.model?.id).toBe("claude-sonnet-4.5");
 		const warning = `${RESTORE_FAILED}. Using ${SONNET}`;
 		expect(notices).toEqual([`warning: ${warning}`]);
 
@@ -1369,18 +1291,18 @@ describe("createAgentSession deferred model pattern resolution", () => {
 
 	test("binds an explicit switch model and restores it on the next switch", async () => {
 		const { session } = await start(switchOptions());
-		const settingsDefault = session.modelRegistry.find("anthropic", "claude-sonnet-4-5");
-		const explicit = session.modelRegistry.find("anthropic", "claude-sonnet-4-6");
-		if (!settingsDefault || !explicit) throw new Error("Expected bundled anthropic Sonnet models");
+		const settingsDefault = session.modelRegistry.find("github-copilot", "claude-sonnet-4.5");
+		const explicit = session.modelRegistry.find("github-copilot", "claude-sonnet-4.6");
+		if (!settingsDefault || !explicit) throw new Error("Expected bundled Sonnet models");
 		const target = await unavailableTarget();
 		await expect(session.switchSession(target, { model: explicit })).resolves.toBe(true);
-		expect(session.model?.id).toBe("claude-sonnet-4-6");
+		expect(session.model?.id).toBe("claude-sonnet-4.6");
 
 		// The target recorded the explicit model, so a later switch restores it.
 		await session.newSession();
 		await session.setModel(settingsDefault);
 		await expect(session.switchSession(target)).resolves.toBe(true);
-		expect(session.model?.id).toBe("claude-sonnet-4-6");
+		expect(session.model?.id).toBe("claude-sonnet-4.6");
 	});
 
 	test("keeps the current model for a replica switch that mirrors another host's model", async () => {
@@ -1388,7 +1310,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		const target = await unavailableTarget();
 		await expect(session.switchSession(target, { keepModel: true })).resolves.toBe(true);
 		expect(session.sessionFile).toBe(target);
-		expect(session.model?.id).toBe("claude-sonnet-4-5");
+		expect(session.model?.id).toBe("claude-sonnet-4.5");
 	});
 
 	test("restores a discovery-backed session model instead of falling back to the default role", async () => {
@@ -1400,7 +1322,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			"other-gateway": ["http://127.0.0.1:9993", "other-model"],
 		});
 		const { session } = await start({
-			...authed(["anthropic"], { fetch }),
+			...authed(["github-copilot"], { fetch }),
 			sessionManager: await openSaved(["gateway/dynamic-model"]),
 			settings: Settings.isolated({ modelRoles: { default: SONNET } }),
 		});
@@ -1418,18 +1340,18 @@ describe("createAgentSession deferred model pattern resolution", () => {
 		await Bun.write(
 			path.join(agentDir, "config.yml"),
 			YAML.stringify({
-				enabledModels: [{ path: privatePath, models: ["openai-codex"] }],
+				enabledModels: [{ path: privatePath, models: ["cursor"] }],
 				disabledProviders: [{ path: privatePath, providers: ["github-copilot"] }],
 				modelRoles: { default: "github-copilot/gpt-5.5" },
 			}),
 		);
 		const settings = await Settings.init({ cwd, agentDir });
-		expect(cfgEnabledModels.get(settings)).toEqual(["openai-codex"]);
+		expect(cfgEnabledModels.get(settings)).toEqual(["cursor"]);
 		expect(cfgDisabledProviders.get(settings)).toEqual(["github-copilot"]);
 
-		// Only anthropic has credentials, and the path allows only openai-codex: nothing is usable.
+		// Only github-copilot has credentials, and the path allows only cursor: nothing is usable.
 		const { session, modelFallbackMessage } = await start({
-			...authed(["anthropic"]),
+			...authed(["github-copilot"]),
 			cwd,
 			agentDir,
 			settings,
@@ -1442,33 +1364,37 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	test("a subagent with its own compaction override does not inherit a model's compaction-point opt-in", async () => {
 		const root = Settings.isolated({
 			extendedContext: false,
-			"compaction.modelThresholds": { "openai/gpt-5.6-terra": 400_000 },
+			"compaction.modelThresholds": { "github-copilot/gpt-6.1-sol": 400_000 },
 		});
-		const env = authed(["openai"], { settings: root });
+		const env = authed(["github-copilot"], { settings: root });
 		const child = executorModule.createSubagentSettings(
 			root,
 			executorModule.compactionThresholdSettings({ thresholdPercent: 80, thresholdTokens: -1 }),
 		);
 		const open = async (settings: Settings) =>
-			(await start({ ...env, settings, modelPattern: "openai/gpt-5.6-terra" })).session;
+			(await start({ ...env, settings, modelPattern: "github-copilot/gpt-6.1-sol" })).session;
 		const parent = await open(root);
 		const subagent = await open(child);
 		expect(parent.model?.contextWindow).toBe(1_050_000);
 		expect(subagent.model?.contextWindow).toBe(272_000);
 		// Re-selecting the shared catalog row keeps the subagent on its own tier.
-		const row = env.modelRegistry.find("openai", "gpt-5.6-terra");
-		if (!row) throw new Error("Expected bundled gpt-5.6-terra");
+		const row = env.modelRegistry.find("github-copilot", "gpt-6.1-sol");
+		if (!row) throw new Error("Expected bundled gpt-6.1-sol");
 		await subagent.setModel(row, "default", { persist: false });
 		expect(subagent.model?.contextWindow).toBe(272_000);
 	});
 
 	test("a compaction point edit switches the bound window before the next prompt can start", async () => {
 		const settings = Settings.isolated();
-		const { session } = await start({ authStorage: auth("openai"), settings, modelPattern: "openai/gpt-5.6-terra" });
+		const { session } = await start({
+			authStorage: auth("github-copilot"),
+			settings,
+			modelPattern: "github-copilot/gpt-6.1-sol",
+		});
 		expect(session.model?.contextWindow).toBe(272_000);
 		// Setting listeners run one microtask after the write; no catalog rebuild
 		// may be awaited before the bound row carries the new tier.
-		cfgCompactionModelThresholds.set(settings, { "openai/gpt-5.6-terra": 400_000 });
+		cfgCompactionModelThresholds.set(settings, { "github-copilot/gpt-6.1-sol": 400_000 });
 		await Promise.resolve();
 		expect(session.model?.contextWindow).toBe(1_050_000);
 		cfgCompactionModelThresholdsEnabled.set(settings, false);
@@ -1477,7 +1403,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("resolves the default role to an extension model in enabledModels instead of silently substituting an in-scope provider (issue #6694)", async () => {
-		const env = authed(["anthropic"]);
+		const env = authed(["github-copilot"]);
 		const enabledModels = [RUNTIME, SONNET];
 		const settings = withRoles({ default: RUNTIME }, { enabledModels });
 		// main.ts resolves the scope BEFORE extensions register providers, so only the
@@ -1496,7 +1422,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("adds extension models named by enabledModels to the session scope without waiting for background discovery (issue #6694)", async () => {
-		const env = authed(["anthropic"]);
+		const env = authed(["github-copilot"]);
 		const settings = Settings.isolated({ enabledModels: ["runtime-provider/*", SONNET] });
 		const parsed = parseArgs([]);
 		// main.ts snapshots the scope before extensions register their providers.
@@ -1517,19 +1443,19 @@ describe("createAgentSession deferred model pattern resolution", () => {
 	});
 
 	test("pins the first CLI --models scoped model even when the saved default role is out of scope", async () => {
-		const env = authed(["openai", "anthropic"]);
+		const env = authed(["github-copilot"]);
 		const settings = withRoles({ default: SONNET });
-		const parsed = parseArgs(["--models", "openai/gpt-4o-mini"]);
+		const parsed = parseArgs(["--models", "github-copilot/gpt-4o"]);
 		const scopedModels = await resolveModelScope(
 			parsed.models ?? [],
 			env.modelRegistry,
 			getModelMatchPreferences(settings),
 			settings,
 		);
-		expect(scopeIds(scopedModels)).toEqual(["openai/gpt-4o-mini"]);
+		expect(scopeIds(scopedModels)).toEqual(["github-copilot/gpt-4o"]);
 		// The issue #6694 deferral must NOT apply to an explicit CLI scope: createAgentSession never
 		// sees `--models`, so leaving `model` unset would let the out-of-scope default escape it.
 		const cli = await cliOptions(parsed, env.modelRegistry, settings, scopedModels);
-		expect(modelKey(cli.model)).toBe("openai/gpt-4o-mini");
+		expect(modelKey(cli.model)).toBe("github-copilot/gpt-4o");
 	});
 });

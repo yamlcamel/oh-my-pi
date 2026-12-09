@@ -23,9 +23,9 @@ function pngWithSize(width: number, height: number): string {
 
 const userImages = (content: ImageContent[]): UserMessage => ({ role: "user", content, timestamp: 0 });
 
-function reader(provider: "anthropic" | "google" | "openai-codex", id: string): Model {
-	const model = getBundledModel(provider, id);
-	if (!model) throw new Error(`missing bundled model ${provider}/${id}`);
+function reader(id: string): Model {
+	const model = getBundledModel("github-copilot", id);
+	if (!model) throw new Error(`missing bundled model github-copilot/${id}`);
 	return model as Model;
 }
 
@@ -47,9 +47,9 @@ describe("image pricing by the reading model", () => {
 
 	test.each([
 		// Claude's 28px patches: ⌈1000/28⌉² = 36².
-		["Claude", reader("anthropic", "claude-opus-5-5"), 1296],
+		["Claude", reader("claude-opus-5.5"), 1296],
 		// Gemini 3 bills a fixed budget per image.
-		["Gemini", reader("google", "gemini-3-pro-preview"), 1120],
+		["Gemini", reader("gemini-3-pro-preview"), 1120],
 		// No reader keeps the OpenAI wire's estimate: 32px patches × 1.2.
 		["no reader", undefined, 1229],
 	] as const)("a user image costs what %s bills for it", (_reader, model, expected) => {
@@ -57,7 +57,7 @@ describe("image pricing by the reading model", () => {
 	});
 
 	test("the remote-compaction probe charges an image what the local count charges", () => {
-		const tokenizer = new Tokenizer(reader("openai-codex", "gpt-6.1-sol"));
+		const tokenizer = new Tokenizer(reader("gpt-6.1-sol"));
 		const charges = (width: number, height: number) => {
 			const data = pngWithSize(width, height);
 			const local = tokenizer.countMessage(

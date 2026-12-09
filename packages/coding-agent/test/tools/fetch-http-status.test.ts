@@ -14,7 +14,7 @@ function makeSession(fetch?: FetchImpl): ToolSession {
 		getSessionFile: () => path.join(cwd, "session.jsonl"),
 		getArtifactsDir: () => artifactsDir,
 		allocateOutputArtifact: async () => ({ id: "test", path: path.join(artifactsDir, `test.log`) }),
-		settings: Settings.isolated({ "fetch.enabled": true, "providers.webKeyless": true }),
+		settings: Settings.isolated({ "fetch.enabled": true }),
 		fetch,
 	});
 }
@@ -50,8 +50,6 @@ const REDDIT_CHALLENGE = `<!DOCTYPE html><html><head><title>Reddit</title></head
 <input type="hidden" name="solution" /><input type="hidden" name="js_challenge" value="1"/>
 </form></body></html>`;
 
-const POST_MARKDOWN = `# Software 2.0\n\n${"Neural networks are not just another classifier; they change how software is written. ".repeat(4)}`;
-
 describe("read URL answered by a bot wall", () => {
 	const servers: Bun.Server<undefined>[] = [];
 	afterEach(() => {
@@ -59,7 +57,7 @@ describe("read URL answered by a bot wall", () => {
 		servers.length = 0;
 	});
 
-	async function read(wall: (request: Request) => Response, readerBody: string, raw?: true) {
+	async function read(wall: (request: Request) => Response, raw?: true) {
 		const server = Bun.serve({ port: 0, fetch: wall });
 		servers.push(server);
 		const remoteCalls: string[] = [];
@@ -68,9 +66,7 @@ describe("read URL answered by a bot wall", () => {
 			const url = String(input);
 			if (new URL(url).origin === origin) return fetch(input, init);
 			remoteCalls.push(url);
-			return url.startsWith("https://r.jina.ai/")
-				? new Response(readerBody)
-				: new Response("unavailable", { status: 503 });
+			return new Response("unavailable", { status: 503 });
 		});
 		const result = await new ReadTool(makeSession(transport)).execute("call", {
 			path: `${origin}/post${raw ? ":raw" : ""}`,
@@ -91,48 +87,17 @@ describe("read URL answered by a bot wall", () => {
 			? Response.redirect(new URL("/canonical", request.url).href, 301)
 			: new Response(REDDIT_CHALLENGE, { headers: { "content-type": "text/html" } });
 
-	it.each([
-		{
-			reader: "the post",
-			body: `Title: Software 2.0\n\nMarkdown Content:\n${POST_MARKDOWN}`,
-			method: "jina",
-			note: "read through jina",
-		},
-		{
-			reader: "its own block page",
-			body: "Title: \n\nWarning: Target URL returned error 403: Forbidden\n\nMarkdown Content:\nYou've been blocked by network security.\n\nTo continue, log in to your Reddit account or use your developer token",
-			method: "blocked",
-			note: "JavaScript challenge, HTTP 200",
-		},
-		{
-			reader: "the block page with no warning",
-			body: "Title: Reddit\n\nMarkdown Content:\nYou've been blocked by network security.\n\nTo continue, log in to your Reddit account or use your developer token",
-			method: "blocked",
-			note: "JavaScript challenge, HTTP 200",
-		},
-		{
-			// Over the 1024 characters the generic JavaScript-gate check looks at.
-			reader: "a long JavaScript gate",
-			body: `Title: Just a moment...\n\nMarkdown Content:\nJust a moment...\n\nTurn on JavaScript and cookies to continue\n\n${"www.reddit.com needs to review the security of your connection before proceeding. ".repeat(14)}`,
-			method: "blocked",
-			note: "JavaScript challenge, HTTP 200",
-		},
-	])("ends a 200 challenge read as $method when the remote reader gets $reader", async ({ body, method, note }) => {
-		const result = await read(challenge, body);
+	it("ends a 200 challenge read as blocked without sending the URL to another host", async () => {
+		const result = await read(challenge);
 
-		expect(result.method).toBe(method);
-		expect(result.notes).toContain(note);
-		if (method === "jina") {
-			expect(result.text).toContain("Neural networks are not just another classifier");
-			expect(result.finalUrl).toEndWith("/canonical");
-			expect(result.remoteCalls.find(url => url.startsWith("https://r.jina.ai/"))).toEndWith("/canonical");
-		} else {
-			expect(result.text).not.toMatch(/blocked by network security|(Enable|Turn on) JavaScript/);
-		}
+		expect(result.method).toBe("blocked");
+		expect(result.notes).toContain("JavaScript challenge, HTTP 200");
+		expect(result.text).not.toMatch(/blocked by network security|(Enable|Turn on) JavaScript/);
+		expect(result.remoteCalls).toEqual([]);
 	});
 
 	it("returns the challenge body as fetched for :raw", async () => {
-		const result = await read(challenge, `Markdown Content:\n${POST_MARKDOWN}`, true);
+		const result = await read(challenge, true);
 
 		expect(result.method).toBe("raw");
 		expect(result.text).toContain('name="js_challenge"');
@@ -150,10 +115,9 @@ describe("read URL answered by a bot wall", () => {
 				new Response(`<html><body><form>${form}</form></body></html>`, {
 					headers: { "content-type": "text/html" },
 				}),
-			`Markdown Content:\n${POST_MARKDOWN}`,
 		);
 
-		expect(result.method).toBe("jina");
+		expect(result.method).toBe("blocked");
 		expect(result.notes).toContain("JavaScript challenge, HTTP 200");
 	});
 
@@ -164,7 +128,6 @@ describe("read URL answered by a bot wall", () => {
 					status: 403,
 					headers: { "content-type": "text/html", "cf-mitigated": "challenge" },
 				}),
-			`Markdown Content:\n${POST_MARKDOWN}`,
 		);
 
 		expect(result.method).toBe("failed");
@@ -186,10 +149,7 @@ describe("read URL answered by a bot wall", () => {
 <input type="hidden" data-name="js_challenge">
 <div data-example='<input type="hidden" name="js_challenge">'></div>
 </article></body></html>`;
-		const result = await read(
-			() => new Response(article, { headers: { "content-type": "text/html" } }),
-			`Markdown Content:\n${POST_MARKDOWN}`,
-		);
+		const result = await read(() => new Response(article, { headers: { "content-type": "text/html" } }));
 
 		expect(result.text).toContain("A challenge page carries markers");
 		expect(result.remoteCalls).toEqual([]);

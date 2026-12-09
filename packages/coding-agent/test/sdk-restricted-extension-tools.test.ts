@@ -81,7 +81,7 @@ describe("restricted sessions and extension tools (#20291)", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(tempDir),
 			settings: Settings.isolated(),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			rules: [],
 			workspaceTree: { rootPath: tempDir, rendered: "", truncated: false, totalLines: 0, agentsMdFiles: [] },
 			...options,

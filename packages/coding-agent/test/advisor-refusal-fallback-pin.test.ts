@@ -31,13 +31,12 @@ describe("advisor classifier-refusal fallback", () => {
 	beforeAll(() => {
 		tempDir = TempDir.createSync("pi-advisor-refusal-pin-");
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
-		authStorage.keys.setRuntime("google", "test-key");
-		authStorage.keys.setRuntime("openai", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
+		authStorage.keys.setRuntime("cursor", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
-		const primary = getBundledModel("anthropic", "claude-sonnet-4-5");
-		const fallback = getBundledModel("google", "gemini-2.5-flash");
-		const second = getBundledModel("openai", "gpt-4o");
+		const primary = getBundledModel("github-copilot", "claude-sonnet-4.5");
+		const fallback = getBundledModel("cursor", "gemini-2.5-flash");
+		const second = getBundledModel("github-copilot", "gpt-4o");
 		if (!primary || !fallback || !second) throw new Error("Expected bundled advisor models to exist");
 		advisorPrimary = primary;
 		advisorFallback = fallback;

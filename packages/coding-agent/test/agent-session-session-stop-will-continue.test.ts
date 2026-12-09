@@ -8,7 +8,7 @@ import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import { useSessionHarness } from "./helpers/agent-session-9";
 
-const h = useSessionHarness({ openai: "openai-test-key" });
+const h = useSessionHarness({ "github-copilot": "test-key" });
 
 it("marks extension agent_end willContinue when session_stop schedules a hidden turn", async () => {
 	const agentEnds: Array<boolean | undefined> = [];
@@ -25,7 +25,7 @@ it("marks extension agent_end willContinue when session_stop schedules a hidden 
 			++sessionStopCalls === 1 ? { continue: true, additionalContext: "hook says continue" } : undefined,
 	} as unknown as ExtensionRunner;
 	const { session, mock } = h.create({
-		model: getBundledModel("openai", "gpt-5")!,
+		model: getBundledModel("github-copilot", "gpt-5")!,
 		mock: {
 			responses: [
 				{ content: ["first settle"], stopReason: "stop" },

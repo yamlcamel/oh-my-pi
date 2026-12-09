@@ -55,14 +55,14 @@ async function promptWithToolCall(
 	const agent = new Agent({
 		getApiKey: () => "test-key",
 		initialState: {
-			model: getBundledModel("anthropic", "claude-sonnet-4-5")!,
+			model: getBundledModel("github-copilot", "claude-sonnet-4.5")!,
 			systemPrompt: ["Test"],
 			tools: [tool],
 		},
 		streamFn,
 	});
 	const authStorage = await AuthStorage.create(path.join(tempDir, "testauth.db"));
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const session = new AgentSession({
 		agent,
 		sessionManager: SessionManager.inMemory(tempDir),

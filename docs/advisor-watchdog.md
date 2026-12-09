@@ -35,7 +35,7 @@ Example:
 
 ```yaml
 modelRoles:
-   advisor: anthropic/claude-sonnet-4-5:medium
+   advisor: github-copilot/claude-sonnet-4.5:medium
 
 advisor:
    enabled: true
@@ -53,13 +53,13 @@ When the advisor's model fails (outage, rate limit, unreachable endpoint), the a
 
 ```yaml
 modelRoles:
-   advisor: openai/gpt-5.5:medium
+   advisor: github-copilot/gpt-5.2:medium
 
 retry:
    fallbackChains:
       advisor:
-         - anthropic/claude-sonnet-4-5:medium
-         - google-vertex/gemini-3-pro
+         - github-copilot/claude-sonnet-4.5:medium
+         - github-copilot/gemini-3-pro-preview
 ```
 
 This follows the same rules as the primary's fallback: `retry.enabled` and `retry.modelFallback` must be on, candidates still cooling down, without credentials, or incompatible with native advisor history are skipped, and `retry.fallbackRevertPolicy: cooldown-expiry` returns the advisor to its primary model once the cooldown ends. Credential rotation is attempted before switching models, at most once per sibling account for a failing review. Short usage-limit blocks can instead be waited out within `retry.maxDelayMs` and the retry budget; longer/exhausted blocks pause the advisor.
@@ -341,14 +341,14 @@ instructions: |
 advisors:
    - name: Architecture
      enabled: true
-     model: anthropic/claude-sonnet-4-5:medium
+     model: github-copilot/claude-sonnet-4.5:medium
      tools: [read, grep, glob]
      instructions: |
         Watch cross-module coupling and public-API growth.
 
    - name: Fixer
      enabled: false
-     model: anthropic/claude-sonnet-4-5:high
+     model: github-copilot/claude-sonnet-4.5:high
      tools: [read, grep, glob, edit, bash]
      instructions: |
         You may edit and run tests to prove a fix locally, then advise.

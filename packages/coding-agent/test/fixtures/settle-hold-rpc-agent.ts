@@ -39,7 +39,7 @@ import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 // - SETTLE_HOLD_SLOW_LOAD_MS=<ms>: delay every session-file load (a switch's target load) by that long.
 const cwd = process.cwd();
 const authStorage = await AuthStorage.create(path.join(cwd, "auth.db"));
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
 const sessionManager =
 	Bun.env.SETTLE_HOLD_PERSIST === "1" ? SessionManager.create(cwd, cwd) : SessionManager.inMemory(cwd);
@@ -117,7 +117,7 @@ const mock = createMockModel({
 });
 const agent = new Agent({
 	getApiKey: () => "test-key",
-	initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
+	initialState: { model: getBundledModel("github-copilot", "claude-sonnet-4.5")!, systemPrompt: ["Test"], tools: [] },
 	streamFn: mock.stream,
 });
 const jobs = Bun.env.SETTLE_HOLD_PAUSED_JOB === "1" ? new AsyncJobManager({}) : undefined;

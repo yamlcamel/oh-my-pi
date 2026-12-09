@@ -5,7 +5,7 @@ This document explains how token/tool streaming is normalized in `@oh-my-pi/pi-a
 ## End-to-end flow
 
 1. `streamSimple()` (`packages/ai/src/stream.ts`) resolves credentials, maps generic options, and dispatches to a provider stream function. Built-ins use the eagerly imported adapters in `packages/ai/src/providers/register-builtins.ts`; routing wrappers and extension-registered APIs have their own dispatch paths. Shared dispatch also applies provider in-flight limits, leaked-thinking healing, and thinking-loop guards.
-2. Provider stream functions translate provider-native stream events into the unified `AssistantMessageEvent` sequence. Built-ins include Anthropic, OpenAI Responses/Completions/Codex/Azure Responses, Google Gemini/Vertex, Bedrock Converse, Ollama, Cursor, Devin, Apple Foundation Models, and pi-native gateway transport, plus GitLab Duo, GitLab Duo Workflow, Kimi, and Synthetic wrappers. xAI Grok uses the shared OpenAI Responses path with catalog-level compat. OpenRouter defaults to Responses; `PI_OPENROUTER_RESPONSES=0` selects Chat Completions.
+2. Provider stream functions translate provider-native stream events into the unified `AssistantMessageEvent` sequence. Built-ins are Anthropic Messages, OpenAI Responses, OpenAI Chat Completions, Cursor, and Factory Droid, plus the pi-native gateway transport.
 3. Each provider pushes events into `AssistantMessageEventStream` (`packages/ai/src/utils/event-stream.ts`), which exposes:
    - async iteration for incremental updates
    - `result()` for the final `AssistantMessage`
@@ -81,9 +81,9 @@ Source: `packages/ai/src/providers/openai-completions.ts`
 - First-event/idle handling and replay-safe retries live in this provider, not
   the shared forwarder.
 
-## OpenAI Responses family (`openai-responses`, `openai-codex-responses`, `azure-openai-responses`)
+## OpenAI Responses (`openai-responses`)
 
-Sources: `packages/ai/src/providers/openai-responses.ts`, `openai-codex-responses.ts`, and `azure-openai-responses.ts`
+Sources: `packages/ai/src/providers/openai-responses.ts` and `openai-shared.ts`
 
 Normalization points:
 
@@ -105,22 +105,18 @@ Tool-call argument streaming:
 
 ### Standard Responses transport ownership
 
-The user-facing contract lives in [Standard Responses WebSockets](./models.md#standard-responses-websockets).
+The opt-in is the `providers.openaiResponsesWebsockets` setting; it takes effect only for models whose catalog entry declares WebSocket support.
 `settings-stream-fn.ts` adapts the independent API settings at the application
 boundary; `resolveResponsesWebSocketPreference` applies final catalog capability
 and model/request vetoes in the standard provider, without a Settings dependency.
 
-`providers/responses-websocket-connection.ts` contains the single physical channel
-implementation, extracted from Codex. `ResponsesWebSocketConnection` owns connect
+`providers/responses-websocket-connection.ts` contains the physical channel
+implementation. `ResponsesWebSocketConnection` owns connect
 settlement, socket health, the bounded queue, one reader, frame/sequence guards,
 optional heartbeats, cancellation and typed transport errors.
 `utils/websocket.ts` continues to own shared URL/header utilities.
 `providers/openai-responses-session.ts` owns standard `response.create` exchanges,
 socket-local baselines, leases and logical transport state.
-`openai-codex-responses.ts` composes the same channel while retaining Codex's
-steering/control frames, successor receive/attach, Lite shaping, legacy error
-translation and recovery. Sharing the channel does not apply standard fallback
-policy to Codex or change its timers/environment controls.
 
 Each standard lease admits one active exchange. A concurrent request for the same
 scope receives an independent temporary socket, not a busy connection's reader or
@@ -141,7 +137,7 @@ connected channel, not for each exchange on a retained socket.
 watchdog and existing first-event semantics; WS preserves one first-event budget
 across bounded parameter corrections. Priming exposes a definite first-frame
 rejection to those corrections; it is not a second timeout owner. Connect retains
-its separate bounded deadline, while Codex keeps its own channel deadlines.
+its separate bounded deadline.
 
 Logical entries count active leases independently of the retained connection.
 Idle retirement or release removes an entry only when it has no connection, no
@@ -150,37 +146,21 @@ failures, stale-anchor rejections, or disabled continuation). Such entries remai
 until their existing session/provider owner releases them, so a temporary sibling
 cannot erase a later network downgrade or change the identity of an outstanding lease.
 
-### OpenRouter native finish reasons
+### Native finish reasons
 
 Chat Completions and Responses treat explicit `native_finish_reason` values
 `MALFORMED_RESPONSE`, `MALFORMED_FUNCTION_CALL`, `UNEXPECTED_TOOL_CALL`, and
-`network_error` as provider errors, regardless of a normalized successful finish.
-Usage and response IDs survive, and earlier tool-call fragments cannot promote
-the failed turn to `toolUse`. Unknown native reasons remain forward-compatible.
-
-OpenRouter defaults to Responses, whose translation can omit the native reason.
-For a terminal `stop` with no content blocks, native output items, or progress
-marker, the Responses adapter performs one best-effort `GET /generation?id=...`
-against the configured base URL per attempt. It reuses request authentication,
-the custom fetch implementation, and cancellation, with a two-second deadline.
-Matching generation metadata with a recognized failure changes the result. A
-metadata `404` on a zero-item turn with non-reasoning output usage triggers an
-explicitly **inferred** `MALFORMED_RESPONSE` recovery, not a confirmed native
-reason. Other HTTP failures, transport/JSON errors, reasoning-only usage, and
-unknown or mismatched metadata preserve existing empty-stop recovery.
-Visible output, signed reasoning, and provider-hosted tool progress do not incur
-this lookup. Terminal malformed Responses bypass adapter-level replay so the
-agent can add its corrective reminder before retrying. Transient network errors
-retain adapter-level retries; existing agent retry budgets still apply, and
-retries can issue fresh billable generations.
+`network_error` as provider errors, regardless of a normalized successful finish
+(`packages/ai/src/providers/native-finish-reason.ts`). Unknown native reasons
+remain forward-compatible.
 
 Provider-reported output counts can include reasoning and failed structured
 generation. Without an explicit failure reason, usage alone establishes neither
 content filtering nor that deliverable output was generated and dropped.
 
-## Google Generative AI (`google-generative-ai`)
+## Gemini wire (Factory Droid)
 
-Source: `packages/ai/src/providers/google.ts` (thin request wrapper) and `google-shared.ts` (`streamGoogleGenAI`, shared chunk-to-block translation)
+Source: `packages/ai/src/providers/factory-droid/gemini.ts`, using the shared chunk-to-block translation in `google-shared.ts`
 
 Normalization points:
 
@@ -189,13 +169,13 @@ Normalization points:
 - thought signatures are preserved on their original text/thinking/tool-call blocks for replay
 - block transitions close previous block before starting a new one
 - `part.functionCall` is treated as a complete tool call (start/delta/end emitted immediately)
-- finish reason mapped by `mapStopReason()` from `google-shared.ts`
+- finish reason mapped by `mapStopReasonString()` from `google-shared.ts`
 
 Tool-call argument streaming:
 
 - function call args arrive as structured object, not incremental JSON text
 - implementation emits one synthetic `toolcall_delta` containing `JSON.stringify(arguments)`
-- no partial JSON parser needed for Google in this path
+- no partial JSON parser needed for this path
 
 ## Partial tool-call JSON accumulation and recovery
 
@@ -218,7 +198,7 @@ Provider stop reasons are mapped to normalized `stopReason`:
 
 - Anthropic: `end_turn`/`stop_sequence`/`pause_turn`/`compaction`→`stop`, `max_tokens`/`model_context_window_exceeded`→`length`, `tool_use`→`toolUse`, `refusal`/`sensitive`→`error`; unknown reasons are logged and treated as `stop`
 - OpenAI Responses: `completed`→`stop`, `incomplete`→`length` except content filtering→`error`, `failed/cancelled`→`error`; completed tool calls can promote benign finishes to `toolUse`
-- Google: `STOP`→`stop`, `MAX_TOKENS`→`length`, safety/prohibited/malformed-function-call classes→`error`; tool calls promote only benign stop/length finishes to `toolUse`
+- Gemini wire: `STOP`→`stop`, `MAX_TOKENS`→`length`, safety/prohibited/malformed-function-call classes→`error`; tool calls promote only benign stop/length finishes to `toolUse`
 
 Error semantics are split in two stages:
 
@@ -234,15 +214,13 @@ If provider stream throws or signals failure, each provider wrapper catches and 
 
 ## Malformed chunk / SSE parse failure behavior
 
-The OpenAI Completions/Responses paths use the in-repo HTTP+SSE transport `postOpenAIStream()` (`packages/ai/src/utils/openai-http.ts`), which decodes frames with `readSseJson()` and replaced the `openai` SDK client. Anthropic uses the in-repo `AnthropicMessagesClient` (`packages/ai/src/providers/anthropic-client.ts`); the Google paths and the Codex SSE fallback read SSE via `readSseJson()` directly, and websocket Codex frames are normalized through the same event handler.
+The OpenAI Completions/Responses paths use the in-repo HTTP+SSE transport `postOpenAIStream()` (`packages/ai/src/utils/openai-http.ts`), which decodes frames with `readSseJson()` and replaced the `openai` SDK client. Anthropic uses the in-repo `AnthropicMessagesClient` (`packages/ai/src/providers/anthropic-client.ts`); standard Responses websocket frames are normalized through the same event handler as SSE.
 
 Observed behavior in current implementation:
 
 - malformed SSE framing or chunk JSON surfaces as an exception or stream `error` event
-- malformed Codex SSE JSON/framing throws from the local SSE reader
 - providers do not resume from an individual malformed chunk. Depending on the provider and whether any replay-unsafe output has been emitted, a bounded provider-owned request retry may start a fresh attempt for transient transport or malformed-envelope failures.
-- provider-owned recovery includes bounded empty-completion retries and capability fallbacks such as retrying without rejected strict-tool fields; Azure also has one replay-safe transient provider-error retry
-- Codex can fall back from websocket to SSE only before replay-unsafe output is emitted
+- provider-owned recovery includes bounded empty-completion retries and capability fallbacks such as retrying without rejected strict-tool fields
 - `AgentSession` separately handles message-level auto-retry; it does not replay a stream from the failed chunk
 
 ## Cancellation boundaries
@@ -324,9 +302,9 @@ Provider-specific (not fully abstracted):
 - [`packages/ai/src/utils/event-stream.ts`](../packages/ai/src/utils/event-stream.ts) — stream queue and final-result resolution.
 - [`packages/utils/src/json-parse.ts`](../packages/utils/src/json-parse.ts) — partial JSON parsing for streamed tool arguments.
 - [`packages/ai/src/providers/anthropic.ts`](../packages/ai/src/providers/anthropic.ts) — Anthropic event translation and tool JSON accumulation.
-- [`packages/ai/src/providers/openai-shared.ts`](../packages/ai/src/providers/openai-shared.ts) — shared Responses event translation; [`openai-responses.ts`](../packages/ai/src/providers/openai-responses.ts), [`openai-codex-responses.ts`](../packages/ai/src/providers/openai-codex-responses.ts), and [`azure-openai-responses.ts`](../packages/ai/src/providers/azure-openai-responses.ts) — transport/request variants.
-- [`packages/ai/src/providers/google-shared.ts`](../packages/ai/src/providers/google-shared.ts) — shared Gemini conversion and event translation; [`google.ts`](../packages/ai/src/providers/google.ts) and and [`google-vertex.ts`](../packages/ai/src/providers/google-vertex.ts) — request/transport variants.
-- [`amazon-bedrock.ts`](../packages/ai/src/providers/amazon-bedrock.ts), [`openai-completions.ts`](../packages/ai/src/providers/openai-completions.ts), [`ollama.ts`](../packages/ai/src/providers/ollama.ts), [`cursor.ts`](../packages/ai/src/providers/cursor.ts), [`apple-foundation-models.ts`](../packages/ai/src/providers/apple-foundation-models.ts), and [`pi-native-client.ts`](../packages/ai/src/providers/pi-native-client.ts) — additional stream adapters.
+- [`packages/ai/src/providers/openai-shared.ts`](../packages/ai/src/providers/openai-shared.ts) — shared Responses event translation; [`openai-responses.ts`](../packages/ai/src/providers/openai-responses.ts) — transport and request building.
+- [`packages/ai/src/providers/google-shared.ts`](../packages/ai/src/providers/google-shared.ts) — shared Gemini event translation, used by the Factory Droid Gemini wire.
+- [`openai-completions.ts`](../packages/ai/src/providers/openai-completions.ts), [`cursor.ts`](../packages/ai/src/providers/cursor.ts), [`factory-droid.ts`](../packages/ai/src/providers/factory-droid.ts), and [`pi-native-client.ts`](../packages/ai/src/providers/pi-native-client.ts) — additional stream adapters.
 - [`packages/ai/src/providers/register-builtins.ts`](../packages/ai/src/providers/register-builtins.ts) and [`packages/ai/src/utils/idle-iterator.ts`](../packages/ai/src/utils/idle-iterator.ts) — built-in forwarding, shared first-progress/idle watchdogs, and local-work-aware stall handling.
 - [`packages/agent/src/agent-loop.ts`](../packages/agent/src/agent-loop.ts) — provider stream consumption and `message_update` snapshots.
 - [`packages/coding-agent/src/session/agent-session.ts`](../packages/coding-agent/src/session/agent-session.ts), [`stream-guards.ts`](../packages/coding-agent/src/session/stream-guards.ts), and [`ttsr-coordinator.ts`](../packages/coding-agent/src/session/ttsr-coordinator.ts) — session updates, guards, abort, and persistence.

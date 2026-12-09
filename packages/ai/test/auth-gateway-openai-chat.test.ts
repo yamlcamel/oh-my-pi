@@ -5,11 +5,9 @@ import {
 	encodeStream,
 	parseRequest,
 } from "@oh-my-pi/pi-ai/providers/openai-chat-server";
-import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import type { AssistantMessage, AssistantMessageEvent, Model, ToolCall } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { createCodexModel } from "./helpers";
+import { testModel } from "./helpers/uai2";
 import { assistant, eventsFor, rawStream, readSse, streamOf, usage } from "./helpers/tai7";
 
 const chatAssistant = (content: AssistantMessage["content"] = [], overrides: Partial<AssistantMessage> = {}) =>
@@ -47,7 +45,7 @@ const toolTurn = (call: Record<string, unknown>, tool: Record<string, unknown> =
 ];
 
 describe("auth-gateway openai-chat: parseRequest", () => {
-	it.each([false, true, undefined])("preserves strict=%p through the gateway to Codex", strict => {
+	it.each([false, true, undefined])("preserves strict=%p on parsed tools", strict => {
 		const parsed = parseRequest({
 			model: "test-model",
 			messages: [{ role: "user", content: "Find the config file" }],
@@ -66,11 +64,9 @@ describe("auth-gateway openai-chat: parseRequest", () => {
 				},
 			],
 		});
-		const [wire] = convertOpenAICodexResponsesTools(parsed.context.tools ?? [], createCodexModel("gpt-5.5"));
-		if (wire.type !== "function") throw new Error("Expected function tool");
-		if (strict === undefined) expect(wire).not.toHaveProperty("strict");
-		else expect(wire.strict).toBe(strict);
-		expect(wire.parameters.required).toEqual(strict ? ["query", "path"] : ["query"]);
+		const [tool] = parsed.context.tools ?? [];
+		if (strict === undefined) expect(tool).not.toHaveProperty("strict");
+		else expect(tool?.strict).toBe(strict);
 	});
 
 	it("converts a full request into a Context", () => {
@@ -143,16 +139,14 @@ describe("auth-gateway openai-chat: parseRequest", () => {
 		{
 			name: "per-call extra_content",
 			call: { extra_content: { google: { thought_signature: "sig-123" } } },
-			native: "sig-123",
 			compatible: { perCall: { google: { thought_signature: "sig-123" } } },
 		},
 		{
 			name: "function-level",
 			call: { function: { name: "lookup", arguments: "{}", thought_signature: "sig-fn" } },
-			native: "sig-fn",
 			compatible: { function: "sig-fn" },
 		},
-	])("replays a client's $name Gemini signature in the form each transport sends", ({ call, native, compatible }) => {
+	])("replays a client's $name Gemini signature in the form each transport sends", ({ call, compatible }) => {
 		const context = parseRequest({ model: "gemini", messages: toolTurn(call) }).context;
 		const replayedSignature = (model: Model) => {
 			const adopted = structuredClone(context);
@@ -162,10 +156,7 @@ describe("auth-gateway openai-chat: parseRequest", () => {
 				replayed?.role === "assistant" ? replayed.content.find(part => part.type === "toolCall") : undefined;
 			return toolCall?.type === "toolCall" ? toolCall.thoughtSignature : undefined;
 		};
-		const nativeModel = getBundledModel("google", "gemini-2.5-pro");
-		const compatibleModel = getBundledModel("kilo", "google/gemini-2.5-pro");
-		if (!nativeModel || !compatibleModel) throw new Error("expected bundled Gemini models");
-		expect(replayedSignature(nativeModel)).toBe(native);
+		const compatibleModel = testModel("openai-completions", "kilo", "google/gemini-2.5-pro");
 		expect(JSON.parse(replayedSignature(compatibleModel) ?? "null")).toEqual(compatible);
 	});
 

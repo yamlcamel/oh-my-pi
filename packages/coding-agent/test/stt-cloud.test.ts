@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as transcription from "@oh-my-pi/pi-ai/transcription";
 import type { TranscriptionResult } from "@oh-my-pi/pi-ai/transcription";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { Model } from "@oh-my-pi/pi-catalog/types";
 import { cfgOffline } from "@oh-my-pi/pi-coding-agent/config/auxiliary-model-policy";
@@ -36,7 +37,19 @@ describe("STTController cloud transcription", () => {
 	let state: SettingsTestState | undefined;
 	let controller: STTController | undefined;
 
-	const cloud = getBundledModel("openai", "whisper-1");
+	const cloud: Model = buildModel({
+		id: "whisper-1",
+		name: "Whisper",
+		api: "openai-transcriptions",
+		provider: "speech-host",
+		baseUrl: "https://speech.example.invalid/v1",
+		kind: "stt",
+		reasoning: false,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 0,
+		maxTokens: 0,
+	});
 
 	function capture(model = cloud, extra: Partial<ConstructorParameters<typeof STTController>[1]> = {}) {
 		const registry = registryFor(model);
@@ -62,7 +75,7 @@ describe("STTController cloud transcription", () => {
 		state = beginSettingsTest();
 		await Settings.init({ inMemory: true });
 		cfgSttSubmitTrigger.set(settings, "never");
-		settings.setModelRole("dictation", "openai/whisper-1");
+		settings.setModelRole("dictation", "speech-host/whisper-1");
 	});
 
 	afterEach(() => {

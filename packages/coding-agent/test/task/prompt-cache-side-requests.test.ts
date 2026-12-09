@@ -5,11 +5,11 @@ import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
-import { luna, mockResponsesWire, openMockSession } from "../helpers/Ucodingagen10";
+import { luna, mockResponsesWire, nano, openMockSession } from "../helpers/Ucodingagen10";
 
 interface Request {
 	stage: string;
-	provider: string;
+	model: string;
 	sessionId: string | undefined;
 	key: unknown;
 	system: unknown;
@@ -24,23 +24,21 @@ afterEach(() => {
 });
 
 it.each([
-	["Muse automatic key", false, false],
 	["model switched to Luna", true, false],
-	["explicit Muse key", false, true],
+	["explicit Nano key", false, true],
 	["explicit Luna key", true, true],
 ] as const)(
 	"keeps primary, ephemeral, and handoff routing consistent for %s",
 	async (_name, switchToLuna, explicit) => {
 		using dir = TempDir.createSync("omp-task-side-cache-");
 		const auth = await AuthStorage.create(dir.join("auth.db"));
-		auth.keys.setRuntime("muse-code", "test-key");
-		auth.keys.setRuntime("openai-codex", "test-key");
+		auth.keys.setRuntime("github-copilot", "test-key");
 		const requests: Request[] = [];
 		let stage = "seed";
 		mockResponsesWire("## Goal\nContinue the review.", ({ model, context, options, key, tools, input }) => {
 			requests.push({
 				stage,
-				provider: model.provider,
+				model: model.id,
 				sessionId: options?.sessionId,
 				key,
 				system: context.systemPrompt,
@@ -63,7 +61,7 @@ it.each([
 		});
 		try {
 			await session.prompt("Review the cache-key change.");
-			expect(requests[0]?.key).toBe(explicit ? "configured-cache" : "parent:task");
+			expect(requests[0]?.key).toBe(explicit ? "configured-cache" : "child-provider-session");
 			if (switchToLuna) session.agent.setModel(luna);
 			if (explicit) session.agent.promptCacheKey = "live-explicit-cache";
 			stage = "primary";
@@ -74,8 +72,8 @@ it.each([
 			await session.compact(undefined, { mode: "handoff" });
 			const current = requests.slice(1);
 			expect(current.map(r => r.stage)).toEqual(["primary", "ephemeral", "handoff"]);
-			expect(current.map(r => r.provider)).toEqual(Array(3).fill(switchToLuna ? "openai-codex" : "muse-code"));
-			const expected = explicit ? "live-explicit-cache" : switchToLuna ? "child-provider-session" : "parent:task";
+			expect(current.map(r => r.model)).toEqual(Array(3).fill(switchToLuna ? luna.id : nano.id));
+			const expected = explicit ? "live-explicit-cache" : "child-provider-session";
 			expect(current.map(r => r.key)).toEqual(Array(3).fill(expected));
 			const primary = current[0];
 			for (const side of current.slice(1)) {

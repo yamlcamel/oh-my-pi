@@ -284,7 +284,7 @@ describe("createAgentSession session storage isolation", () => {
 			withTempConfigRoot(async () => {
 				const secret = "sdk-secret-token-123456";
 				const { cwd, agentDir, options } = setup(`- type: plain\n  content: ${secret}\n`);
-				const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+				const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 				const obfuscator = new secrets.SecretObfuscator(
 					[{ type: "plain", content: secret }],
 					await secrets.getSecretPlaceholderKey(agentDir),

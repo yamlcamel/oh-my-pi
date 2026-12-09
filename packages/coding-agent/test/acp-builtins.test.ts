@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Tokenizer } from "@oh-my-pi/pi-agent-core";
-import type { ResetCreditTarget, UsageReport } from "@oh-my-pi/pi-ai";
+import type { UsageReport } from "@oh-my-pi/pi-ai";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { PluginManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
 import { MarketplaceManager } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
@@ -151,15 +151,15 @@ interface Fake {
 	runtime: { session: AgentSession; settings: Settings };
 }
 
-function codexReport(now: number): UsageReport {
+function copilotReport(now: number): UsageReport {
 	return {
-		provider: "openai-codex",
+		provider: "github-copilot",
 		fetchedAt: now,
 		limits: [
 			{
-				id: "codex-5h",
+				id: "copilot-5h",
 				label: "5 hours",
-				scope: { provider: "openai-codex", tier: "prolite", accountId: "account-1" },
+				scope: { provider: "github-copilot", tier: "prolite", accountId: "account-1" },
 				window: { id: "5h", label: "5 hours", resetsAt: now + 60 * 60 * 1000 },
 				amount: { used: 0.24, usedFraction: 0.24, unit: "unknown" },
 			},
@@ -332,11 +332,11 @@ describe("ACP builtin slash commands", () => {
 
 	it("renders provider usage reports followed by the session's own spend", async () => {
 		const { output, runtime, session } = createRuntime();
-		runtime.session.fetchUsageReports = async () => [codexReport(Date.now())];
+		runtime.session.fetchUsageReports = async () => [copilotReport(Date.now())];
 		session.getSessionStats = () => ({ aiu: { nano: 1_250_000_000, unknownCalls: 1 } });
 
 		expect(await run("/usage", runtime)).toEqual(CONSUMED);
-		expect(output[0]).toContain("Openai Codex");
+		expect(output[0]).toContain("Github Copilot");
 		expect(output[0]).toContain("5 hours (prolite)");
 		expect(output[0]).toContain("user@example.com: 0.24 unknown used (76.0% left)");
 		expect(output[0]).toContain("resets in");
@@ -349,19 +349,19 @@ describe("ACP builtin slash commands", () => {
 		const { output, runtime } = createRuntime();
 		runtime.session.fetchUsageReports = async () => [
 			{
-				provider: "anthropic",
+				provider: "github-copilot",
 				fetchedAt: Date.now(),
 				limits: [
 					{
-						id: "anthropic:extra",
+						id: "copilot:extra",
 						label: "Claude Extra Usage",
-						scope: { provider: "anthropic", windowId: "extra" },
+						scope: { provider: "github-copilot", windowId: "extra" },
 						amount: { used: 123.45, unit: "usd" },
 					},
 					{
-						id: "anthropic:daily",
+						id: "copilot:daily",
 						label: "Daily quota",
-						scope: { provider: "anthropic", windowId: "24h" },
+						scope: { provider: "github-copilot", windowId: "24h" },
 						window: { id: "24h", label: "24 hours" },
 						amount: { used: 20, unit: "requests" },
 					},
@@ -382,76 +382,13 @@ describe("ACP builtin slash commands", () => {
 		try {
 			const [plain, show] = [createRuntime(), createRuntime()];
 			plain.runtime.session.fetchUsageReports = show.runtime.session.fetchUsageReports = async () => [
-				codexReport(now - 5_000),
+				copilotReport(now - 5_000),
 			];
 			expect(await run("/usage show", show.runtime)).toEqual(await run("/usage", plain.runtime));
 			expect(show.output).toEqual(plain.output);
 		} finally {
 			nowSpy.mockRestore();
 		}
-	});
-
-	it.each([
-		{
-			selector: "openai-codex/active",
-			expected: { provider: "openai-codex", credentialId: 42, accountId: "account-1", email: "user@example.com" },
-		},
-		{
-			// Claude pins provider, credential, organization, and grant even when emails collide.
-			selector: "anthropic/9",
-			expected: {
-				provider: "anthropic",
-				credentialId: 9,
-				accountId: "claude-account",
-				email: "user@example.com",
-				orgId: "org-claude",
-				creditId: "grant-next",
-			},
-		},
-	])("/usage reset $selector redeems the matching saved reset", async ({ selector, expected }) => {
-		const { runtime } = createRuntime();
-		let redeemedTarget: ResetCreditTarget | undefined;
-		runtime.session.listResetCredits = async () => [
-			{
-				provider: "openai-codex",
-				credentialId: 42,
-				accountId: "account-1",
-				email: "user@example.com",
-				availableCount: 1,
-				credits: [],
-				active: true,
-			},
-			{
-				provider: "anthropic",
-				credentialId: 9,
-				accountId: "claude-account",
-				email: "user@example.com",
-				orgId: "org-claude",
-				availableCount: 2,
-				redeemableCount: 1,
-				nextCreditId: "grant-next",
-				credits: [
-					{
-						id: "grant-next",
-						title: "Claude reset",
-						program: "cedar_ember",
-						remainingCount: 2,
-						usable: true,
-						requiresLimit: true,
-						clears: ["anthropic:5h", "anthropic:7d"],
-						blocking: [],
-						usedFractions: {},
-					},
-				],
-				active: false,
-			},
-		];
-		runtime.session.redeemResetCredit = async target => {
-			redeemedTarget = target;
-			return { ok: true, code: "reset", email: target.email };
-		};
-		expect(await run(`/usage reset ${selector}`, runtime)).toEqual(CONSUMED);
-		expect(redeemedTarget).toEqual(expected);
 	});
 
 	describe("/jobs", () => {

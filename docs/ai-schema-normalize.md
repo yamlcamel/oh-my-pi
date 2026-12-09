@@ -7,17 +7,17 @@ remains in `packages/ai/src/providers/anthropic.ts`. The operational contract is
 `packages/ai/src/utils/schema/CONSTRAINTS.md`.
 
 There is no separate `strict-mode.ts` module — OpenAI strict-mode sanitization,
-OpenAI Responses rewriting, Google/Vertex sanitization, MCP sanitization, and Cursor projection are
+OpenAI Responses rewriting, Google-dialect sanitization, MCP sanitization, and Cursor projection are
 consolidated in `normalize.ts`. Google, MCP, and Moonshot use its
 option-driven `normalizeSchema` walk; the other paths have specialized walkers.
-Apple Foundation Models lowering lives in `foundation-models.ts`.
 
 ## Entry points
 
 All exports live under `@oh-my-pi/pi-ai/utils/schema`:
 
 - `normalizeSchema(value, options)` — generic option-driven walker.
-- `normalizeSchemaForGoogle(value)` — Gemini / Vertex.
+- `normalizeSchemaForGoogle(value)` — Gemini's schema dialect (Gemini models behind an
+  OpenAI-compatible host).
 - `normalizeSchemaForMCP(value)` — MCP inputSchemas before they enter the
   custom-tool registry. `tool-bridge.ts` runs every MCP `inputSchema` through
   this dispatcher.
@@ -34,8 +34,6 @@ All exports live under `@oh-my-pi/pi-ai/utils/schema`:
   provider call sites. `./adapt` also exports the `NO_STRICT` global-bypass
   flag (env `PI_NO_STRICT`) honored by every provider that emits `strict: true`.
 - `normalizeSchemaForMoonshot(value)` — Moonshot/Kimi's MFJS subset.
-- `sanitizeSchemaForOllama(schema)` — rewrites boolean subschemas, type
-  arrays, and boolean object-openness keywords for Ollama's Go schema parser.
 - `sanitizeSchemaForGrammar(schema)` — widens boolean subschemas for
   grammar-constrained OpenAI-compatible backends while preserving boolean
   `additionalProperties` / `unevaluatedProperties`.
@@ -43,9 +41,6 @@ All exports live under `@oh-my-pi/pi-ai/utils/schema`:
   keywords for models with `requiresCursorToolSchemaProjection: true`.
   Object alternatives are merged and scalar alternatives
   widened; local validation still uses the canonical tool schema.
-- `toFoundationModelsSchema(schema, name)` / `decodeFoundationModelsArguments(args, encodedPaths)`
-  from `./foundation-models` — lower tool schemas into Apple's
-  `GenerationSchema` dialect and decode values that must travel as JSON strings.
 
 Removed in the unified-flow refactor:
 
@@ -62,15 +57,11 @@ Removed in the unified-flow refactor:
 | Provider transport(s)                                                       | Dispatcher                                                                   |
 | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `openai-completions`                                                        | `adaptSchemaForStrict` (sanitize + enforce when strict mode is enabled)      |
-| `openai-responses`, `openai-codex-responses`                                | `sanitizeSchemaForOpenAIResponses` before strict-mode adaptation             |
-| `azure-openai-responses`                                                    | `sanitizeSchemaForOpenAIResponses`; emits `strict: false` without adaptation |
-| Moonshot/Kimi native hosts using MFJS (`toolSchemaFlavor: "moonshot-mfjs"`) | `normalizeSchemaForMoonshot`                                                 |
+| `openai-responses`                                                          | `sanitizeSchemaForOpenAIResponses` before strict-mode adaptation             |
+| Kimi-class models using MFJS (`toolSchemaFlavor: "moonshot-mfjs"`)          | `normalizeSchemaForMoonshot`                                                 |
 | Grammar-flavored OpenAI-compatible hosts (`toolSchemaFlavor: "grammar"`)    | `sanitizeSchemaForGrammar`                                                   |
 | Gemini behind an OpenAI-compatible host (`toolSchemaFlavor: "google"`, GitHub Copilot) | `normalizeSchemaForGoogle`                                     |
-| `ollama-chat` (`ollama` / `ollama-cloud`) tool parameters                   | `toolWireSchema` → `sanitizeSchemaForOllama`                                 |
 | `cursor-agent` with `requiresCursorToolSchemaProjection: true`              | `toolWireSchema` → `sanitizeSchemaForCursor`                                 |
-| `google-generative-ai`, `google-vertex`                         | `normalizeSchemaForGoogle`                                                   |
-| `apple-foundation-models`                                                   | `toolWireSchema` → `toFoundationModelsSchema`; argument decoding afterward   |
 | MCP `inputSchema` ingestion                                                 | `normalizeSchemaForMCP`                                                      |
 | `anthropic-messages`                                                        | per-provider whitelist in `anthropic.ts`                                     |
 

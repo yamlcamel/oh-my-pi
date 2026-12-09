@@ -1,4 +1,3 @@
-import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { isTransientErrnoCode, isUnexpectedSocketCloseMessage } from "@oh-my-pi/pi-utils/fetch-retry";
 import type { Api, AssistantMessage, Usage } from "../types";
 import { AwsCredentialsError } from "./aws";
@@ -15,7 +14,6 @@ import {
 	isOpaqueStatusBody,
 	isUsageLimitStatus,
 	matchesUsageLimitText,
-	parseJsonBody,
 	parseRateLimitReason,
 } from "./rate-limit";
 
@@ -222,25 +220,6 @@ export function isResponsesRequestBodyReadTimeout(message: {
 }
 
 /**
- * Codex code for the experimental native turn lane refusing a mid-response
- * `response.steer`; the server then drops the in-flight response and closes
- * the socket.
- */
-export const CODEX_NATIVE_LANE_STEER_REJECTED_CODE = "unsupported_native_inflight_message";
-
-/**
- * A Codex turn the native turn lane dropped because omp steered it. The
- * rejection answers our own `response.steer`, not the model's health: the
- * provider stops steering the session, so the same model replays cleanly.
- */
-export function isCodexSteerRejection(message: { api?: Api; errorMessage?: string }): boolean {
-	return (
-		message.api === "openai-codex-responses" &&
-		message.errorMessage?.includes(`code=${CODEX_NATIVE_LANE_STEER_REJECTED_CODE}`) === true
-	);
-}
-
-/**
  * Transport-failure wording that marks an error transient. Covers
  * diagnostics forwarded verbatim by gateways/proxies in other runtimes, e.g.
  * undici's "other side closed" and Go's `net.ErrClosed` ("use of closed
@@ -311,9 +290,6 @@ export function isSignedContentRejection(
 	return IMMUTABLE_LATEST_THINKING_PATTERN.test(text) || COMPACTION_CONTENT_MISMATCH_PATTERN.test(text);
 }
 
-const CODEX_CHATGPT_ACCOUNT_MODEL_POLICY_PATTERN =
-	/\bThe ['"]([^'"\r\n]+)['"] model is not supported when using Codex with a ChatGPT account\./i;
-const CODEX_CHATGPT_ACCOUNT_MODEL_MAX_LENGTH = 256;
 const CURSOR_PLAN_POLICY_MARKER_PATTERN = /\bERROR_RATE_LIMITED_CHANGEABLE\b/i;
 const CURSOR_PLAN_POLICY_PATTERN = /\bNamed models unavailable\b|\bModel unavailable on\b|\bFree plans can only use\b/i;
 
@@ -321,32 +297,6 @@ function isCursorPlanPolicyText(text: string): boolean {
 	return CURSOR_PLAN_POLICY_MARKER_PATTERN.test(text) && CURSOR_PLAN_POLICY_PATTERN.test(text);
 }
 
-function normalizeCodexChatGPTAccountPolicyModel(modelId: string | undefined): string | undefined {
-	if (typeof modelId !== "string") return undefined;
-	const separator = modelId.lastIndexOf("/");
-	const bareModelId = (separator === -1 ? modelId : modelId.slice(separator + 1)).trim().toLowerCase();
-	if (!bareModelId || bareModelId.length > CODEX_CHATGPT_ACCOUNT_MODEL_MAX_LENGTH || bareModelId.includes("\0")) {
-		return undefined;
-	}
-	return bareModelId;
-}
-
-function codexChatGPTAccountPolicyModelFromText(text: string): string | undefined {
-	const modelId = CODEX_CHATGPT_ACCOUNT_MODEL_POLICY_PATTERN.exec(text)?.[1]?.trim();
-	return normalizeCodexChatGPTAccountPolicyModel(modelId) === undefined ? undefined : modelId;
-}
-
-function isCodexChatGPTAccountPolicyText(
-	text: string,
-	provider: string | undefined,
-	modelId: string | undefined,
-): boolean {
-	if (provider !== "openai-codex") return false;
-	const deniedModel = codexChatGPTAccountPolicyModelFromText(text);
-	const deniedIdentity = normalizeCodexChatGPTAccountPolicyModel(deniedModel);
-	const requestedIdentity = normalizeCodexChatGPTAccountPolicyModel(modelId);
-	return deniedIdentity !== undefined && deniedIdentity === requestedIdentity;
-}
 const STALE_RESPONSE_ITEM_PATTERNS = [/\bItem with id ['"][^'"]+['"] not found\.?/i, /previous[ _]?response/i] as const;
 const STALE_RESPONSE_ITEM_DETAIL_PATTERN = /not[ _]?found|invalid|expired|stale|zero[ _-]?data[ _-]?retention/i;
 /**
@@ -722,7 +672,6 @@ function classifyText(
 	priorTokenOverflowEvidence = false,
 	api?: Api,
 	provider?: string,
-	modelId?: string,
 ): number {
 	let kinds = 0;
 	if (errorMessage) {
@@ -737,7 +686,6 @@ function classifyText(
 
 		if (
 			ACCOUNT_POLICY_PATTERN.test(errorMessage) ||
-			isCodexChatGPTAccountPolicyText(errorMessage, provider, modelId) ||
 			(provider === "cursor" && isCursorPlanPolicyText(errorMessage))
 		) {
 			kinds |= Flag.AccountPolicy | Flag.ContentBlocked;
@@ -803,12 +751,9 @@ function classifyText(
 		// not match TRANSIENT_TRANSPORT_PATTERN, so flag it explicitly to keep
 		// AIError.retriable from treating the temporary cap as terminal.
 		if (reason === "CONCURRENT_LIMIT") kinds |= Flag.Transient;
-		if ((api === "openai-responses" || api === "openai-codex-responses") && isStaleResponsesText(errorMessage)) {
+		if (api === "openai-responses" && isStaleResponsesText(errorMessage)) {
 			kinds |= Flag.StaleResponsesItem;
 		}
-		// Retryable like the provider's own classification of the code, so a
-		// message reclassified from its text alone still retries.
-		if (isCodexSteerRejection({ api, errorMessage })) kinds |= Flag.Transient;
 
 		// Fireworks mid-generation NaN 400 is a model-side decode fault, not a bad
 		// request; a byte-identical replay succeeds, so treat it as transient.
@@ -974,119 +919,8 @@ export function isAccountPolicyError(error: unknown, api?: Api): boolean {
 	return is(classify(error, api), Flag.AccountPolicy);
 }
 
-/**
- * Model id from Codex's exact ChatGPT-account entitlement denial. Generic
- * unsupported-model invalid requests deliberately do not match.
- */
-function codexChatGPTAccountPolicyModel(error: unknown, depth = 0): string | undefined {
-	if (depth > 6) return undefined;
-	if (typeof error === "string") return codexChatGPTAccountPolicyModelFromText(error);
-	if (!error || typeof error !== "object") return undefined;
-	const errorMessage =
-		"errorMessage" in error && typeof error.errorMessage === "string" ? error.errorMessage : undefined;
-	const message = "message" in error && typeof error.message === "string" ? error.message : undefined;
-	const direct =
-		(errorMessage ? codexChatGPTAccountPolicyModelFromText(errorMessage) : undefined) ??
-		(message ? codexChatGPTAccountPolicyModelFromText(message) : undefined);
-	if (direct !== undefined) return direct;
-	return "cause" in error ? codexChatGPTAccountPolicyModel(error.cause, depth + 1) : undefined;
-}
-
-/** Whether the exact Codex entitlement denial applies to this provider and requested model. */
-function isCodexChatGPTAccountPolicyError(error: unknown, provider: string, modelId: string | undefined): boolean {
-	const deniedModel = codexChatGPTAccountPolicyModel(error);
-	const deniedIdentity = normalizeCodexChatGPTAccountPolicyModel(deniedModel);
-	const requestedIdentity = normalizeCodexChatGPTAccountPolicyModel(modelId);
-	return provider === "openai-codex" && deniedIdentity !== undefined && deniedIdentity === requestedIdentity;
-}
-
-/** Model id from Anthropic's HTTP 404 model-not-found envelope, not a thread or endpoint failure. */
-function anthropicModelNotFoundId(error: unknown, depth = 0): string | undefined {
-	if (depth > 6 || !error || typeof error !== "object") return undefined;
-	const message =
-		"errorMessage" in error && typeof error.errorMessage === "string"
-			? error.errorMessage
-			: "message" in error && typeof error.message === "string"
-				? error.message
-				: undefined;
-	if (status(error) === 404 && message !== undefined) {
-		const body = parseJsonBody(message);
-		if (body?.type === "error") {
-			const detail = body.error;
-			if (
-				detail &&
-				typeof detail === "object" &&
-				"type" in detail &&
-				detail.type === "not_found_error" &&
-				"message" in detail &&
-				typeof detail.message === "string" &&
-				detail.message.startsWith("model: ")
-			) {
-				return detail.message.slice("model: ".length);
-			}
-		}
-	}
-	return "cause" in error ? anthropicModelNotFoundId(error.cause, depth + 1) : undefined;
-}
-
-/** Whether Anthropic's exact model-not-found envelope names this request's model. */
-function isAnthropicModelNotFoundError(error: unknown, provider: string, modelId: string | undefined): boolean {
-	return (
-		provider === "anthropic" &&
-		typeof modelId === "string" &&
-		modelId.length > 0 &&
-		anthropicModelNotFoundId(error) === modelId
-	);
-}
-
-const AGY_UNKNOWN_MODEL = /^Unknown model ID: (\S+)$/;
-
-/**
- * Model id from agy's ACP `session/set_config_option` rejection. agy builds
- * its `model` roster per signed-in account, so a catalog model the account's
- * tier lacks fails with this exact message before any inference.
- */
-function antigravityCliUnknownModelId(error: unknown, depth = 0): string | undefined {
-	if (depth > 6) return undefined;
-	if (typeof error === "string") return AGY_UNKNOWN_MODEL.exec(error.trim())?.[1];
-	if (!error || typeof error !== "object") return undefined;
-	for (const text of [
-		"errorMessage" in error ? error.errorMessage : undefined,
-		"message" in error ? error.message : undefined,
-	]) {
-		const id = typeof text === "string" ? AGY_UNKNOWN_MODEL.exec(text.trim())?.[1] : undefined;
-		if (id !== undefined) return id;
-	}
-	return "cause" in error ? antigravityCliUnknownModelId(error.cause, depth + 1) : undefined;
-}
-
-/** Whether agy rejected this request's model, bare or as its effort-suffixed roster value, for the signed-in account. */
-function isAntigravityCliUnknownModelError(error: unknown, provider: string, modelId: string | undefined): boolean {
-	if (provider !== "antigravity-cli" || !modelId) return false;
-	const denied = antigravityCliUnknownModelId(error);
-	if (denied === undefined || !denied.startsWith(modelId)) return false;
-	const suffix = denied.slice(modelId.length);
-	return suffix === "" || THINKING_EFFORTS.some(effort => suffix === `-${effort}`);
-}
-
 // Gemini's per-user quota endpoint refuses a model the signed-in plan does not
 // serve: "Model gemini-4-argon is not supported for per-user quota requests."
-const PER_USER_QUOTA_MODEL_DENIAL_PATTERN = /\bModel (\S+) is not supported for per-user quota requests\b/;
-
-/** Model id from a Gemini per-user quota model refusal. */
-function perUserQuotaDeniedModelId(error: unknown, depth = 0): string | undefined {
-	if (depth > 6) return undefined;
-	if (typeof error === "string") return PER_USER_QUOTA_MODEL_DENIAL_PATTERN.exec(error)?.[1];
-	if (!error || typeof error !== "object") return undefined;
-	for (const text of [
-		"errorMessage" in error ? error.errorMessage : undefined,
-		"message" in error ? error.message : undefined,
-	]) {
-		const id = typeof text === "string" ? PER_USER_QUOTA_MODEL_DENIAL_PATTERN.exec(text)?.[1] : undefined;
-		if (id !== undefined) return id;
-	}
-	return "cause" in error ? perUserQuotaDeniedModelId(error.cause, depth + 1) : undefined;
-}
 
 /** Whether Cursor returned a non-retryable plan entitlement denial for this account. */
 function isCursorPlanAccountPolicyError(error: unknown, provider: string, depth = 0): boolean {
@@ -1106,42 +940,15 @@ function isCursorPlanAccountPolicyError(error: unknown, provider: string, depth 
 
 /**
  * Flags for a rejection that denies this credential only the requested model
- * (Codex ChatGPT-account entitlement, Cursor plan, Anthropic model-not-found
- * 404, agy `Unknown model ID`, Gemini per-user quota model refusal), or 0. A denial that names a model must match
- * `provider` and the requested `modelId`, so provider-controlled text cannot
- * block another model.
+ * (Cursor plan), or 0.
  */
-export function modelEntitlementDenialKinds(error: unknown, provider: string, modelId: string | undefined): number {
-	if (isCodexChatGPTAccountPolicyError(error, provider, modelId) || isCursorPlanAccountPolicyError(error, provider)) {
-		return Flag.AccountPolicy | Flag.ContentBlocked;
-	}
-	return isAnthropicModelNotFoundError(error, provider, modelId) ||
-		isAntigravityCliUnknownModelError(error, provider, modelId) ||
-		(!!modelId && perUserQuotaDeniedModelId(error) === modelId)
-		? Flag.AccountPolicy
-		: 0;
+export function modelEntitlementDenialKinds(error: unknown, provider: string): number {
+	return isCursorPlanAccountPolicyError(error, provider) ? Flag.AccountPolicy | Flag.ContentBlocked : 0;
 }
 
 /** Whether a rejection denies this credential only the requested model; see {@link modelEntitlementDenialKinds}. */
-export function isModelEntitlementDenial(error: unknown, provider: string, modelId: string | undefined): boolean {
-	return modelEntitlementDenialKinds(error, provider, modelId) !== 0;
-}
-
-/**
- * Whether a model-entitlement denial names a model other than this provider's
- * requested one. Such provider-controlled input must not change credential state.
- */
-export function isMismatchedModelEntitlementDenial(
-	error: unknown,
-	provider: string,
-	modelId: string | undefined,
-): boolean {
-	const namesModel =
-		codexChatGPTAccountPolicyModel(error) !== undefined ||
-		anthropicModelNotFoundId(error) !== undefined ||
-		(provider === "antigravity-cli" && antigravityCliUnknownModelId(error) !== undefined) ||
-		perUserQuotaDeniedModelId(error) !== undefined;
-	return namesModel && !isModelEntitlementDenial(error, provider, modelId);
+export function isModelEntitlementDenial(error: unknown, provider: string): boolean {
+	return modelEntitlementDenialKinds(error, provider) !== 0;
 }
 
 /**
@@ -1176,31 +983,6 @@ export function isFastModeUnsupported(error: unknown): boolean {
 export function isCacheControlUnsupported(error: unknown): boolean {
 	const id = classify(error);
 	return isClassified(id) && is(id, Flag.CacheControlUnsupported);
-}
-
-const CLINE_PASS_SURFACE_GATE_PATTERN = /only available via cline product surfaces/i;
-
-/**
- * Cline's gateway gates some roster entries (certain free-tier models) to its
- * own product surfaces with a 403. The API key is valid — the restriction is
- * per-model client policy — so it must neither rotate sibling credentials (they
- * fail identically) nor surface as an auth failure.
- */
-export function isClinePassSurfaceGateMessage(errorMessage: string | undefined): boolean {
-	return errorMessage !== undefined && CLINE_PASS_SURFACE_GATE_PATTERN.test(errorMessage);
-}
-
-const OPENCODE_FREE_TIER_GATE_PATTERN = /\bfree tier can only be used from within OpenCode\b/i;
-
-/**
- * OpenCode Zen serves its free models (`big-pickle`, `*-free`, the
- * `*-contributor-free` Muse Spark builds) only to the OpenCode app and answers
- * any other client with a 403 `FreeTierError` (#12306). The key is valid —
- * paid Zen models keep working on it — and sibling keys fail identically, so
- * the refusal must neither rotate nor block credentials.
- */
-export function isOpenCodeFreeTierGateMessage(errorMessage: string | undefined): boolean {
-	return errorMessage !== undefined && OPENCODE_FREE_TIER_GATE_PATTERN.test(errorMessage);
 }
 
 /**
@@ -1256,7 +1038,6 @@ export function classifyMessage(message: {
 		existingOverflowOnly,
 		message.api,
 		message.provider,
-		message.model,
 	);
 
 	let kinds = ((existingId ?? 0) | textId) & KIND_MASK;

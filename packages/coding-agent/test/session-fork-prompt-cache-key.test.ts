@@ -13,7 +13,7 @@ import { CURRENT_SESSION_VERSION } from "@oh-my-pi/pi-coding-agent/session/sessi
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
-const OPENAI_TEST_MODEL = getBundledModel("openai", "gpt-4o-mini");
+const OPENAI_TEST_MODEL = getBundledModel("github-copilot", "gpt-4o");
 const PARENT_ID = "parent-cache-session";
 
 /** Writes a header-only parent session and forks it. */
@@ -42,7 +42,7 @@ async function withSession(
 	check: (session: AgentSession) => void,
 ): Promise<void> {
 	const authStorage = await AuthStorage.create(tempDir.join("sdk-auth.db"));
-	authStorage.keys.setRuntime("openai", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const cwd = options.cwd ?? tempDir.path();
 	const isFork = options.sessionManager?.getHeader()?.parentSession !== undefined;
 	let session: AgentSession | undefined;

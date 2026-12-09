@@ -1,12 +1,10 @@
 import { resolveModelPolicy, resolveOpenAISamplingParameters } from "@oh-my-pi/pi-catalog/compat/resolve";
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
-import { isKimiCodeEndpoint } from "@oh-my-pi/pi-catalog/compat/kimi-code";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { resolveWireModelId } from "@oh-my-pi/pi-catalog/model-thinking";
 import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
-import { clinePassClientHeaders } from "@oh-my-pi/pi-catalog/wire/cline-pass";
-import { $env, isRecord, logger, parseStreamingJson, parseStreamingJsonThrottled } from "@oh-my-pi/pi-utils";
+import { isRecord, logger, parseStreamingJson, parseStreamingJsonThrottled } from "@oh-my-pi/pi-utils";
 import { isUnresolvedBlobRef, UNRESOLVED_BLOB_IMAGE_PLACEHOLDER } from "../utils/blob-ref";
 import { renderDemotedThinking } from "../dialect/demotion";
 import * as AIError from "../error";
@@ -21,7 +19,6 @@ import {
 	reasoningDetailsWithoutThinkingText,
 	signatureReasoningField,
 } from "../utils/reasoning-source";
-import { getKimiCommonHeaders } from "../registry/oauth/kimi";
 import { getEnvApiKey } from "../env-api-key";
 import type {
 	AssistantMessage,
@@ -117,7 +114,6 @@ import {
 	applyOpenAIExtraBody,
 	applyOpenAIGatewayRouting,
 	applyOpenAIServiceTier,
-	applyProviderReportedCost,
 	applyWireModelIdTransform,
 	calculateOpenAIUsageAccounting,
 	clearOpenAIStrictToolsState,
@@ -134,7 +130,6 @@ import {
 	type OpenAIPromptCacheOptions,
 	type OpenAIRequestSetup,
 	type OpenAIStrictToolsState,
-	parseAzureDeploymentNameMap,
 	readOpenRouterRawMetadata,
 	resolveOpenAICompatPolicy,
 	resolveOpenAICompletionsOutputClamp,
@@ -386,16 +381,6 @@ export function geminiToolCallExtraContent(
 /** The `function.thought_signature` that replays a tool call's Gemini signature, read from the stored envelope. */
 export function geminiToolCallFunctionSignature(thoughtSignature: string | undefined): string | undefined {
 	return normalizeStoredGeminiSignature(parseStoredThoughtSignature(thoughtSignature))?.function;
-}
-
-/** The raw Gemini signature behind a tool call's `thoughtSignature`, as native Gemini parts carry it. */
-export function rawGeminiToolCallSignature(thoughtSignature: string | undefined): string | undefined {
-	const extraContent = geminiToolCallExtraContent(thoughtSignature);
-	return (
-		extraContent?.google?.thought_signature ??
-		extraContent?.vertex?.thought_signature ??
-		geminiToolCallFunctionSignature(thoughtSignature)
-	);
 }
 
 /**
@@ -1050,27 +1035,20 @@ const streamOpenAICompletionsOnce = (
 			const requestTimeoutMs =
 				firstEventTimeoutMs !== undefined && firstEventTimeoutMs > 0 ? firstEventTimeoutMs : undefined;
 			const promptCacheSessionId = getOpenAIPromptCacheKey(options);
-			const {
-				copilotPremiumRequests,
-				baseUrl,
-				headers,
-				query,
-				requestHeaders,
-				copilotCacheKey,
-				copilotCacheSnapshot,
-			} = createRequestSetup(
-				model,
-				context,
-				apiKey,
-				options?.headers,
-				options?.initiatorOverride,
-				promptCacheSessionId,
-				options?.sessionId,
-				// The family affinity key rides only an explicit prompt-cache
-				// identity; the sessionId-derived cache-id fallback never does.
-				options?.promptCacheKey ? promptCacheSessionId : undefined,
-				options?.parentSessionId,
-			);
+			const { copilotPremiumRequests, baseUrl, headers, requestHeaders, copilotCacheKey, copilotCacheSnapshot } =
+				createRequestSetup(
+					model,
+					context,
+					apiKey,
+					options?.headers,
+					options?.initiatorOverride,
+					promptCacheSessionId,
+					options?.sessionId,
+					// The family affinity key rides only an explicit prompt-cache
+					// identity; the sessionId-derived cache-id fallback never does.
+					options?.promptCacheKey ? promptCacheSessionId : undefined,
+					options?.parentSessionId,
+				);
 			const premiumRequestsTotal = copilotPremiumRequests;
 			let appliedStrictTools = false;
 			const requestReasoningEffortFallbacks = new Map<string, OpenAIReasoningEffortFallback>();
@@ -1086,9 +1064,7 @@ const streamOpenAICompletionsOnce = (
 			const strictToolsScope = getOpenAIStrictToolsScope(model, baseUrl);
 			let disableStrictTools = isStrictToolsDisabledForScope(providerSessionState, strictToolsScope);
 			const trimmedBaseUrl = baseUrl.replace(/\/+$/, "");
-			const completionsUrl = query
-				? `${trimmedBaseUrl}/chat/completions?${new URLSearchParams(query)}`
-				: `${trimmedBaseUrl}/chat/completions`;
+			const completionsUrl = `${trimmedBaseUrl}/chat/completions`;
 			const createCompletionsStream = async (toolStrictModeOverride?: ToolStrictModeOverride) => {
 				const effectiveToolStrictModeOverride = disableStrictTools ? "none" : toolStrictModeOverride;
 				const builtParams = buildParams(model, context, options, effectiveToolStrictModeOverride);
@@ -2248,8 +2224,6 @@ function createRequestSetup(
 	promptCacheAffinityKey?: string,
 	parentSessionId?: string,
 ): OpenAIRequestSetup & { baseUrl: string } {
-	const apiVersion = $env.AZURE_OPENAI_API_VERSION || "2024-10-21";
-	const deploymentName = parseAzureDeploymentNameMap($env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP).get(model.id) ?? model.id;
 	const setup = resolveOpenAIRequestSetup(model, {
 		apiKey,
 		extraHeaders,
@@ -2260,18 +2234,6 @@ function createRequestSetup(
 		parentSessionId,
 		messages: context.messages,
 		defaultBaseUrl: "https://api.openai.com/v1",
-		// Provider auth/header overlay: Kimi Code managed endpoints (`kimi-code-endpoint`
-		// axis) require shared client attribution headers prepended before caller
-		// headers. Kept here (not in the shared helper) because it is
-		// provider-specific request setup.
-		// ClinePass sends the mirrored Cline CLI identity; documented in wire/cline-pass.ts.
-		prependHeaders: isKimiCodeEndpoint(model)
-			? getKimiCommonHeaders
-			: model.provider === "cline-pass"
-				? () => clinePassClientHeaders(promptCacheSessionId)
-				: undefined,
-		alibabaCodingPlanAuth: true,
-		azureChatCompletions: { apiVersion, deploymentName },
 	});
 	if (!setup.baseUrl) {
 		throw new AIError.ConfigurationError("OpenAI request setup did not resolve a base URL");
@@ -2693,7 +2655,6 @@ export function parseChunkUsage(
 		...(premiumRequests !== undefined ? { premiumRequests } : {}),
 	};
 	calculateCost(model, usage, timestamp);
-	applyProviderReportedCost(model, usage, rawUsage);
 	return usage;
 }
 

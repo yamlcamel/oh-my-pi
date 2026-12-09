@@ -14,7 +14,7 @@ const CONFLICT = "systemPromptTemplate cannot be combined with a literal custom 
 let kit: LeanSessionKit;
 const originalAgentDir = getAgentDir();
 beforeEach(() => {
-	kit = new LeanSessionKit("omp-sdk-system-prompt-template-", { keys: ["openai"] });
+	kit = new LeanSessionKit("omp-sdk-system-prompt-template-", { keys: ["github-copilot"] });
 	// User-level SYSTEM.md / SYSTEM_TEMPLATE.md come from the global agent dir and outrank the templates under test.
 	setAgentDir(kit.dir.join("global-agent"));
 });
@@ -102,8 +102,8 @@ describe("SDK systemPrompt replacements", () => {
 
 describe("SDK per-model system prompt templates", () => {
 	it("swaps the template on a model switch that leaves the hidden-model prompt key unchanged", async () => {
-		const mini = getBundledModel("openai", "gpt-4o-mini");
-		const full = getBundledModel("openai", "gpt-4o");
+		const mini = getBundledModel("github-copilot", "gpt-4o");
+		const full = getBundledModel("github-copilot", "gpt-4.1");
 		// With `includeModelInPrompt: false` a switch rebuilds only on a changed delegation bias or inline-descriptor
 		// decision (neither differs here: same bias, both non-Gemini), so only the template change can rebuild.
 		expect(resolveDelegationBias(full)).toBe(resolveDelegationBias(mini));
@@ -111,7 +111,7 @@ describe("SDK per-model system prompt templates", () => {
 		const session = await start({
 			settings: Settings.isolated({
 				includeModelInPrompt: false,
-				systemPromptTemplates: { "gpt-4o-mini": kit.dir.join("mini.md") },
+				systemPromptTemplates: { "gpt-4o": kit.dir.join("mini.md") },
 			}),
 		});
 		expect(session.agent.state.systemPrompt[0]).toBe("MINI TEMPLATE");
@@ -138,7 +138,7 @@ describe("SDK per-model system prompt templates", () => {
 		const delivered = Promise.withResolvers<void>();
 		const stopProbe = cfgSystemPromptTemplates.listen(session.settings, () => delivered.resolve());
 		try {
-			cfgSystemPromptTemplates.override(session.settings, { "gpt-4o-mini": kit.dir.join("edited.md") });
+			cfgSystemPromptTemplates.override(session.settings, { "gpt-4o": kit.dir.join("edited.md") });
 			await delivered.promise;
 			expect(rebuilds).toHaveLength(1);
 			await rebuilds[0];

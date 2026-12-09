@@ -12,7 +12,7 @@ toolScreenSuite("web_search", "web_search", webSearchPresenter);
 const URL = "https://example.com/docs";
 const EXCERPT = ["First finding", "Deuxième résultat", "3"];
 const RESPONSE: WebSearchResponse = {
-	provider: "exa",
+	provider: "anthropic",
 	searchQueries: ["reference documentation"],
 	sources: [
 		{
@@ -125,7 +125,7 @@ test("the terminal caps the raw fallback to three lines when there are no source
 	createRoot(dispose => {
 		try {
 			const env = staticEnvironment(currentTheme());
-			const response = { provider: "exa", sources: [] };
+			const response = { provider: "anthropic", sources: [] };
 			const text = "Result one\n\nResult two\nResult three\nResult four";
 			const collapsed = paintNode(env, searchCard(response, { text }), 100).rows.join("\n");
 			const expanded = paintNode(env, searchCard(response, { text, expanded: true }), 100).rows.join("\n");

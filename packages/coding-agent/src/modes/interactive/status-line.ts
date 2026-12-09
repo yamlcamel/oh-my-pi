@@ -22,7 +22,6 @@
  */
 import * as os from "node:os";
 import * as path from "node:path";
-import type { UsageReport } from "@oh-my-pi/pi-ai";
 import { getNextTimeBasedPricingTransition, getTimeBasedPricingPeriod } from "@oh-my-pi/pi-catalog/models";
 import type { ModelCost } from "@oh-my-pi/pi-catalog/types";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
@@ -42,12 +41,7 @@ import { effectiveStatusSettings } from "../../ui/status/segments";
 import type { CollabStatus, StatusLineModel } from "../types";
 import { statusLineHost } from "../status-line-host";
 import type { LoopConditionConfig, LoopLimitRuntime } from "../view-model/status-line/loop";
-import {
-	type CodexResetFireworksEvent,
-	type CodexResetUsageSnapshot,
-	detectCodexResetFireworks,
-} from "../view-model/overlays/codex-reset-fireworks";
-import { codexResetSnapshot, quotaFromReports } from "./status-quota";
+import { quotaFromReports } from "./status-quota";
 
 /** Least time between the starts of two git/jj reads asked for by run starts, turn ends and user commands. */
 const VCS_READ_INTERVAL_MS = 5_000;
@@ -197,10 +191,7 @@ export class SessionStatusLine implements StatusLineModel {
 	#usageSequence = 0;
 	/** The newest fetch whose answer applied: an older fetch's late answer is dropped. */
 	#usageApplied = 0;
-	#onResetExpiryNotice: ((notice: string) => void) | undefined;
 	/** The last Codex weekly/saved-reset snapshot per account (provider + identity, not model). */
-	readonly #codexResetSnapshots = new Map<string, CodexResetUsageSnapshot>();
-	#onCodexResetFireworks: ((event: CodexResetFireworksEvent) => void) | undefined;
 	#onPullRequest: ((pr: { number: number; url: string } | undefined) => void) | undefined;
 	#lastPr: { number: number; url: string } | undefined;
 	#disposed = false;
@@ -315,14 +306,8 @@ export class SessionStatusLine implements StatusLineModel {
 	}
 
 	/** Called with a warning about saved usage resets about to expire. */
-	set onResetExpiryNotice(handler: ((notice: string) => void) | undefined) {
-		this.#onResetExpiryNotice = handler;
-	}
 
 	/** Called when a Codex usage refresh shows a weekly reset arriving early or a saved reset banked. */
-	set onCodexResetFireworks(handler: ((event: CodexResetFireworksEvent) => void) | undefined) {
-		this.#onCodexResetFireworks = handler;
-	}
 
 	refresh(): void {
 		clearTimeout(this.#streamBump);
@@ -975,18 +960,6 @@ export class SessionStatusLine implements StatusLineModel {
 
 	// ─── Usage quota ────────────────────────────────────────────────────────
 
-	/** Compare the account's Codex snapshot with the previous refresh's; a celebration-worthy change fires the handler. */
-	#noteCodexResets(reports: readonly UsageReport[], context: Parameters<typeof quotaFromReports>[1]): void {
-		const snapshot = codexResetSnapshot(reports, context.identity);
-		if (!snapshot) return;
-		const account = `${context.provider}\0${JSON.stringify(context.identity ?? {})}`;
-		const previous = this.#codexResetSnapshots.get(account);
-		this.#codexResetSnapshots.set(account, snapshot);
-		if (!previous || !statusLineHost.codexResetFireworksEnabled()) return;
-		const event = detectCodexResetFireworks(previous, snapshot);
-		if (event) this.#onCodexResetFireworks?.(event);
-	}
-
 	#syncUsage(provider: string | undefined, modelId: string | undefined, failedAt: number | undefined): void {
 		const session = this.#session;
 		if (this.#disposed || !provider || !statusLineHost.canFetchUsageReports(session)) return;
@@ -1037,11 +1010,6 @@ export class SessionStatusLine implements StatusLineModel {
 			if (sequence < this.#usageApplied) return;
 			this.#usageApplied = sequence;
 			this.#quota.set(quotaFromReports(reports, context, statusLineHost, Date.now()));
-			if (this.#focusedAgentId === undefined && Array.isArray(reports) && this.#onResetExpiryNotice) {
-				const notice = statusLineHost.resetExpiryNotice?.(session, reports, Date.now());
-				if (notice) this.#onResetExpiryNotice(notice);
-			}
-			if (context.provider === "openai-codex" && Array.isArray(reports)) this.#noteCodexResets(reports, context);
 		} catch {
 			// A failed fetch keeps the last quota; the TTL retries.
 		} finally {

@@ -2,11 +2,17 @@
  * Web search CLI command handlers.
  *
  * Handles `omp q`/`omp web-search` subcommands for testing web search models.
+ * The `web/hosted` default searches through the configured default model, as
+ * an interactive session searches through its active model.
  */
 
 import { getProjectDir } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
+import { ModelRegistry } from "../config/model-registry";
+import { resolveRoleChain } from "../config/model-resolver";
+import { roleCandidatePool } from "../config/model-roles";
 import { Settings } from "../config/settings";
+import { discoverSessionAuthStorage } from "../session/auth-broker-config";
 import { runSearchQuery, type SearchQueryParams } from "../web/search/index";
 import { initTheme } from "../ui/theme/service";
 import { printRows } from "../ui/print-rows";
@@ -41,7 +47,8 @@ export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 		process.exit(1);
 	}
 
-	await Settings.init({ cwd: getProjectDir() });
+	const cwd = getProjectDir();
+	const settings = await Settings.init({ cwd });
 
 	initTheme();
 
@@ -52,17 +59,34 @@ export async function runSearchCommand(cmd: SearchCommandArgs): Promise<void> {
 		limit: cmd.limit,
 	};
 
-	const result = await runSearchQuery(params);
-	const call = new ToolCall({ id: "web-search", name: "web_search", args: params });
-	call.setExpanded(cmd.expanded);
-	call.setExecutionStarted();
-	call.updateResult(result, false);
-	call.seal();
+	const authStorage = await discoverSessionAuthStorage(undefined, { settings, cwd });
+	try {
+		const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
+		await modelRegistry.hydrateCredentialScopedModelCaches();
+		const [defaultCandidate] = resolveRoleChain(
+			"default",
+			settings,
+			roleCandidatePool("default", settings, modelRegistry),
+		);
+		const result = await runSearchQuery(params, {
+			authStorage,
+			modelRegistry,
+			settings,
+			sessionModel: defaultCandidate?.model,
+		});
+		const call = new ToolCall({ id: "web-search", name: "web_search", args: params });
+		call.setExpanded(cmd.expanded);
+		call.setExecutionStarted();
+		call.updateResult(result, false);
+		call.seal();
 
-	const width = Math.max(60, process.stdout.columns ?? 100);
-	process.stdout.write(`${printRows(() => ToolBlock({ call }), width).join("\n")}\n`);
+		const width = Math.max(60, process.stdout.columns ?? 100);
+		process.stdout.write(`${printRows(() => ToolBlock({ call }), width).join("\n")}\n`);
 
-	if (result.details?.error) {
-		process.exitCode = 1;
+		if (result.details?.error) {
+			process.exitCode = 1;
+		}
+	} finally {
+		authStorage.close();
 	}
 }

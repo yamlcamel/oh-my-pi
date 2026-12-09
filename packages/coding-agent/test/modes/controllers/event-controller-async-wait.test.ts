@@ -173,7 +173,7 @@ describe("EventController — ending the wait on a real session", () => {
 	it("folds a job result that lands after the wait was ended into context without starting a turn", async () => {
 		const tempDir = TempDir.createSync("pi-async-wait-esc-");
 		cleanups.push(() => tempDir.remove());
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 		const mock = createMockModel({
 			responses: [{ content: ["job started"], stopReason: "stop" }],
 			handler: () => ({ content: ["woke up after the job"], stopReason: "stop" }),
@@ -186,7 +186,7 @@ describe("EventController — ending the wait on a real session", () => {
 		const sessionManager = SessionManager.inMemory(tempDir.path());
 		const authStorage = await AuthStorage.create(":memory:");
 		cleanups.push(() => authStorage.close());
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		const manager = new AsyncJobManager({});
 		cleanups.push(async () => {
 			manager.cancelAll();

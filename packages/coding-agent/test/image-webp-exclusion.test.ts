@@ -67,23 +67,14 @@ function persistedToolResult(content: unknown[]): Message {
 }
 
 describe("modelLacksWebpSupport", () => {
-	test.each([
-		{ provider: "ollama", api: "openai-responses" },
-		{ provider: "ollama-cloud", api: "ollama-chat" },
-		{ provider: "custom-ollama", api: "ollama-chat" },
-		...["llama.cpp", "lm-studio", "local-server"].map(provider => ({ provider, api: "openai-completions" as const })),
-		{ provider: "custom-stb", api: "openai-completions", imageInputDecoder: "stb" },
-	] satisfies NonNullable<Parameters<typeof modelLacksWebpSupport>[0]>[])("excludes WebP for $provider", model => {
+	test("excludes WebP for an STB image decoder", () => {
+		const model = { imageInputDecoder: "stb" } as const;
 		expect(modelLacksWebpSupport(model)).toBe(true);
 		expect(webpExclusionForModel(model)).toBe(true);
 	});
 
-	test("leaves the environment fallback active for capable APIs and unknown models", () => {
-		for (const model of [
-			{ provider: "anthropic", api: "anthropic-messages" },
-			{ provider: "openai", api: "openai-responses" },
-			undefined,
-		] as const) {
+	test("leaves the environment fallback active for capable models and unknown models", () => {
+		for (const model of [{}, { imageInputDecoder: undefined }, undefined] as const) {
 			expect(modelLacksWebpSupport(model)).toBe(false);
 			expect(webpExclusionForModel(model)).toBeUndefined();
 		}
@@ -102,11 +93,13 @@ describe("normalizeModelContextImages model-aware WebP exclusion", () => {
 		else Bun.env.OMP_NO_WEBP = prior;
 	});
 
-	test.each(["ollama-cloud", "anthropic"] as const)("normalizes image encoding for %s", async provider => {
-		const [model] = getBundledModels(provider);
+	test.each([
+		["an STB decoder", stb],
+		["github-copilot", getBundledModels("github-copilot")[0]],
+	] as const)("normalizes image encoding for %s", async (_name, model) => {
 		const webp = { type: "image" as const, data: await makeRedWebP(200, 200), mimeType: "image/webp" };
 		const result = await normalizeModelContextImages([webp], { model, autoResize: true });
-		const expected = provider === "anthropic" ? ["image/webp"] : ["image/png", "image/jpeg"];
+		const expected = model === stb ? ["image/png", "image/jpeg"] : ["image/webp"];
 		expect(result).toHaveLength(1);
 		expect(expected).toContain(result![0]!.mimeType);
 	});

@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
-import {
-	buildTransformedCodexRequestBody,
-	convertCodexResponsesMessages,
-	convertOpenAICodexResponsesTools,
-	normalizeCodexToolChoice,
-} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { buildParams, mapOpenAIResponsesToolChoiceForTools } from "@oh-my-pi/pi-ai/providers/openai-responses";
-import type { ResponseInput, ResponseStreamEvent } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
+import type { ResponseStreamEvent } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import {
 	appendResponsesToolResultMessages,
 	buildResponsesInput,
@@ -18,24 +12,20 @@ import type { AssistantMessage, Context, Model, ModelSpec, Tool, ToolResultMessa
 import { sanitizeOpenAIResponsesHistoryItemsForReplay } from "@oh-my-pi/pi-ai/utils";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
-function model<TApi extends "openai-responses" | "openai-codex-responses">(
-	api: TApi,
-	id = "gpt-5.4",
-	supportsComputerUse?: boolean,
-): Model<TApi> {
+function model(id: string, supportsComputerUse: boolean): Model<"openai-responses"> {
 	return buildModel({
 		id,
 		name: id,
-		api,
-		provider: api === "openai-responses" ? "openai" : "openai-codex",
-		baseUrl: api === "openai-responses" ? "https://api.openai.com/v1" : "https://chatgpt.com/backend-api",
+		api: "openai-responses",
+		provider: "openai",
+		baseUrl: "https://api.openai.com/v1",
 		reasoning: true,
 		input: ["text", "image"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 400_000,
 		maxTokens: 128_000,
-		...(supportsComputerUse !== undefined ? { supportsComputerUse } : {}),
-	} as ModelSpec<TApi>);
+		supportsComputerUse,
+	} as ModelSpec<"openai-responses">);
 }
 
 const computerTool: Tool = {
@@ -69,10 +59,8 @@ async function* events(items: unknown[]): AsyncIterable<ResponseStreamEvent> {
 	for (const item of items) yield item as ResponseStreamEvent;
 }
 
-const direct = model("openai-responses");
-const unsupported = model("openai-responses", "gpt-5.3");
-const codex = model("openai-codex-responses", "gpt-5.6-terra");
-const nativeCodex = model("openai-codex-responses", codex.id, true);
+const direct = model("gpt-5.4", true);
+const unsupported = model("gpt-5.3", false);
 const nativeTool = { type: "computer" } as const;
 const functionTool = { type: "function", name: "computer" } as const;
 const safetyCheck = { id: "safe_1" };
@@ -171,17 +159,6 @@ function expectNoNative(items: ReadonlyArray<{ type?: string | null }>) {
 	expect(items.some(item => item.type === "computer_call" || item.type === "computer_call_output")).toBe(false);
 }
 
-function expectFunctionPair(items: ResponseInput, suffix: string, screenshot: string) {
-	expectNoNative(items);
-	const call_id = `call_${suffix}`;
-	const call = items.find(item => item.type === "function_call" && item.call_id === call_id);
-	if (call?.type !== "function_call") throw new Error("expected a function call for the demoted computer call");
-	expect(call.name).toBe("computer");
-	expect(JSON.parse(call.arguments)).toEqual({ actions: [screenshotAction] });
-	expect(items).toContainEqual(expect.objectContaining({ type: "function_call_output", call_id }));
-	expect(JSON.stringify(items)).toContain(screenshot);
-}
-
 describe("OpenAI GA computer contract", () => {
 	test("emits the native request and forced choice only when the tool is available", () => {
 		const { params } = buildParams(
@@ -209,52 +186,13 @@ describe("OpenAI GA computer contract", () => {
 		).toBeUndefined();
 	});
 
-	test.each([
-		unsupported,
-		buildModel({ ...direct, baseUrl: "https://proxy.example.com/v1", compat: direct.compatConfig }),
-	])("reconciles a queued native choice to a named function on $baseUrl/$id", target => {
+	test.each([unsupported])("reconciles a queued native choice to a named function on $baseUrl/$id", target => {
 		const { params } = buildParams(target, computerContext, { toolChoice: nativeTool }, undefined);
 		expect(params.tools).toMatchObject([
 			{ ...functionTool, description: computerTool.description, parameters: { type: "object" } },
 		]);
 		expect(params.tool_choice).toEqual(functionTool);
 		expect(mapOpenAIResponsesToolChoiceForTools(functionTool, [computerTool], target)).toEqual(functionTool);
-	});
-
-	test.each([
-		[model("openai-codex-responses", "gpt-5.3-codex-spark"), functionTool],
-		[model("openai-codex-responses", "gpt-5.6-luna"), functionTool],
-		[codex, functionTool],
-		[model("openai-codex-responses", "gpt-5.6-sol"), functionTool],
-		[nativeCodex, nativeTool],
-	] as const)("applies the correct computer tool to $id's regular and Lite requests", async (target, expected) => {
-		const otherTool: Tool = { name: "read", description: "read", parameters: type({ path: "string" }) };
-		const context =
-			expected === nativeTool ? computerContext : { ...computerContext, tools: [computerTool, otherTool] };
-		const choice = expected === nativeTool ? functionTool : nativeTool;
-		const regular = await buildTransformedCodexRequestBody(target, context, {
-			toolChoice: choice,
-			responsesLite: false,
-		});
-		expect(regular.tools).toMatchObject(
-			expected === nativeTool ? [expected] : [expected, { type: "function", name: "read" }],
-		);
-		expect(regular.tool_choice).toEqual(expected);
-		const lite = await buildTransformedCodexRequestBody(target, context, { toolChoice: choice, responsesLite: true });
-		expect(lite.tools).toBeUndefined();
-		expect(lite.input?.[0]).toMatchObject({ type: "additional_tools", role: "developer", tools: [expected] });
-		expect(lite.tool_choice).toBe("required");
-	});
-
-	test("pairs in-memory computer results for an explicit Codex native opt-in", () => {
-		const replay = convertCodexResponsesMessages(nativeCodex, {
-			messages: [computerTurn("native"), computerResult("native")],
-		});
-		expect(replay).toContainEqual(expect.objectContaining({ type: "computer_call", call_id: "call_native" }));
-		expect(replay).toContainEqual(
-			expect.objectContaining({ type: "computer_call_output", call_id: "call_native", output: image }),
-		);
-		expect(replay.some(item => item.type === "function_call_output")).toBe(false);
 	});
 
 	test.each([false, true])("parses a batched computer call, even on truncation (%s)", async truncated => {
@@ -436,87 +374,4 @@ describe("OpenAI GA computer contract", () => {
 		expectNoNative(replay);
 		expect(replay).toContainEqual(expect.objectContaining({ type: "function_call", call_id: "call_new" }));
 	});
-
-	test("normalizes Codex tool choice against available tools", () => {
-		expect(convertOpenAICodexResponsesTools([computerTool], codex)).toMatchObject([
-			{ ...functionTool, description: computerTool.description },
-		]);
-		expect(normalizeCodexToolChoice(nativeTool, [computerTool], codex)).toEqual(functionTool);
-		expect(normalizeCodexToolChoice(functionTool, [computerTool], codex)).toEqual(functionTool);
-		expect(normalizeCodexToolChoice(nativeTool, [], codex)).toBeUndefined();
-		expect(normalizeCodexToolChoice(nativeTool, [computerTool], nativeCodex)).toEqual(nativeTool);
-	});
-
-	test("unrolls native computer response history for Codex replay", () => {
-		const messages = [history(codex, [reasoning("rs_computer"), wireCall("codex"), wireOutput("codex")])];
-		const replay = convertCodexResponsesMessages(codex, { messages });
-		expect(replay.find(item => item.type === "reasoning")).not.toHaveProperty("id");
-		expectFunctionPair(replay, "codex", file.file_id);
-	});
-
-	test("retains Codex reasoning identity when demotion leaves native response IDs", () => {
-		const compacted = history(
-			codex,
-			[
-				reasoning("rs_mixed"),
-				{
-					type: "message",
-					id: "msg_mixed",
-					role: "assistant",
-					status: "completed",
-					content: [{ type: "output_text", text: "Inspecting." }],
-				},
-				{
-					type: "function_call",
-					id: "fc_mixed",
-					call_id: "call_tool",
-					name: "inspect",
-					arguments: "{}",
-					status: "completed",
-				},
-				wireCall("mixed"),
-				wireOutput("mixed"),
-			],
-			false,
-		);
-		const replay = convertCodexResponsesMessages(codex, {
-			messages: [
-				{ role: "user", content: "compacted history", providerPayload: compacted.providerPayload, timestamp: 0 },
-			],
-		});
-		for (const id of ["rs_mixed", "msg_mixed", "fc_mixed"])
-			expect(replay).toContainEqual(expect.objectContaining({ id }));
-		expectFunctionPair(replay, "mixed", file.file_id);
-	});
-
-	test.each([direct, codex])("unrolls in-memory $provider computer calls to Codex functions", source => {
-		const messages = [computerTurn("internal", source), computerResult("internal")];
-		expectFunctionPair(convertCodexResponsesMessages(codex, { messages }), "internal", imageUrl);
-	});
-
-	test.each([false, true])(
-		"unrolls history when switching from direct API to Codex (Lite=%s)",
-		async responsesLite => {
-			const body = await buildTransformedCodexRequestBody(
-				codex,
-				{
-					...computerContext,
-					messages: [computerTurn("direct"), computerResult("direct"), ...computerContext.messages],
-				},
-				{ toolChoice: nativeTool, responsesLite },
-			);
-			const serialized = JSON.stringify(body);
-			expect(serialized).not.toContain('"type":"computer_call"');
-			expect(serialized).not.toContain('"type":"computer_call_output"');
-			expect(serialized).toContain('"type":"function_call"');
-			expect(serialized).toContain('"type":"function_call_output"');
-			if (responsesLite) {
-				expect(body.input?.[0]).toMatchObject({ type: "additional_tools", tools: [functionTool] });
-				expect(body.tool_choice).toBe("required");
-			} else {
-				expect(body.tools).toMatchObject([functionTool]);
-				expect(body.tool_choice).toEqual(functionTool);
-			}
-		},
-	);
 });

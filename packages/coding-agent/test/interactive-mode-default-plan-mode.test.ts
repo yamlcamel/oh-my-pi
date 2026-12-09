@@ -8,7 +8,6 @@ import { cfgStartupQuiet } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { cfgPlanEnabled } from "@oh-my-pi/pi-coding-agent/plan-mode/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { resolveExactModelIdentity } from "../src/config/model-resolver";
 import type { CustomTool } from "../src/extensibility/custom-tools/types";
 import { resolveLocalUrlToPath } from "../src/internal-urls";
 import { InteractiveMode, shouldEnterPlanModeOnStartup } from "../src/modes/interactive-mode";
@@ -74,12 +73,12 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		harness = await createModeHarness({
 			setup: ({ authStorage }) => {
 				cfgStartupQuiet.set(Settings.instance, true);
-				authStorage.keys.setRuntime("anthropic", "test-key");
+				authStorage.keys.setRuntime("github-copilot", "test-key");
 			},
 			session: ({ modelRegistry }) => ({
 				agent: new Agent({
 					initialState: {
-						model: modelRegistry.find("anthropic", "claude-sonnet-4-5"),
+						model: modelRegistry.find("github-copilot", "claude-sonnet-4.5"),
 						systemPrompt: ["Test"],
 						tools: active,
 						messages: [],
@@ -103,7 +102,7 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 
 	const init = () => mode.init({ suppressWelcomeIntro: true });
 
-	const findModel = (id: string) => session.modelRegistry.find("anthropic", id)!;
+	const findModel = (id: string) => session.modelRegistry.find("github-copilot", id)!;
 
 	async function approvePlan(): Promise<void> {
 		const planFilePath = "local://PLAN.md";
@@ -137,56 +136,15 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		expect(session.getActiveToolNames().includes("write")).toBe(activated);
 	});
 
-	it("restores the pre-plan routed model and thinking level when a plan session resumes", async () => {
-		await createHarness({ settings: { "compaction.enabled": false } });
-		harness!.authStorage.keys.setRuntime("openrouter", "test-key");
-		const routedModel = resolveExactModelIdentity(
-			"openrouter/anthropic/claude-sonnet-4.5@anthropic",
-			session.modelRegistry,
-		);
-		if (!routedModel) throw new Error("Expected routed sonnet model");
-		session.settings.setModelRole("plan", "anthropic/claude-opus-4-5");
-		await session.setModelTemporary(routedModel, Effort.High);
-
-		await mode.handlePlanModeCommand();
-		expect(session.model?.id).toBe("claude-opus-4-5");
-		expect(session.sessionManager.getEntries().at(-1)).toMatchObject({
-			type: "mode_change",
-			mode: "plan",
-			data: {
-				prePlanModelIdentity: "openrouter/anthropic/claude-sonnet-4.5@anthropic",
-				prePlanThinkingLevel: "high",
-			},
-		});
-
-		mode.stop();
-		const resumed = new InteractiveMode(
-			session,
-			"test",
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			createModeTerminal().frame,
-		);
-		await resumed.init({ suppressWelcomeIntro: true });
-		expect(resumed.planModeEnabled).toBe(true);
-		await resumed.handlePlanModeCommand();
-		resumed.stop();
-		expect(session.model?.id).toBe(routedModel.id);
-		expect(session.model).toMatchObject({ compat: { openRouterRouting: { only: ["anthropic"] } } });
-		expect(session.configuredThinkingLevel()).toBe(Effort.High);
-	});
-
 	it("keeps a mid-plan model change when no plan role is configured", async () => {
 		await createHarness({ settings: { "compaction.enabled": false } });
 		await mode.handlePlanModeCommand();
 		expect(mode.planModeEnabled).toBe(true);
-		await session.setModelTemporary(findModel("claude-opus-4-5"), Effort.High);
+		await session.setModelTemporary(findModel("claude-opus-4.5"), Effort.High);
 
 		await mode.handlePlanModeCommand();
 		expect(mode.planModeEnabled).toBe(false);
-		expect(session.model?.id).toBe("claude-opus-4-5");
+		expect(session.model?.id).toBe("claude-opus-4.5");
 		expect(session.configuredThinkingLevel()).toBe(Effort.High);
 	});
 
@@ -195,7 +153,7 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		// Streaming throughout entry queues the plan-model switch instead of applying it.
 		Object.defineProperty(session, "isStreaming", { configurable: true, get: () => true });
 		vi.spyOn(session, "resolveRoleModelWithThinking").mockReturnValue({
-			model: findModel("claude-haiku-4-5"),
+			model: findModel("claude-haiku-4.5"),
 			thinkingLevel: undefined,
 			explicitThinkingLevel: false,
 			warning: undefined,
@@ -219,17 +177,17 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		await init();
 		await mode.handlePlanModeCommand();
 		const original = session.model!;
-		const replacement = findModel(original.id === "claude-haiku-4-5" ? "claude-opus-4-5" : "claude-haiku-4-5");
+		const replacement = findModel(original.id === "claude-haiku-4.5" ? "claude-opus-4.5" : "claude-haiku-4.5");
 		const setModel = vi.spyOn(session, "setModelTemporary").mockResolvedValue(undefined);
-		session.settings.setModelRole("plan", `anthropic/${replacement.id}`);
+		session.settings.setModelRole("plan", `github-copilot/${replacement.id}`);
 		await Promise.resolve();
 		expect(setModel).toHaveBeenCalledWith(replacement, undefined);
 
 		setModel.mockClear();
 		let streaming = true;
 		Object.defineProperty(session, "isStreaming", { configurable: true, get: () => streaming });
-		session.settings.setModelRole("plan", `anthropic/claude-sonnet-4-5`);
-		session.settings.setModelRole("plan", `anthropic/${original.id}`);
+		session.settings.setModelRole("plan", `github-copilot/claude-sonnet-4.5`);
+		session.settings.setModelRole("plan", `github-copilot/${original.id}`);
 		streaming = false;
 		await mode.flushPendingModelSwitch();
 		expect(setModel).not.toHaveBeenCalled();
@@ -288,7 +246,7 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		const planSelected = makeTool("plan_selected");
 		const mcpTool = makeMcpTool();
 		const toolCommands = await createHarness({
-			settings: { ...STARTUP, modelRoles: { plan: "anthropic/claude-haiku-4-5:high" } },
+			settings: { ...STARTUP, modelRoles: { plan: "github-copilot/claude-haiku-4.5:high" } },
 			write: "builtin",
 			extraTools: [planSelected],
 			toolCommands: true,
@@ -307,7 +265,7 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		});
 		const before = planState();
 		expect(before).toMatchObject({
-			model: "claude-haiku-4-5",
+			model: "claude-haiku-4.5",
 			thinking: Effort.High,
 			active: ["read", "bash", "write", planSelected.name],
 			mounted: [mcpTool.name],
@@ -361,18 +319,18 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		expect(session.peekPlanProposalHandler()).toBeUndefined();
 	});
 
-	const PLAN_ROLE = { ...STARTUP, modelRoles: { plan: "anthropic/claude-sonnet-4-6" } };
+	const PLAN_ROLE = { ...STARTUP, modelRoles: { plan: "github-copilot/claude-sonnet-4.6" } };
 
 	// An internal reset (/clear) leaves plan mode despite plan.defaultOnStartup (#14653);
 	// /new starts a fresh session that the setting puts back into plan mode (#15627).
 	it.each([
-		["handleClearCommand", "none", ["read"], "claude-sonnet-4-5"],
-		["handleNewCommand", "plan", ["read", "write"], "claude-sonnet-4-6"],
+		["handleClearCommand", "none", ["read"], "claude-sonnet-4.5"],
+		["handleNewCommand", "plan", ["read", "write"], "claude-sonnet-4.6"],
 	] as const)("%s starts a session in mode %s", async (command, sessionMode, tools, modelId) => {
 		await createHarness({ settings: PLAN_ROLE, write: "builtin" });
 		await init();
 		expect(mode.planModeEnabled).toBe(true);
-		expect(session.model?.id).toBe("claude-sonnet-4-6");
+		expect(session.model?.id).toBe("claude-sonnet-4.6");
 		const previousFile = session.sessionFile;
 
 		await mode[command]();
@@ -388,13 +346,13 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 
 	it("preserves the restored model when resuming an active plan session", async () => {
 		await createHarness({ settings: { ...PLAN_ROLE, "plan.defaultOnStartup": false } });
-		mode.sessionManager.appendModelChange("anthropic/claude-sonnet-4-5");
+		mode.sessionManager.appendModelChange("github-copilot/claude-sonnet-4.5");
 		mode.sessionManager.appendModeChange("plan", { planFilePath: "local://PLAN.md" });
 		mode.sessionManager.appendMessage({ role: "user", content: "prior plan turn", timestamp: Date.now() });
 
 		await init();
 		expect(mode.planModeEnabled).toBe(true);
-		expect(session.model?.id).toBe("claude-sonnet-4-5");
+		expect(session.model?.id).toBe("claude-sonnet-4.5");
 	});
 
 	it("treats a saved plan pause as off, even with plan enabled by default", async () => {
@@ -413,7 +371,7 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 	it("decides startup entry from settings and persisted entries alone, without a TUI", () => {
 		const manager = (...extra: ((manager: SessionManager) => void)[]) => {
 			const created = SessionManager.inMemory(process.cwd());
-			created.appendModelChange("anthropic/claude-sonnet-4-5");
+			created.appendModelChange("github-copilot/claude-sonnet-4.5");
 			created.appendThinkingLevelChange("medium");
 			created.appendCustomEntry("my-extension-state", { foo: "bar" });
 			for (const append of extra) append(created);

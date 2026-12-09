@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { clearCustomApis, registerCustomApi } from "@oh-my-pi/pi-ai/api-registry";
 import { renderDemotedThinking } from "@oh-my-pi/pi-ai/dialect";
 import {
@@ -13,11 +13,8 @@ import type { Api, AssistantMessage, Context, Model, ModelSpec, OpenAICompat, To
 import { parseReasoningDetailsSignature } from "@oh-my-pi/pi-ai/utils/reasoning-source";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { clampThinkingLevelForModel, getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
-import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
-import { minimaxTokenPlanOpenAIModel } from "./helpers";
 import {
 	assistantMessage,
 	capturePayload,
@@ -47,16 +44,6 @@ const lastContent = (payload: WirePayload) => payload.messages.at(-1)?.content;
 const lastTextPart = (content: unknown): unknown =>
 	Array.isArray(content) ? (content as Array<{ type?: string }>).findLast(part => part.type === "text") : undefined;
 
-const zaiGlm52 = completionsModel({
-	id: "glm-5.2",
-	provider: "zhipu-coding-plan",
-	baseUrl: "https://open.bigmodel.cn/api/paas/v4",
-	reasoning: true,
-	compat: { thinkingFormat: "zai", reasoningContentField: "reasoning_content", supportsDeveloperRole: false },
-});
-const alibabaQwen38Flash = getBundledModel<"openai-completions">("alibaba-token-plan", "qwen3.8-flash");
-const alibabaTokenPlanApiKey = serializeAlibabaTokenPlanCredential("sk-sp-test", "session_id=test");
-const mistralSmallLatest = getBundledModel<"openai-completions">("mistral", "mistral-small-latest");
 const kimiZai = fromGpt4oMini({
 	provider: "moonshot",
 	baseUrl: "https://api.moonshot.ai/v1",
@@ -160,13 +147,6 @@ describe("openai-completions compatibility", () => {
 			],
 			// MiniMax error 2013.
 			["coalesces on auto-detected MiniMax", minimax, undefined, coalesced("system")],
-			// The Qwen 3.5+ chat template 500s on more than one leading system block.
-			[
-				"coalesces on the bundled Fireworks Qwen",
-				getBundledModel<"openai-completions">("fireworks", "qwen3.7-plus"),
-				undefined,
-				coalesced("system"),
-			],
 		])("%s", (_name, model, compat, expected) => {
 			expect(leading(model, compat).slice(0, expected.length)).toEqual(expected);
 		});
@@ -217,63 +197,6 @@ describe("openai-completions compatibility", () => {
 			deltaChunk({}, "stop"),
 		]);
 		expect(result.usage).toMatchObject({ input: 10, output: 3, cacheRead: 2, totalTokens: 15 });
-	});
-
-	it("freezes DeepSeek response pricing across a UTC tariff transition", async () => {
-		const model = getBundledModel("deepseek", "deepseek-v4-flash") as Model<"openai-completions">;
-		const peakStart = Date.parse("2026-09-10T03:59:59Z");
-		const offPeakStart = Date.parse("2026-09-10T04:00:00Z");
-		let now = peakStart;
-		const clock = spyOn(Date, "now").mockImplementation(() => now);
-		const release = Promise.withResolvers<void>();
-		const encoder = new TextEncoder();
-		const first = chunk({
-			choices: [{ index: 0, delta: { content: "Hello" } }],
-			usage: { prompt_tokens: 1_000_000, completion_tokens: 100_000 },
-		});
-		const final = chunk({
-			choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-			usage: { prompt_tokens: 1_000_000, completion_tokens: 200_000 },
-		});
-		const fetchMock = recordingFetch(
-			() =>
-				new Response(
-					new ReadableStream<Uint8Array>({
-						start: controller => controller.enqueue(encoder.encode(`data: ${JSON.stringify(first)}\n\n`)),
-						async pull(controller) {
-							await release.promise;
-							controller.enqueue(encoder.encode(`data: ${JSON.stringify(final)}\n\ndata: [DONE]\n\n`));
-							controller.close();
-						},
-					}),
-					{ headers: { "content-type": "text/event-stream" } },
-				),
-			[first, final],
-		);
-		try {
-			const stream = streamOpenAICompletions(model, userContext(), { apiKey: "test-key", fetch: fetchMock });
-			let initialCost: number | undefined;
-			for await (const event of stream) {
-				if (event.type === "text_delta") {
-					initialCost = event.partial.usage.cost.total;
-					now = offPeakStart;
-					release.resolve();
-				}
-			}
-			const peak = await stream.result();
-			expect(initialCost).toBeCloseTo(0.42, 12);
-			expect(peak.timestamp).toBe(peakStart);
-			expect(peak.usage.cost.total).toBeCloseTo(0.54, 12);
-			const offPeak = await streamOpenAICompletions(model, userContext(), {
-				apiKey: "test-key",
-				fetch: fetchMock,
-			}).result();
-			expect(offPeak.timestamp).toBe(offPeakStart);
-			expect(offPeak.usage.cost.total).toBeCloseTo(0.27, 12);
-		} finally {
-			release.resolve();
-			clock.mockRestore();
-		}
 	});
 
 	it("preserves opaque tool-call IDs when replaying a custom Chat Completions turn", async () => {
@@ -349,64 +272,9 @@ describe("openai-completions compatibility", () => {
 		expect(usage.input).toBe(100 - cacheRead);
 	});
 
-	it("sends Alibaba Qwen 3.8 Flash reasoning effort on the wire", async () => {
-		expect(getSupportedEfforts(alibabaQwen38Flash)).toEqual([Effort.Minimal, Effort.Low, Effort.Medium, Effort.High]);
-		const reasoning = clampThinkingLevelForModel(alibabaQwen38Flash, Effort.Minimal);
-		expect(reasoning).toBe(Effort.Minimal);
-		const payload = await capturePayload(alibabaQwen38Flash, undefined, {
-			apiKey: alibabaTokenPlanApiKey,
-			reasoning,
-		});
-		expectFields(payload, { enable_thinking: true, reasoning_effort: "minimal", thinking_budget: undefined });
-	});
-
-	it("replays Alibaba Qwen 3.8 Flash reasoning history", async () => {
-		const model = alibabaQwen38Flash;
-		const prior = assistantMessage(
-			[
-				{ type: "thinking", thinking: "Keep this decision.", thinkingSignature: "reasoning_content" },
-				{ type: "text", text: "Indexed path." },
-			],
-			{ provider: model.provider, model: model.id },
-		);
-		const payload = await capturePayload(
-			model,
-			{ messages: [user("Choose."), prior, user("Continue.")] },
-			{ apiKey: alibabaTokenPlanApiKey },
-		);
-		expect(payload.messages[1]).toMatchObject({ reasoning_content: "Keep this decision.", content: "Indexed path." });
-	});
-
 	describe("Z.AI dialect", () => {
 		const withRead = userContext("hello", {
 			tools: [{ name: "read", description: "Read", parameters: { type: "object", properties: {} } }],
-		});
-
-		it("sends reasoning_effort:max for the real Z.AI max tier and enables tool streaming", async () => {
-			const payload = await capturePayload(zaiGlm52, withRead, { reasoning: "max", maxTokens: 65_536 });
-			expectFields(payload, {
-				thinking: { type: "enabled", clear_thinking: false },
-				reasoning_effort: "max",
-				tool_stream: true,
-				max_tokens: 65_536,
-			});
-		});
-
-		it("gives Zhipu GLM-5.4 the GLM-5.2 dialect: tool streaming and the full output cap", async () => {
-			const glm54 = completionsModel({
-				id: "glm-5.4",
-				provider: "zhipu-coding-plan",
-				baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
-				reasoning: true,
-				maxTokens: 131_072,
-			});
-			const payload = await capturePayload(glm54, withRead, { reasoning: "max", maxTokens: 200_000 });
-			expectFields(payload, {
-				thinking: { type: "enabled", clear_thinking: false },
-				reasoning_effort: "max",
-				tool_stream: true,
-				max_tokens: 131_072,
-			});
 		});
 
 		it("keeps Z.AI tool streaming disabled for native Kimi reasoning models", async () => {
@@ -417,94 +285,12 @@ describe("openai-completions compatibility", () => {
 			});
 			expect(payload.tool_stream).toBeUndefined();
 		});
-
-		it("bakes the honest [high, max] Z.AI GLM-5.2 ladder with no effortMap", () => {
-			expect(zaiGlm52.thinking?.efforts).toEqual([Effort.High, Effort.Max]);
-			expect(zaiGlm52.thinking?.effortMap).toBeUndefined();
-		});
-
-		describe("preserved thinking (thinking.clear_thinking: false)", () => {
-			// docs.z.ai/guides/capabilities/thinking-mode, "Preserved thinking": before GLM-5.4 the standard API
-			// endpoint clears earlier reasoning unless the request sets `thinking.clear_thinking: false`.
-			const zaiThinking = async (
-				spec: Partial<ModelSpec<"openai-completions">> &
-					Pick<ModelSpec<"openai-completions">, "id" | "provider" | "baseUrl">,
-				options: OpenAICompletionsOptions,
-			) => {
-				const model = completionsModel({
-					reasoning: true,
-					compat: { thinkingFormat: "zai", reasoningContentField: "reasoning_content" },
-					...spec,
-				});
-				return (await capturePayload(model, withRead, options)).thinking;
-			};
-			const zaiHost = { provider: "zai", baseUrl: "https://api.z.ai/api/paas/v4" };
-
-			it("is sent to GLM 4.7 on the standard Z.AI endpoint", async () => {
-				const thinking = await zaiThinking({ ...zaiHost, id: "glm-4.7" }, { reasoning: "high" });
-				expect(thinking).toEqual({ type: "enabled", clear_thinking: false });
-			});
-
-			it("is sent for a local alias whose wire model is GLM 4.7", async () => {
-				const thinking = await zaiThinking(
-					{ ...zaiHost, id: "review-alias", requestModelId: "glm-4.7" },
-					{ reasoning: "high" },
-				);
-				expect(thinking).toEqual({ type: "enabled", clear_thinking: false });
-			});
-
-			it("is sent to Zhipu's bundled coding endpoint model", async () => {
-				const model = getBundledModel<"openai-completions">("zhipu-coding-plan", "glm-5.3");
-				expect(model.compat.thinkingFormat).toBe("zai");
-				const payload = await capturePayload(model, withRead, { reasoning: "high" });
-				expect(payload.thinking).toEqual({ type: "enabled", clear_thinking: false });
-			});
-
-			it("is left out when thinking is disabled on a Z.AI host", async () => {
-				const thinking = await zaiThinking({ ...zaiHost, id: "glm-4.7" }, { disableReasoning: true });
-				expect(thinking).toEqual({ type: "disabled" });
-			});
-
-			it("is left out for a GLM 4.7 on a host that is neither Z.AI nor Zhipu", async () => {
-				const thinking = await zaiThinking(
-					{ provider: "custom", baseUrl: "https://gateway.example.com/v1", id: "glm-4.7" },
-					{ reasoning: "high" },
-				);
-				expect(thinking).toEqual({ type: "enabled" });
-			});
-
-			it("is left out for a model that is not GLM on a Z.AI host", async () => {
-				const thinking = await zaiThinking({ ...zaiHost, id: "qwen-4.8" }, { reasoning: "high" });
-				expect(thinking).toEqual({ type: "enabled" });
-			});
-
-			it("is left out for GLM models before 4.7", async () => {
-				const thinking = await zaiThinking({ ...zaiHost, id: "glm-4.6" }, { reasoning: "high" });
-				expect(thinking).toEqual({ type: "enabled" });
-			});
-		});
 	});
 
 	it("treats finish_reason end as stop", async () => {
 		const result = await run(gpt4o, [deltaChunk({ content: "done" }), deltaChunk({}, "end")]);
 		expect(result.stopReason).toBe("stop");
 		expect(result.content).toEqual([{ type: "text", text: "done" }]);
-	});
-
-	it("surfaces empty Ollama length completions as context-window errors", async () => {
-		const model = fromGpt4oMini({ provider: "ollama", id: "local-12b", baseUrl: "http://ollama.invalid/v1" });
-		const result = await run(model, [
-			chunk({
-				choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: "length" }],
-				usage: { prompt_tokens: 8191, completion_tokens: 1, total_tokens: 8192 },
-			}),
-		]);
-		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toBe(
-			"Model returned no content: prompt filled the context window; raise Ollama num_ctx or shorten the prompt.",
-		);
-		expect(result.content).toEqual([]);
-		expect(result.usage).toMatchObject({ input: 8191, output: 1 });
 	});
 
 	it("preserves empty non-Ollama length completions for recovery", async () => {
@@ -618,325 +404,6 @@ it("emits a thinking block for reasoning_content deltas paired with content:null
 	]);
 });
 
-it.each(["minimax-code", "minimax-code-cn"] as const)(
-	"omits unsupported MiniMax Token Plan thinking fields for %s",
-	async provider => {
-		const model = minimaxTokenPlanOpenAIModel(provider, "MiniMax-M2.5");
-		const payload = await capturePayload(model, userContext("hello", { systemPrompt: ["stable", "policy"] }), {
-			reasoning: "high",
-		});
-		expectFields(payload, {
-			model: "MiniMax-M2.5",
-			messages: [
-				{ role: "system", content: "stable\n\npolicy" },
-				{ role: "user", content: "hello" },
-			],
-			thinking: undefined,
-			reasoning: undefined,
-			reasoning_effort: undefined,
-		});
-	},
-);
-
-describe("kimi model detection via detectCompat", () => {
-	const opencodeGo = (id: string, spec?: Partial<ModelSpec<"openai-completions">>) =>
-		fromGpt4oMini({
-			provider: "opencode-go",
-			baseUrl: "https://opencode.ai/zen/go/v1",
-			id,
-			reasoning: true,
-			...spec,
-		});
-	const moonshot = (id: string, reasoning = true) =>
-		fromGpt4oMini({ provider: "moonshot", baseUrl: "https://api.moonshot.ai/v1", id, reasoning });
-	const openrouter = (id: string, baseUrl = "https://openrouter.ai/api/v1") =>
-		fromGpt4oMini({ provider: "openrouter", baseUrl, id, reasoning: true });
-	const readTool: Tool = { name: "read", description: "Read", parameters: { type: "object", properties: {} } };
-	const thinking = (text: string, signature: string) =>
-		({ type: "thinking", thinking: text, thinkingSignature: signature }) as const;
-	const readCall = { type: "toolCall", id: "call_abc", name: "read", arguments: { path: "README.md" } } as const;
-	/** History ending in a `read` tool-call turn (authored by `model` unless `identity` overrides) and its result. */
-	const toolReplay = (
-		model: Model<"openai-completions">,
-		content: AssistantMessage["content"],
-		identity?: Partial<AssistantMessage>,
-	) =>
-		userContext("Summarize", {
-			tools: [readTool],
-			messages: [
-				user("Summarize"),
-				assistantMessage([...content, readCall], { provider: model.provider, model: model.id, ...identity }),
-				toolResult("call_abc", "# Hello", { toolName: "read" }),
-			],
-		});
-	const wireAssistant = (messages: unknown[]) =>
-		messages.find(message => (message as { role: string }).role === "assistant") as Record<string, unknown>;
-	const noReasoning = { reasoning_content: undefined, reasoning: undefined, reasoning_text: undefined };
-
-	// The z.ai binary `thinking` field is Kimi's native Moonshot surface. Proxies speak
-	// OpenAI `reasoning_effort`; defaulting them to zai regressed #827 and #1199 and would
-	// mis-shape 14+ gateways. OpenRouter keeps its own object over the generic id match.
-	it.each<
-		[
-			string,
-			Model<"openai-completions">,
-			ResolvedOpenAICompat["thinkingFormat"],
-			ResolvedOpenAICompat["thinkingKeep"],
-		]
-	>([
-		["Moonshot K2.5", moonshot("kimi-k2.5"), "zai", undefined],
-		["Moonshot K2.6", moonshot("kimi-k2.6"), "zai", "all"],
-		["OpenCode K2.6", opencodeGo("kimi-k2.6"), "openai", undefined],
-		[
-			"Kilo",
-			fromGpt4oMini({
-				provider: "kilo",
-				baseUrl: "https://api.kilo.ai/api/gateway",
-				id: "moonshotai/kimi-k2.6",
-				reasoning: true,
-			}),
-			"openai",
-			undefined,
-		],
-		["OpenRouter", openrouter("moonshotai/kimi-k2.6"), "openrouter", undefined],
-	])("detects the %s Kimi thinking dialect", (_name, model, format, keep) => {
-		expect(model.compat.thinkingFormat).toBe(format);
-		expect(model.compat.thinkingKeep).toBe(keep);
-	});
-
-	it("sends OpenRouter Anthropic adaptive reasoning efforts 1:1 on the wire", async () => {
-		const model = openrouter("anthropic/claude-fable-5");
-		for (const effort of ["high", "xhigh", "max"] as const) {
-			expect((await capturePayload(model, undefined, { reasoning: effort })).reasoning).toEqual({ effort });
-		}
-	});
-
-	// #1071: OpenCode-Go/Zen handle reasoning server-side and reject client `reasoning_content`
-	// ("Extra inputs are not permitted"), while other Kimi quirks still apply.
-	it("does not inject or replay reasoning_content for kimi on opencode-go without thinking", () => {
-		const model = opencodeGo("kimi-k2.5");
-		expect(model.compat).toMatchObject({
-			requiresReasoningContentForToolCalls: false,
-			requiresAssistantContentForToolCalls: true,
-		});
-		for (const content of [
-			[{ type: "text", text: "Let me research." }],
-			[{ type: "text", text: "." }, thinking("plan", "reasoning")],
-		] as const) {
-			const turn = assistantMessage([...content, readCall], { provider: model.provider, model: model.id });
-			expectFields(wireAssistant(convertMessages(model, { messages: [turn] }, model.compat)), noReasoning);
-		}
-	});
-
-	const kimi26 = opencodeGo("kimi-k2.6");
-	it.each<{
-		name: string;
-		model: Model<"openai-completions">;
-		content: AssistantMessage["content"];
-		options: OpenAICompletionsOptions;
-		assistant: Record<string, unknown>;
-		payload?: Record<string, unknown>;
-		identity?: Partial<AssistantMessage>;
-	}>([
-		// #1484: thinking-on requests reactivate the requirement; the streamed `reasoning` key
-		// is coerced onto `reasoning_content` and never sent beside it (strict schema).
-		{
-			name: "kimi with thinking on",
-			model: kimi26,
-			content: [thinking("Need to read.", "reasoning")],
-			options: { reasoning: "high" },
-			assistant: { reasoning_content: "Need to read.", reasoning: undefined },
-		},
-		{
-			name: "kimi demoting cross-api reasoning",
-			model: kimi26,
-			content: [thinking("Cross-api.", "sig_from_anthropic")],
-			identity: { api: "anthropic-messages", provider: "zai", model: "claude-compatible" },
-			options: { reasoning: "high" },
-			assistant: {
-				content: renderDemotedThinking(kimi26.id, "Cross-api."),
-				reasoning_content: "",
-				reasoning: undefined,
-				reasoning_text: undefined,
-			},
-		},
-		// #1071 guard: thinking off keeps the override off.
-		{
-			name: "kimi with thinking off",
-			model: kimi26,
-			content: [{ type: "text", text: "Let me check." }],
-			options: {},
-			assistant: noReasoning,
-		},
-		// #1485: forced tool choice strips thinking from the body, so the override backs off too.
-		{
-			name: "kimi on a forced-tool turn",
-			model: kimi26,
-			content: [thinking("Plan first.", "reasoning_content")],
-			options: { reasoning: "high", toolChoice: { type: "tool", name: "read" } },
-			assistant: noReasoning,
-			payload: { reasoning_effort: undefined },
-		},
-		// Unsupported forced tool_choice downgrades to auto instead of suppressing thinking.
-		{
-			name: "kimi without forced tool_choice support",
-			model: opencodeGo("kimi-k2.7-code", { compat: { supportsForcedToolChoice: false } }),
-			content: [thinking("Plan first.", "reasoning_content")],
-			options: { reasoning: "high", toolChoice: { type: "tool", name: "read" } },
-			assistant: { reasoning_content: "Plan first." },
-			payload: { reasoning_effort: "high", tool_choice: "auto" },
-		},
-		// The Zen gateway invariant covers every opencode-go model (#1484 follow-up).
-		...["deepseek-v4-flash", "glm-5.1", "qwen3.7-max", "mimo-v2-pro"].map(id => ({
-			name: `${id} with thinking on`,
-			model: opencodeGo(id),
-			content: [thinking("Plan.", "reasoning")],
-			options: { reasoning: "high" } as OpenAICompletionsOptions,
-			assistant: { reasoning_content: "Plan.", reasoning: undefined },
-		})),
-		{
-			name: "glm-5.1 with thinking off",
-			model: opencodeGo("glm-5.1"),
-			content: [thinking("Plan.", "reasoning")],
-			options: {},
-			assistant: noReasoning,
-		},
-	])("replays opencode-go tool calls for $name", async ({ model, content, options, assistant, payload, identity }) => {
-		const body = await capturePayload(model, toolReplay(model, content, identity), options);
-		expectFields(wireAssistant(body.messages), assistant);
-		if (payload) expectFields(body, payload);
-	});
-
-	// #7315: DeepSeek thinking on OpenCode gateways rejects a forced function; the descriptor
-	// marks it unsupported, the selector downgrades, and the redundant "auto" is dropped so
-	// reasoning survives (#1207). A custom id on the OpenCode URL is classified by baseUrl.
-	it.each([
-		["opencode-zen", "https://opencode.ai/zen/v1", "deepseek-v4-flash", undefined],
-		["my-opencode", "https://opencode.ai/zen/v1", "deepseek-v4-flash", undefined],
-		[
-			"nvidia",
-			"https://integrate.api.nvidia.com/v1",
-			"deepseek-ai/deepseek-v4-flash",
-			{ type: "function", function: { name: "read" } },
-		],
-	])("scopes the DeepSeek forced tool_choice downgrade (%s)", async (provider, baseUrl, id, toolChoice) => {
-		const model = completionsModel({ id, provider, baseUrl, reasoning: true });
-		expect(model.compat.supportsForcedToolChoice).toBe(toolChoice !== undefined);
-		const payload = await capturePayload(model, userContext("do it", { tools: [readTool] }), {
-			reasoning: "high",
-			toolChoice: { type: "tool", name: "read" },
-		});
-		expect(payload.tool_choice).toEqual(toolChoice);
-		expect(payload.tools?.map(tool => tool.function.name)).toEqual(["read"]);
-	});
-
-	it.each([
-		["kimi-k2.5 with thinking", moonshot("kimi-k2.5"), expect.stringMatching(/.+/)],
-		// Thinking-disabled forced tool calls still need the placeholder on direct Moonshot.
-		["kimi-k2.6 without reasoning", moonshot("kimi-k2.6", false), "."],
-	])("injects a reasoning_content placeholder on Moonshot for %s", (_name, model, expected) => {
-		expect(model.compat).toMatchObject({ thinkingFormat: "zai", requiresReasoningContentForToolCalls: true });
-		const turn = assistantMessage([{ type: "text", text: "Let me research." }, readCall], {
-			provider: model.provider,
-			model: model.id,
-		});
-		expect(wireAssistant(convertMessages(model, { messages: [turn] }, model.compat)).reasoning_content).toEqual(
-			expected,
-		);
-	});
-
-	it("does not flag non-kimi opencode-go models", () => {
-		expect(opencodeGo("some-other-model", { reasoning: false }).compat).toMatchObject({
-			requiresReasoningContentForToolCalls: false,
-			requiresAssistantContentForToolCalls: false,
-		});
-	});
-
-	// `requiresAssistantContentForToolCalls` keys directly off the provider-agnostic id match.
-	it.each([moonshot("kimi-k2.5"), moonshot("kimi-k1.5"), moonshot("kimi-k2-5"), openrouter("moonshotai/kimi-k2-5")])(
-		"matches kimi model id %#",
-		model => {
-			expect(model.compat.requiresReasoningContentForToolCalls).toBe(true);
-			if (model.provider === "moonshot") expect(model.compat.requiresAssistantContentForToolCalls).toBe(true);
-		},
-	);
-
-	// Moonshot K2.6 `thinking.keep: "all"` preserves historical reasoning across tool calls.
-	// It is K2.6-only (older models reject unknown fields) and Moonshot-host-only; forced
-	// tool turns disable thinking entirely, and `keep` must not resurrect there.
-	it.each<[string, Model<"openai-completions">, OpenAICompletionsOptions, unknown, boolean?]>([
-		[
-			"a non-Moonshot host with a kimi-k2.6 id",
-			openrouter("kimi-k2.6", "https://example.com/v1"),
-			{ reasoning: "high" },
-			undefined,
-		],
-		["kimi-k2.5", moonshot("kimi-k2.5"), { reasoning: "high" }, { type: "enabled" }],
-		["OpenRouter-hosted K2.6", openrouter("moonshotai/kimi-k2.6"), { reasoning: "high" }, undefined],
-		[
-			"a forced-tool turn",
-			moonshot("kimi-k2.6"),
-			{ reasoning: "high", toolChoice: { type: "tool", name: "read" } },
-			{ type: "disabled" },
-		],
-		[
-			"a Fireworks router id",
-			fromGpt4oMini({
-				provider: "fireworks",
-				baseUrl: "https://api.fireworks.ai/inference/v1",
-				id: "accounts/fireworks/routers/kimi-k2.6",
-				reasoning: true,
-			}),
-			{ reasoning: "high" },
-			undefined,
-		],
-	])("sends Moonshot thinking %# for %s", async (_name, model, options, expected) => {
-		const payload = await capturePayload(model, userContext("go", { tools: [readTool] }), options);
-		expect(payload.thinking).toEqual(expected);
-	});
-
-	it("sends thinking.keep='all' alongside the replayed reasoning on Moonshot K2.6", async () => {
-		const model = moonshot("kimi-k2.6");
-		const payload = await capturePayload(model, toolReplay(model, [thinking("Read first.", "reasoning_content")]), {
-			reasoning: "high",
-		});
-		expectFields(payload, { thinking: { type: "enabled", keep: "all" }, stream: true });
-		expect(wireAssistant(payload.messages).reasoning_content).toBe("Read first.");
-	});
-});
-
-describe("NVIDIA NIM DeepSeek special-token stripping", () => {
-	const nvidia = (id: string) =>
-		fromGpt4oMini({ provider: "nvidia", baseUrl: "https://integrate.api.nvidia.com/v1", id, reasoning: true });
-	const deepseek = nvidia("deepseek-ai/deepseek-v4-flash");
-
-	it.each([
-		["strips leaked DSML markers", deepseek, ["Sure.<｜DSML｜tool_calls｜>I'll help."], "Sure.I'll help."],
-		["holds back a token split across chunks", deepseek, ["Hello <｜tool_calls", "_begin｜>world"], "Hello world"],
-		// At end of stream a partial may be real text, so it is emitted verbatim.
-		["flushes a dangling partial open delimiter", deepseek, ["trailing <｜"], "trailing <｜"],
-		[
-			"leaves non-deepseek nvidia models alone",
-			nvidia("meta/llama-3.3-70b-instruct"),
-			["keep <｜as-is｜> please"],
-			"keep <｜as-is｜> please",
-		],
-	])("%s", async (_name, model, contents, expected) => {
-		const result = await run(model, [...contents.map(content => deltaChunk({ content })), deltaChunk({}, "stop")]);
-		expect(result.content).toEqual([{ type: "text", text: expected }]);
-	});
-
-	// Leaked chat-template markers on DeepSeek providers, including partials split across chunks.
-	it.each([
-		[["去改前端交互描述：", "<｜Assistant｜>\n\n", "让我找到对应位置并修改。"]],
-		[["去改前端交互描述：<｜Ass", "istant｜>\n\n让我找到对应位置并修改。"]],
-	])("strips DeepSeek chat-template markers from %j", async contents => {
-		const model = getBundledModel<"openai-completions">("deepseek", "deepseek-v4-flash");
-		const result = await run(model, [...contents.map(content => deltaChunk({ content })), deltaChunk({}, "stop")]);
-		expect(result.content).toEqual([{ type: "text", text: "去改前端交互描述：让我找到对应位置并修改。" }]);
-	});
-});
-
 describe("OpenRouter routing variants", () => {
 	it.each([
 		["anthropic/claude-haiku-latest", undefined, "anthropic/claude-haiku-latest"],
@@ -949,45 +416,28 @@ describe("OpenRouter routing variants", () => {
 	])("applyOpenRouterRoutingVariant(%p, %p) = %p", (id, variant, expected) => {
 		expect(applyOpenRouterRoutingVariant(id, variant)).toBe(expected);
 	});
-
-	const sonnet = getBundledModel<"openai-completions">("openrouter", "anthropic/claude-sonnet-4.6");
-	it.each([
-		["appends the variant on OpenRouter", sonnet, `${sonnet.id}:nitro`],
-		[
-			"keeps an explicit id variant",
-			buildModel({
-				...sonnet,
-				id: `${sonnet.id}:online`,
-				compat: sonnet.compatConfig,
-			} as ModelSpec<"openai-completions">),
-			`${sonnet.id}:online`,
-		],
-		["ignores non-OpenRouter providers", gpt4o, gpt4o.id],
-	])("%s", async (_name, model, expected) => {
-		expect((await capturePayload(model, undefined, { openrouterVariant: "nitro" })).model).toBe(expected);
-	});
 });
 
 describe("anthropic cache control for OpenAI-compatible chat completions", () => {
 	// Not LiteLLM: its KDL rule opts Claude into Anthropic markers.
 	const claudeProxy = (compat?: OpenAICompat) =>
 		fromGpt4oMini({ provider: "custom-proxy", baseUrl: "https://proxy.example/v1", id: "claude-opus-4-8", compat });
-	const sonnet = getBundledModel<"openai-completions">("openrouter", "anthropic/claude-sonnet-4.6");
+	const anthropicMarkers = claudeProxy({ cacheControlFormat: "anthropic" });
 
-	it.each([
-		["compat requests Anthropic markers", claudeProxy({ cacheControlFormat: "anthropic" })],
-		["OpenRouter Anthropic detection", sonnet],
-	])("injects cache_control when %s", async (_name, model) => {
-		const part = lastTextPart(lastContent(await capturePayload(model, userContext("cache me"))));
-		expect(part).toEqual({ type: "text", text: "cache me", cache_control: { type: "ephemeral" } });
-	});
+	it.each([["compat requests Anthropic markers", anthropicMarkers]])(
+		"injects cache_control when %s",
+		async (_name, model) => {
+			const part = lastTextPart(lastContent(await capturePayload(model, userContext("cache me"))));
+			expect(part).toEqual({ type: "text", text: "cache me", cache_control: { type: "ephemeral" } });
+		},
+	);
 
 	it("anchors Anthropic cache_control on the trailing tool result during a tool loop", async () => {
 		const call = assistantMessage([{ type: "toolCall", id: "call_read", name: "read", arguments: {} }], {
-			provider: sonnet.provider,
-			model: sonnet.id,
+			provider: anthropicMarkers.provider,
+			model: anthropicMarkers.id,
 		});
-		const payload = await capturePayload(sonnet, {
+		const payload = await capturePayload(anthropicMarkers, {
 			messages: [user("cache me"), call, toolResult("call_read", "Read image", { toolName: "read" })],
 		});
 		const [first, assistant, tool] = payload.messages;
@@ -1157,69 +607,6 @@ describe("grammar tool-schema normalization (issue #5914)", () => {
 		);
 		expect(properties.outputSchema).toBe(true);
 	});
-});
-
-describe("mistral prompt_cache_key regression (#15079)", () => {
-	it("sends the session-stable prompt_cache_key unless cache retention is disabled", async () => {
-		expect(mistralSmallLatest.compat.supportsPromptCacheKey).toBe(true);
-		const sessionId = "regression-session-15079";
-		expect((await capturePayload(mistralSmallLatest, undefined, { sessionId })).prompt_cache_key).toBe(sessionId);
-		expect(
-			await capturePayload(mistralSmallLatest, undefined, { sessionId, cacheRetention: "none" }),
-		).not.toHaveProperty("prompt_cache_key");
-	});
-});
-
-// docs.mistral.ai: GLM 5.3 and Flash take low/high/max; Large 4 takes low/medium/high.
-describe("Mistral reasoning_effort ladders (#19265)", () => {
-	it.each([
-		["zai-glm-5-3", [Effort.Low, Effort.High, Effort.Max]],
-		["zai-glm-5-3-flash", [Effort.Low, Effort.High, Effort.Max]],
-		["mistral-large-4", [Effort.Low, Effort.Medium, Effort.High]],
-		["mistral-large-4-0", [Effort.Low, Effort.Medium, Effort.High]],
-	] as const)("offers %s only documented efforts and sends them on the wire", async (id, efforts) => {
-		const model = getBundledModel<"openai-completions">("mistral", id);
-		expect(getSupportedEfforts(model)).toEqual([...efforts]);
-		const send = async (requested: Effort) =>
-			(await capturePayload(model, undefined, { reasoning: clampThinkingLevelForModel(model, requested) }))
-				.reasoning_effort;
-		for (const effort of efforts) expect(await send(effort)).toBe(effort);
-		// An undocumented effort is clamped to a documented value, never sent as-is.
-		for (const requested of [Effort.Minimal, Effort.Medium, Effort.XHigh, Effort.Max]) {
-			if (!(efforts as readonly Effort[]).includes(requested))
-				expect(efforts as readonly unknown[]).toContain(await send(requested));
-		}
-	});
-});
-
-// Mistral Medium 3.5 streams `delta.content` as typed parts; appending verbatim gave `[object Object]`.
-it.each([
-	[[[{ type: "text", text: "Hello" }], [{ type: "text", text: ", world" }]], "Hello, world"],
-	[
-		[
-			"plain ",
-			[
-				{ type: "text", text: "and " },
-				{ type: "text", text: "typed" },
-			],
-		],
-		"plain and typed",
-	],
-])("normalizes Mistral typed content parts %j", async (contents, expected) => {
-	const model = getBundledModel<"openai-completions">("mistral", "mistral-medium-2604");
-	const result = await run(model, [...contents.map(content => deltaChunk({ content })), deltaChunk({}, "stop")]);
-	expect(result.content).toEqual([{ type: "text", text: expected }]);
-});
-
-// Qwen 3.6 takes `default` (thinking) or `none`; Qwen 3.8 takes low/medium/high.
-it("sends each Groq Qwen only an effort value Groq accepts", async () => {
-	const qwen36 = getBundledModel<"openai-completions">("groq", "qwen/qwen3.6-27b");
-	expectFields(await capturePayload(qwen36, undefined, { reasoning: "high" }), {
-		reasoning_effort: "default",
-		enable_thinking: undefined,
-	});
-	const qwen38 = getBundledModel<"openai-completions">("groq", "qwen/qwen3.8-27b");
-	expect((await capturePayload(qwen38, undefined, { reasoning: "low" })).reasoning_effort).toBe("low");
 });
 
 describe("Kimi K3 reasoning_effort contract on OpenAI-compatible routes", () => {

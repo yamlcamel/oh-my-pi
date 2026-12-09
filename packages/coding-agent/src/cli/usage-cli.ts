@@ -8,13 +8,10 @@
  * always covers the full credential pool.
  */
 import {
-	ANTHROPIC_OAUTH_GRANT_TTL_MS,
 	type AuthAccountPolicy,
 	type AuthStorage,
 	type DisabledCredentialSummary,
 	type OAuthAccountIdentity,
-	type OAuthAccountSummary,
-	type ResetCreditRedeemOutcome,
 	isWithinUsageReserve,
 	resolveCredentialIdentityKey,
 	resolveUsedFraction,
@@ -31,40 +28,15 @@ import type { ClientUsageClientSummary } from "@oh-my-pi/pi-ai/usage";
 import { formatProviderName } from "../modes/view-model/chrome/format";
 import { peakBuckets, sparkline } from "@oh-my-pi/pi-tui/term/painters/chart";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { errorMessage, formatDuration, formatNumber, getProjectDir, sanitizeText } from "@oh-my-pi/pi-utils";
+import { formatDuration, formatNumber, getProjectDir, sanitizeText } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { ModelRegistry } from "../config/model-registry";
 import { isManagedMCPOAuthCredentialId } from "../mcp/oauth-flow";
 import { Settings } from "../config/settings";
 import { discoverAuthStorage, loadCliExtensionProviders } from "../sdk";
 import { resolveAuthBrokerConfig } from "../session/auth-broker-config";
-import { resetAccountLockKey } from "../session/codex-auto-reset";
-import {
-	checkCodexBalance,
-	logResetSpend,
-	type ResetMarker,
-	resetLockPath,
-	withResetFence,
-} from "../session/reset-fence";
 import { collapseSharedUsageReports, shownWindowLabel, summarizeUsageResetCredits } from "../session/usage-display";
-import { reportMatchesStatus } from "../session/claude-auto-reset";
-import {
-	classifyResetExpiry,
-	type ResetExpiryWarning,
-	type ResetSpendVerdict,
-	resetSpendVerdict,
-} from "../session/reset-expiry";
 import { formatCodexUsageReportLabel, usageReportIdentity } from "../slash-commands/helpers/active-oauth-account";
-import {
-	describeRedeemOutcome,
-	formatResetProviderName,
-	formatResetUsageAccountLine,
-	normalizeResetProvider,
-	oneLine,
-	parseResetUsageTarget,
-	resolveResetUsageTarget,
-	toResetUsageAccount,
-} from "../slash-commands/helpers/reset-usage";
 import {
 	accountIdentityLabel,
 	collectStoredAccounts,
@@ -82,8 +54,6 @@ export interface UsageCommandArgs {
 	action?: string;
 	json?: boolean;
 	provider?: string;
-	/** `<provider>/<credential id>` saved reset to spend (with the `reset` action). */
-	target?: string;
 	redact?: boolean;
 	/** Show recorded usage-limit history instead of a live snapshot. */
 	history?: boolean;
@@ -100,13 +70,6 @@ export interface UsagePolicyDiagnosticsOptions {
 	globalReservePct: number;
 	/** Delegates selector matching to AuthStorage's authoritative policy matcher. */
 	getAccountPolicy: (provider: string, identity: OAuthAccountIdentity) => AuthAccountPolicy | undefined;
-}
-
-export interface UsageResetExpiryOptions {
-	/** Settings that decide whether an expiring saved reset is spent automatically. */
-	settings: Settings;
-	/** Stored OAuth accounts, as `/usage reset <provider>/<credential id>` addresses them. */
-	accounts: (provider: string) => readonly OAuthAccountSummary[];
 }
 
 /**
@@ -380,14 +343,7 @@ function formatAccountHeader(
 		if (resets.redeemableCount !== resets.bankedCount) {
 			header += chalk.dim(` · ${resets.redeemableCount} usable now`);
 		}
-		const expiring = classifyResetExpiry(report, nowMs);
-		if (expiring) {
-			const text = ` · ▲ ${formatExpiringResets(expiring, nowMs)}`;
-			header +=
-				expiring.tier === "imminent"
-					? chalk.red(text)
-					: chalk.yellow(`${text} (${new Date(expiring.expiresAtMs).toISOString().slice(0, 10)})`);
-		} else if (resets.soonestExpiry) {
+		if (resets.soonestExpiry) {
 			const expiryMs = Date.parse(resets.soonestExpiry);
 			if (expiryMs > nowMs) {
 				header += chalk.dim(
@@ -570,51 +526,6 @@ export function computeProviderWindowStats(reports: UsageReport[]): ProviderWind
 				remainingAccounts: Math.max(0, bucket.fractions.length - usedAccounts),
 			};
 		});
-}
-
-/** Re-login warnings render once remaining grant life drops below this. */
-const RELOGIN_WARN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Re-login deadline line for providers whose OAuth grants expire a fixed
- * period after the interactive login (today: Anthropic). The grant ends when
- * the server said at login, else ~30 days after it regardless of refresh
- * rotation. The current access token keeps working past the grant's end, so
- * whichever lasts longer sets the deadline — for a long-lived login, the
- * token's own expiry a year out. Silent until the deadline is under a week
- * out — a nudge before the broker auto-disables the row, not a permanent
- * countdown.
- */
-function formatReloginDeadline(
-	account: UsageAccountIdentity,
-	nowMs: number,
-	redaction?: Map<string, string>,
-): string | undefined {
-	if (account.provider !== "anthropic" || account.type !== "oauth") return undefined;
-	const stated = account.refreshExpires !== undefined;
-	const grantEnd =
-		account.refreshExpires ??
-		(account.authorizedAt ? account.authorizedAt + ANTHROPIC_OAUTH_GRANT_TTL_MS : undefined);
-	if (grantEnd === undefined) return undefined;
-	const deadline = Math.max(grantEnd, account.expires ?? 0);
-	const tokenBound = deadline > grantEnd;
-	const remaining = deadline - nowMs;
-	if (remaining > RELOGIN_WARN_WINDOW_MS) return undefined;
-	const label = accountIdentityLabel(account, redaction);
-	if (remaining <= 0) {
-		const reason = tokenBound
-			? "access token expired"
-			: stated
-				? "refresh token expired"
-				: "grant is past Anthropic's ~30d lifetime";
-		return `  ${chalk.red(`${currentTheme().symbols.symbol("status.warning")} ${label} — ${reason}; re-login now`)}`;
-	}
-	const reason = tokenBound
-		? "access token expires"
-		: stated
-			? "refresh token expires"
-			: "Anthropic expires OAuth grants ~30d after login";
-	return `  ${chalk.yellow(`${currentTheme().symbols.symbol("status.warning")} ${label} — re-login within ${formatDuration(remaining)} (${reason})`)}`;
 }
 
 /**
@@ -832,66 +743,6 @@ export function annotateUsagePolicy(
 	};
 }
 
-/** `1 expires in 6h`, or `2 expire, soonest in 6h`. */
-function formatExpiringResets(warning: ResetExpiryWarning, nowMs: number): string {
-	const due = formatDuration(warning.expiresAtMs - nowMs);
-	return warning.count === 1 ? `1 expires in ${due}` : `${warning.count} expire, soonest in ${due}`;
-}
-
-function formatResetSpendVerdict(verdict: ResetSpendVerdict): string {
-	const outcome =
-		verdict.kind === "auto"
-			? "an open interactive omp session spends it by its last 5 min if eligible then"
-			: verdict.kind === "ask"
-				? "an open interactive omp session asks before spending it"
-				: "not spent automatically";
-	return `→ ${outcome}  (${verdict.setting}: ${verdict.mode})${verdict.eligibleNow ? "" : " · not eligible now"}`;
-}
-
-/**
- * Saved resets expiring within 24 hours on accounts worth restoring: what the
- * governing window's auto-redeem setting does with each one, whether it is
- * eligible now, and the `/usage reset` target that spends it now when the provider allows.
- */
-function formatResetExpiryBanner(
-	expiring: readonly { report: UsageReport; warning: ResetExpiryWarning }[],
-	reportsByProvider: ReadonlyMap<string, UsageReport[]>,
-	nowMs: number,
-	redaction: Map<string, string> | undefined,
-	options: UsageResetExpiryOptions,
-): string[] {
-	const verdicts = expiring.map(({ report, warning }) => resetSpendVerdict(report, warning, options.settings, nowMs));
-	const count = expiring.reduce((sum, { warning }) => sum + warning.count, 0);
-	const lost = verdicts.every(verdict => verdict.kind === "off");
-	const lines = [
-		chalk.red.bold(
-			`▲ ${count} saved reset${count === 1 ? " expires" : "s expire"} within 24h${lost ? " and will be lost" : ""}`,
-		),
-	];
-	expiring.forEach(({ report, warning }, index) => {
-		const peers = reportsByProvider.get(report.provider) ?? [report];
-		const identity = formatReportIdentity(report, peers, peers.indexOf(report), redaction);
-		const expiry = new Date(warning.expiresAtMs);
-		const expiresAt = `${expiry.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${expiry.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
-		const used = `${limitTitle(warning.limit)} ${Math.round(warning.usedFraction * 100)}% used`;
-		lines.push(
-			`  ${formatResetProviderName(warning.provider)} · ${identity} · ${formatExpiringResets(warning, nowMs)} (${expiresAt}) · ${used}`,
-		);
-		lines.push(`    ${chalk.dim(formatResetSpendVerdict(verdicts[index]!))}`);
-		if (!warning.usableNow) return;
-		// Codex usage reports carry no credential id; the stored account with the same identity has it.
-		const stored = options
-			.accounts(warning.provider)
-			.filter(account => reportMatchesStatus(report, { ...account, provider: warning.provider }));
-		const command =
-			stored.length === 1 ? `/usage reset ${warning.provider}/${stored[0]!.credentialId}` : "/usage reset";
-		lines.push(
-			`    ${verdicts[index]!.kind === "off" ? "spend it" : "or now"}:  ${chalk.cyan(command)} ${chalk.dim("in omp")}`,
-		);
-	});
-	return lines;
-}
-
 /**
  * Render the full text breakdown: per provider, per account, every limit
  * with a bar, amounts, and reset times; unattributed credentials trail
@@ -905,7 +756,6 @@ export function formatUsageBreakdown(
 	redaction?: Map<string, string>,
 	disabled: DisabledCredentialSummary[] = [],
 	policyOptions?: UsagePolicyDiagnosticsOptions,
-	resetOptions?: UsageResetExpiryOptions,
 ): string {
 	const displayReports = collapseSharedUsageReports(reports);
 	const reportsByProvider = new Map<string, UsageReport[]>();
@@ -937,13 +787,6 @@ export function formatUsageBreakdown(
 	const latestFetchedAt = Math.max(0, ...displayReports.map(report => report.fetchedAt ?? 0));
 	const headerSuffix = latestFetchedAt ? chalk.dim(` · fetched ${formatDuration(nowMs - latestFetchedAt)} ago`) : "";
 	lines.push(`${chalk.bold("Usage")}${headerSuffix}`);
-	const expiring = displayReports.flatMap(report => {
-		const warning = classifyResetExpiry(report, nowMs);
-		return warning?.tier === "imminent" ? [{ report, warning }] : [];
-	});
-	if (resetOptions && expiring.length > 0) {
-		lines.push("", ...formatResetExpiryBanner(expiring, reportsByProvider, nowMs, redaction, resetOptions));
-	}
 
 	for (const provider of providers) {
 		const providerReports = reportsByProvider.get(provider) ?? [];
@@ -1010,12 +853,6 @@ export function formatUsageBreakdown(
 			lines.push(
 				`  ${chalk.red(`✗ ${label} — disabled${ago}: ${sanitizeText(shortDisableCause(summary.cause))}`)} ${chalk.dim("(re-login to restore)")}`,
 			);
-		}
-
-		for (const account of accounts) {
-			if (account.provider !== provider) continue;
-			const warning = formatReloginDeadline(account, nowMs, redaction);
-			if (warning) lines.push(warning);
 		}
 
 		const stats = computeProviderWindowStats(providerReports);
@@ -1453,231 +1290,6 @@ function formatOAuthIdentityKeys(rows: readonly OAuthIdentityKeyRow[]): string {
 	return lines.join("\n");
 }
 
-const RESET_COMMAND = "omp usage reset";
-
-function failUsageReset(message: string): void {
-	process.stderr.write(chalk.red(`${message}\n`));
-	process.exitCode = 1;
-}
-
-/**
- * Mask each identity wherever it appears inside free text (`--redact`):
- * its stored spelling or its lowercase form, case-insensitively, in one pass so
- * a mask is never matched again; the longest identity wins an overlap.
- */
-function identityTextMasker(redaction: Map<string, string>): (text: string) => string {
-	if (redaction.size === 0) return text => text;
-	const byLowerCase = new Map([...redaction].map(([value, mask]) => [value.toLowerCase(), mask]));
-	const pattern = new RegExp(
-		[...new Set([...redaction.keys(), ...byLowerCase.keys()])]
-			.sort((a, b) => b.length - a.length)
-			.map(value => RegExp.escape(value))
-			.join("|"),
-		"gi",
-	);
-	return text => text.replace(pattern, value => redaction.get(value) ?? byLowerCase.get(value.toLowerCase()) ?? value);
-}
-
-/**
- * `omp usage reset [<provider>/<credential id>]`: list every stored Codex and
- * Claude account's saved resets, or spend one on the named account. Both run in
- * this process with the store's tokens, so a broker client works like the host.
- */
-async function runUsageResetCommand(
-	cmd: UsageCommandArgs,
-	settings: Settings,
-	authStorage: AuthStorage,
-): Promise<void> {
-	let providers = ["openai-codex", "anthropic"];
-	if (cmd.target) {
-		const target = parseResetUsageTarget(cmd.target, RESET_COMMAND);
-		if ("error" in target) {
-			failUsageReset(target.error);
-			return;
-		}
-		if (target.account === "active") {
-			failUsageReset(
-				`\`${RESET_COMMAND}\` runs outside a session, so no account is active. Name one by the credential id \`${RESET_COMMAND}\` lists.`,
-			);
-			return;
-		}
-		providers = [target.provider];
-	} else if (cmd.provider) {
-		const provider = normalizeResetProvider(cmd.provider);
-		if (!provider) {
-			failUsageReset(
-				"Saved resets exist only for Codex and Claude accounts. Use --provider openai-codex or anthropic.",
-			);
-			return;
-		}
-		providers = [provider];
-	}
-	const modelRegistry = await loadUsageSources(cmd, settings, authStorage);
-	const baseUrlResolver = (provider: string) => modelRegistry.getProviderBaseUrl(provider);
-	// Codex's listing requests carry no timeout of their own (Claude's discovery
-	// bounds each request), so a stalled endpoint cannot hang a script.
-	const statuses = (
-		await Promise.all(
-			providers.map(provider =>
-				authStorage.resets.list({
-					provider,
-					baseUrlResolver,
-					signal: provider === "openai-codex" ? AbortSignal.timeout(10_000) : undefined,
-				}),
-			),
-		)
-	).flat();
-	const redaction = cmd.redact
-		? buildRedactionMap(
-				statuses.flatMap(status =>
-					[status.email, status.accountId, status.orgId, status.orgName].filter(
-						(value): value is string => !!value,
-					),
-				),
-			)
-		: new Map<string, string>();
-	const maskText = identityTextMasker(redaction);
-	const maskOptionalText = (text: string | undefined) => (text === undefined ? undefined : maskText(text));
-	// Rows are built and judged from the stored statuses; `--redact` then masks only
-	// what is printed (identities and provider free text such as credit titles,
-	// reasons and errors), so provider, credential and credit ids stay canonical.
-	const accounts = statuses.map(status => {
-		const account = toResetUsageAccount(status);
-		return {
-			...account,
-			label: maskText(account.label),
-			error: maskOptionalText(account.error),
-			unavailableReason: maskOptionalText(account.unavailableReason),
-		};
-	});
-
-	if (!cmd.target) {
-		if (cmd.json) {
-			const rows = statuses.map((status, index) => {
-				const account = accounts[index];
-				return {
-					provider: status.provider,
-					credentialId: status.credentialId,
-					email: maskIdentity(redaction, status.email),
-					accountId: maskIdentity(redaction, status.accountId),
-					orgId: maskIdentity(redaction, status.orgId),
-					orgName: maskIdentity(redaction, status.orgName),
-					availableCount: account.availableCount,
-					redeemableCount: account.redeemableCount,
-					nextCreditId: status.nextCreditId,
-					soonestExpiry: account.expiresAt,
-					unavailableReason: account.unavailableReason,
-					error: account.error,
-					// Typed credit fields only, so untyped provider text never reaches the output.
-					credits: status.credits.map(credit => ({
-						id: credit.id,
-						title: maskOptionalText(credit.title),
-						program: credit.program,
-						status: credit.status,
-						remainingCount: credit.remainingCount,
-						usable: credit.usable,
-						requiresLimit: credit.requiresLimit,
-						clears: credit.clears,
-						blocking: credit.blocking,
-						usedFractions: credit.usedFractions,
-						grantedAt: credit.grantedAt,
-						expiresAt: credit.expiresAt,
-					})),
-				};
-			});
-			process.stdout.write(`${JSON.stringify({ generatedAt: Date.now(), accounts: rows }, null, 2)}\n`);
-			return;
-		}
-		if (accounts.length === 0) {
-			const names = providers.map(formatResetProviderName).join(" or ");
-			process.stderr.write(chalk.yellow(`No ${names} accounts found. Run \`omp\` and use /login to add one.\n`));
-			process.exitCode = 1;
-			return;
-		}
-		const lines = ["Saved rate-limit resets:", ...accounts.map(formatResetUsageAccountLine)];
-		lines.push("", `Spend one with \`${RESET_COMMAND} <provider>/<credential id>\`.`);
-		process.stdout.write(`${lines.join("\n")}\n`);
-		return;
-	}
-
-	const resolved = resolveResetUsageTarget(accounts, cmd.target, RESET_COMMAND);
-	if ("error" in resolved) {
-		failUsageReset(resolved.error);
-		return;
-	}
-	const { label, provider, availableCount, target } = resolved.account;
-	const who = `${oneLine(label)} (${formatResetProviderName(provider)})`;
-	const lockKey = resetAccountLockKey(target);
-	if (!lockKey) {
-		failUsageReset(
-			`${who}: this login stores no account id or email to fence the spend against other omp processes, so nothing was spent. Run \`omp\` and use /login to sign in to it again.`,
-		);
-		return;
-	}
-	// The record's code where it differs from the outcome the command reports.
-	let recorded: { code: "balance_spent" } | { code: "error"; error: string } | undefined;
-	// The fence a session's automatic spend takes: neither spends while the
-	// other's attempt is in flight or within a minute of it.
-	const result = await withResetFence<ResetCreditRedeemOutcome | ResetMarker>(
-		resetLockPath(lockKey),
-		async marker => marker,
-		async markedRedeem => {
-			if (provider === "openai-codex") {
-				const live = await authStorage.resets.list({
-					provider,
-					baseUrlResolver,
-					signal: AbortSignal.timeout(10_000),
-				});
-				const balance = checkCodexBalance(live, target.credentialId, availableCount);
-				if (balance === "spent") {
-					recorded = { code: "balance_spent" };
-					return { ok: false, code: "offer_changed", provider };
-				}
-				if (balance) return { ok: false, code: balance, provider };
-			}
-			const { outcome } = await markedRedeem(async () => {
-				try {
-					// Bounded like the session executor's redeem: the fence is held until it settles.
-					return await authStorage.resets.redeem({ target, baseUrlResolver, signal: AbortSignal.timeout(15_000) });
-				} catch (error) {
-					// A transport failure can land after the provider applied the reset.
-					recorded = { code: "error", error: String(error) };
-					return { ok: false, code: "network_error", provider, reason: errorMessage(error) };
-				}
-			});
-			return outcome;
-		},
-	).catch(error => {
-		// The marker write after a spend can fail too; the attempt still gets its record.
-		logResetSpend({ trigger: "manual", target, code: "error", error: String(error) });
-		throw error;
-	});
-	if ("state" in result) {
-		logResetSpend({ trigger: "manual", target, code: "fenced", marker: result.state });
-		const ago = formatDuration(Date.now() - result.atMs);
-		failUsageReset(
-			result.state === "reset"
-				? `${who}: another omp process spent a saved reset on this account ${ago} ago, so this one was not spent. Check \`omp usage\` before spending another.`
-				: `${who}: another omp process started spending a saved reset on this account ${ago} ago, so nothing was spent. Try again in a minute.`,
-		);
-		return;
-	}
-	logResetSpend({
-		trigger: "manual",
-		target,
-		code: result.code,
-		creditId: result.creditId,
-		cleared: result.cleared,
-		...recorded,
-	});
-	const message = oneLine(describeRedeemOutcome({ ...result, reason: maskOptionalText(result.reason) }, label));
-	if (result.ok) {
-		process.stdout.write(`${message}\n`);
-	} else {
-		failUsageReset(message);
-	}
-}
-
 export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 	const settings = await Settings.loadReadOnly();
 	const authStorage = await discoverAuthStorage(undefined, { settings });
@@ -1738,10 +1350,6 @@ export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 				return;
 			}
 			process.stdout.write(`${formatOAuthIdentityKeys(rows)}\n`);
-			return;
-		}
-		if (cmd.action === "reset") {
-			await runUsageResetCommand(cmd, settings, authStorage);
 			return;
 		}
 		if (cmd.action === "clients") {
@@ -1911,13 +1519,7 @@ export async function runUsageCommand(cmd: UsageCommandArgs): Promise<void> {
 			return;
 		}
 
-		const resetOptions: UsageResetExpiryOptions = {
-			settings,
-			accounts: provider => authStorage.oauth.accounts(provider),
-		};
-		const sections = [
-			formatUsageBreakdown(filteredReports, accounts, nowMs, redaction, disabled, policyOptions, resetOptions),
-		];
+		const sections = [formatUsageBreakdown(filteredReports, accounts, nowMs, redaction, disabled, policyOptions)];
 		if (orgPolicyRejectedAccounts.length > 0) {
 			sections.push(formatOrgPolicyRejections(orgPolicyRejectedAccounts, nowMs, redaction));
 		}

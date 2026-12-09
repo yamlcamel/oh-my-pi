@@ -47,7 +47,7 @@ describe("ExtensionContext.getContextBreakdown", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			disableExtensionDiscovery: true,
 			extensions: [probe],
 			skills: [],

@@ -198,7 +198,7 @@ const nextTurn = () => {
 };
 
 const anthropicModel = () => {
-	const model = getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
+	const model = getBundledModel<"anthropic-messages">("github-copilot", "claude-sonnet-4.5");
 	if (!model) throw new Error("Expected bundled Anthropic model to exist");
 	return model;
 };
@@ -722,8 +722,8 @@ describe("ExtensionRunner", () => {
 
 	describe("provider request hooks", () => {
 		it("exposes the request/response model to handlers instead of the primary session model", async () => {
-			const primaryModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-			const requestModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const primaryModel = getBundledModel("github-copilot", "gpt-5.6-sol");
+			const requestModel = getBundledModel("github-copilot", "claude-sonnet-4.5");
 			if (!primaryModel || !requestModel) throw new Error("Expected bundled cross-provider models to exist");
 			const { runner } = await setup({
 				"models.ts": ext(`

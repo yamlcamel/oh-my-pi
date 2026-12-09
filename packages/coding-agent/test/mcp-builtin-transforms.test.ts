@@ -31,7 +31,6 @@ describe("built-in MCP transforms", () => {
 
 	async function load(evalJs: boolean | undefined) {
 		const result = await loadAllMCPConfigs(dirs.project, {
-			filterExa: false,
 			...(evalJs !== undefined && { builtinTransforms: { evalJs } }),
 		});
 		return {

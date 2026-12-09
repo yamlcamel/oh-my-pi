@@ -10,8 +10,8 @@ import { TempDir } from "@oh-my-pi/pi-utils";
 import { cfgPrewalkEnabled, cfgPrewalkInto } from "@oh-my-pi/pi-coding-agent/session/settings";
 
 describe("prewalk startup degradation (#6064)", () => {
-	const smol = "anthropic/claude-sonnet-4-5";
-	const alternate = "openai/gpt-4o";
+	const smol = "github-copilot/claude-sonnet-4.5";
+	const alternate = "cursor/gpt-5.5";
 	const candidates = `${smol},${alternate}`;
 	let tempDir: TempDir;
 	let auth: AuthStorage;
@@ -21,8 +21,8 @@ describe("prewalk startup degradation (#6064)", () => {
 		tempDir = await TempDir.create("omp-prewalk-");
 		auth = await AuthStorage.create(tempDir.join("auth.db"));
 		registry = new ModelRegistry(auth, tempDir.join("models.yml"));
-		auth.keys.setRuntime("anthropic", "test-key");
-		auth.keys.setRuntime("openai", "test-key");
+		auth.keys.setRuntime("github-copilot", "test-key");
+		auth.keys.setRuntime("cursor", "test-key");
 	});
 
 	afterAll(async () => {
@@ -45,21 +45,21 @@ describe("prewalk startup degradation (#6064)", () => {
 	});
 
 	test.each([
-		["default smol role", smol, undefined, [], false, "anthropic", "claude-sonnet-4-5"],
-		["explicit prewalk.into", smol, alternate, [], false, "openai", "gpt-4o"],
-		["CLI fallback candidates", smol, undefined, ["--prewalk-into", candidates], true, "openai", "gpt-4o"],
-		["configured fallback role", candidates, undefined, [], true, "openai", "gpt-4o"],
+		["default smol role", smol, undefined, [], false, "github-copilot", "claude-sonnet-4.5"],
+		["explicit prewalk.into", smol, alternate, [], false, "cursor", "gpt-5.5"],
+		["CLI fallback candidates", smol, undefined, ["--prewalk-into", candidates], true, "cursor", "gpt-5.5"],
+		["configured fallback role", candidates, undefined, [], true, "cursor", "gpt-5.5"],
 		[
 			"explicit prewalk on resume",
 			smol,
 			undefined,
 			["--continue", "--prewalk"],
 			false,
-			"anthropic",
-			"claude-sonnet-4-5",
+			"github-copilot",
+			"claude-sonnet-4.5",
 		],
 	] as const)("arms prewalk for %s", async (_name, role, into, argv, disableSmol, provider, id) => {
-		const settings = Settings.isolated(disableSmol ? { disabledProviders: ["anthropic"] } : {});
+		const settings = Settings.isolated(disableSmol ? { disabledProviders: ["github-copilot"] } : {});
 		cfgPrewalkEnabled.set(settings, argv[0] !== "--prewalk-into");
 		settings.setModelRole("smol", role);
 		if (into) cfgPrewalkInto.set(settings, into);

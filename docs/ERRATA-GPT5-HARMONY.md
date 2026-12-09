@@ -11,14 +11,14 @@ Current behavior is implemented in
 `packages/agent/src/agent-loop.ts`:
 
 - `isHarmonyDialectModel()` currently gates request escaping on
-  `model.identity.class === "gpt-oss"`. The OpenAI Responses/Codex conversion
-  paths escape reserved `<|...|>` spellings in their transport copies of text,
+  `model.identity.class === "gpt-oss"`. The OpenAI Responses conversion
+  path escapes reserved `<|...|>` spellings in its transport copies of text,
   tool results, and serialized tool arguments; persisted messages stay unchanged.
   This gate does not currently include GPT-5 merely because of its model ID.
 - Response leak detection is gated by `model.compat.harmonyLeakMitigation === true`.
-  `packages/catalog/src/compat/rules/providers/openai-codex.kdl` enables that
-  compatibility axis for Codex models; the detector itself no longer checks
-  provider IDs or a fixed model-ID list.
+  It is an `openai-responses` compatibility axis (`harmony-leak-mitigation`)
+  that catalog rules can enable per model; no shipped rule currently enables
+  it. The detector itself does not check provider IDs or a fixed model-ID list.
 - A bare `to=functions.NAME` marker is not sufficient. Detection requires a
   co-signal (channel adjacency, glitch token, script mismatch, cascade,
   fake-result framing, or a trusted trailing-parse boundary); fenced examples

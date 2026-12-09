@@ -30,11 +30,11 @@ describe("/tan prompt-cache tool presentation", () => {
 			const cwd = dir.path();
 			const settings = Settings.isolated({ "tools.commands": toolCommands, "marketplace.autoUpdate": "off" });
 			const auth = createInMemoryAuthStorage();
-			auth.keys.setRuntime("openai", "test-key");
+			auth.keys.setRuntime("github-copilot", "test-key");
 			const base = {
 				cwd,
 				agentDir: cwd,
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getBundledModel("github-copilot", "gpt-4o"),
 				modelRegistry: new ModelRegistry(auth),
 				skills: [],
 				contextFiles: [],

@@ -1,7 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { convertAnthropicMessages } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { convertMessages as convertGoogleMessages } from "@oh-my-pi/pi-ai/providers/google-shared";
-import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { convertMessages as convertOpenAICompletionsMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import {
 	appendResponsesToolResultMessages,
@@ -84,37 +82,11 @@ describe("vision guard for text-only models", () => {
 		]);
 	});
 
-	it("strips non-vision images from Codex responses user and tool-result payloads", () => {
-		const model = textOnly("openai-codex-responses", "openai-codex");
-		const messages = convertCodexResponsesMessages(model, imageContext(model));
-		expect(count(messages, tagged("input_image"))).toBe(0);
-		expect(messages.filter(item => "role" in item && item.role === "user")).toHaveLength(1);
-		expect(messages[0]).toMatchObject({
-			role: "user",
-			content: [
-				{ type: "input_text", text: "plot summary" },
-				{ type: "input_text", text: PLACEHOLDER },
-			],
-		});
-		expect(messages.find(item => item.type === "function_call_output")).toMatchObject({ output: PLACEHOLDER });
-	});
-
 	it("strips non-vision images from Anthropic payloads", () => {
 		const model = textOnly("anthropic-messages", "anthropic");
 		const messages = convertAnthropicMessages(imageContext(model).messages, model, false);
 		expect(count(messages, tagged("image"))).toBe(0);
 		expect(messages[0]).toMatchObject({ role: "user", content: `plot summary\n${PLACEHOLDER}` });
 		expect(messages.at(-1)).toMatchObject({ role: "user", content: [{ type: "tool_result", content: PLACEHOLDER }] });
-	});
-
-	it("strips non-vision images from Google payloads", () => {
-		const model = textOnly("google-generative-ai", "google");
-		const messages = convertGoogleMessages(model, imageContext(model));
-		expect(count(messages, record => Object.hasOwn(record, "inlineData"))).toBe(0);
-		expect(messages[0]).toMatchObject({ role: "user", parts: [{ text: "plot summary" }, { text: PLACEHOLDER }] });
-		expect(messages.at(-1)).toMatchObject({
-			role: "user",
-			parts: [{ functionResponse: { response: { output: PLACEHOLDER } } }],
-		});
 	});
 });

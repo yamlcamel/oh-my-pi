@@ -37,7 +37,7 @@ const tool: AgentTool<typeof schema> = {
 		return { content: [{ type: "text", text: "done" }], details: {} };
 	},
 };
-const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 if (!model) throw new Error("Missing bundled test model");
 const mock = createMockModel({
 	responses: [
@@ -46,7 +46,7 @@ const mock = createMockModel({
 	],
 });
 const auth = createInMemoryAuthStorage();
-auth.keys.setRuntime("anthropic", "test-key");
+auth.keys.setRuntime("github-copilot", "test-key");
 const agent = new Agent({
 	getApiKey: () => "test-key",
 	initialState: { model, systemPrompt: ["Power assertion probe"], tools: [tool], messages: [] },

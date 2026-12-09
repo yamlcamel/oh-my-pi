@@ -164,8 +164,8 @@ describe("AuthStorage OAuth refresh race", () => {
 	// between the pre-check (which still sees the stale token) and the CAS disable, which must then miss.
 	const PEER_ROTATIONS = ["none", "before-refresh", "at-cas-disable"] as const;
 	test.each(PEER_ROTATIONS)("disables a rejected login only without a peer rotation: %s", async rotation => {
-		const [credentialId] = await seedAs("anthropic", expired("stale-access", "stale-refresh"));
-		// Like Anthropic, only the stale refresh token is rejected: rotation invalidates it on use.
+		const [credentialId] = await seedAs("cursor", expired("stale-access", "stale-refresh"));
+		// Only the stale refresh token is rejected: rotation invalidates it on use.
 		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (id, creds) => {
 			const credential = creds[id];
 			if (credential?.refresh === "stale-refresh") throw new Error(INVALID_GRANT);
@@ -181,7 +181,7 @@ describe("AuthStorage OAuth refresh race", () => {
 		if (rotation === "before-refresh") store.updateAuthCredential(credentialId!, peerRotated());
 
 		await withEnv(SUPPRESS_ANTHROPIC_ENV, async () => {
-			const apiKey = await authStorage.keys.get("anthropic", "session-race");
+			const apiKey = await authStorage.keys.get("cursor", "session-race");
 			if (rotation === "none") {
 				expect(apiKey).toBeUndefined();
 				expect(events).toHaveLength(1);
@@ -191,7 +191,7 @@ describe("AuthStorage OAuth refresh race", () => {
 			expect(apiKey).toBe("fresh-access-from-peer");
 			expect(events).toHaveLength(0);
 			if (rotation === "at-cas-disable") expect(tryDisableSpy).toHaveBeenCalled();
-			const rows = store.listAuthCredentials("anthropic");
+			const rows = store.listAuthCredentials("cursor");
 			expect(rows).toHaveLength(1);
 			expect(rows[0]).toMatchObject({
 				id: credentialId,

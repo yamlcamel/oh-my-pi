@@ -23,7 +23,7 @@ async function ioDetour(): Promise<void> {
 	for (let index = 0; index < 50; index++) await Bun.file(import.meta.path).text();
 }
 const authStorage = await AuthStorage.create(path.join(process.cwd(), "auth.db"));
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(process.cwd(), "models.yml"));
 const sessionManager = SessionManager.inMemory(process.cwd());
 const runtime = new ExtensionRuntime();
@@ -56,7 +56,7 @@ const extensionRunner = new ExtensionRunner([extension], runtime, process.cwd(),
 const mock = createMockModel({ handler: { content: ["ok"] } });
 const agent = new Agent({
 	getApiKey: () => "test-key",
-	initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
+	initialState: { model: getBundledModel("github-copilot", "claude-sonnet-4.5")!, systemPrompt: ["Test"], tools: [] },
 	streamFn: mock.stream,
 });
 const session = new AgentSession({

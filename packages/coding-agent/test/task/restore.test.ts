@@ -83,10 +83,10 @@ describe("restoreSession (omp --restore)", () => {
 	});
 
 	async function createRoot(sessionManager: SessionManager): Promise<AgentSession> {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected a bundled test model");
 		authStorage = await AuthStorage.create(":memory:");
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		manager = new AsyncJobManager({});
 		root = new AgentSession({
 			agent: new Agent({

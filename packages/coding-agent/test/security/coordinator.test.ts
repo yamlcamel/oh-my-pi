@@ -11,7 +11,6 @@ import {
 	type MockResponseSource,
 	registerMockApi,
 } from "@oh-my-pi/pi-ai/providers/mock";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { $ } from "bun";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
@@ -160,13 +159,6 @@ const MAIN = { sessionId: "parent-session", rootSessionId: "parent-session", age
 const publishCall = { type: "toolCall", name: "security_publish", arguments: FIXTURE_PUBLICATION } as const;
 
 describe("native security coordinator", () => {
-	test("preflight accepts provider-owned Bedrock auth without an OAuth row", async () => {
-		const bedrockModel = getBundledModel("amazon-bedrock", "us.anthropic.claude-opus-4-8");
-		if (!bedrockModel) throw new Error("Expected bundled Bedrock model");
-		const plan = await coordinator(bedrockModel).preflight();
-		expect(plan.account).toEqual({ provider: "amazon-bedrock", api: "bedrock-converse-stream" });
-	});
-
 	test("scripted mock model publishes a canonical completed scan and restartable session", async () => {
 		const mock = mockModel([{ content: [publishCall] }, { content: ["Security publication completed."] }]);
 		const { terminal } = await runScan(coordinator(mock.model, {}, MAIN), mock);

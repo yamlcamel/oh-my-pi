@@ -1126,7 +1126,6 @@ export class MCPCommandController {
 		const session = this.#ctx.session;
 		const result = await reconnectMCPServers(this.#ctx.mcpManager, session, {
 			enableProjectConfig: cfgMcpEnableProjectConfig.get(this.#ctx.settings),
-			filterExa: true,
 			builtinTransforms: resolveMCPTransformContext(this.#ctx.settings, {
 				evalActive: session.getActiveToolNames().includes("eval"),
 			}),

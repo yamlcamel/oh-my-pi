@@ -156,8 +156,8 @@ Stores an `AgentMessage` directly.
 	"message": {
 		"role": "assistant",
 		"api": "anthropic-messages",
-		"provider": "anthropic",
-		"model": "claude-sonnet-4-5",
+		"provider": "github-copilot",
+		"model": "claude-sonnet-4.5",
 		"content": [{ "type": "text", "text": "Done." }],
 		"usage": {
 			"input": 100,
@@ -228,7 +228,7 @@ Optional fields describe the call without copying the static prompt, which is
 identified by `purpose`.
 
 - `duration` / `ttft`: request wall time and time to first token, in ms.
-- `judgment`: a native judge query (TypeSafe jev and other judgment APIs).
+- `judgment`: a judge query.
   `state` is the `sha256` of the canonical state, which is `states.id` in the
   judgment answer cache (`~/.omp/cache/judgment-cache.db`): that database holds
   the state text once and, under `oracle(state, model, name)`, each question's
@@ -267,11 +267,11 @@ its count and `duration` are still visible.
 	"parentId": "40ec204f",
 	"timestamp": "2026-11-18T10:16:19.964Z",
 	"purpose": "find",
-	"role": "typesafe",
-	"api": "typesafe",
-	"provider": "typesafe",
-	"model": "jev-1.14.0",
-	"usage": { "input": 824, "output": 87, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 911, "cost": { "input": 0.0000346, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0.0000346 } },
+	"role": "judge",
+	"api": "local-inference",
+	"provider": "local",
+	"model": "lfm2-1.2b",
+	"usage": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0 } },
 	"stopReason": "stop",
 	"duration": 212,
 	"judgment": {
@@ -303,7 +303,7 @@ its count and `duration` are still visible.
 	"id": "b1c2d3e4",
 	"parentId": "a1b2c3d4",
 	"timestamp": "2026-02-16T10:21:30.000Z",
-	"model": "openai/gpt-4o",
+	"model": "github-copilot/gpt-4o",
 	"role": "default"
 }
 ```
@@ -321,11 +321,11 @@ stopped the turn itself and no request failed, `usage-preflight`, or
 ```json
 {
 	"type": "model_change",
-	"model": "openai/gpt-4o",
+	"model": "github-copilot/gpt-4o",
 	"role": "fallback",
 	"resolvedModelIsFallback": true,
 	"fallback": {
-		"from": "anthropic/claude-sonnet-4-5",
+		"from": "github-copilot/claude-sonnet-4.5",
 		"trigger": "agent-loop",
 		"reason": "Soft tool requirement 'bash' was not satisfied after 3 forced turns; aborting to avoid an unbounded force loop."
 	}

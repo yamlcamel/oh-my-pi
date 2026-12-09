@@ -240,15 +240,15 @@ distinct from the built-in one so processes without the extension (older session
 
 Four fields let an extension replace parts of an existing provider without redefining its models. The models keep their `api`, so option mapping, credentials, and catalog policy behave as before:
 
-- `stream(model, context, options)`: handles every request to the provider's models instead of the built-in adapter for their api. `options` are already mapped for that api (for example `GoogleOptions`) and carry the provider's key.
+- `stream(model, context, options)`: handles every request to the provider's models instead of the built-in adapter for their api. `options` are already mapped for that api (for example `AnthropicOptions`) and carry the provider's key.
 - `generateImage(model, request, options)`: handles image generation for the provider's image models.
 - `webSearch(params)`: runs the grounded search request for the provider's models. Availability checks and labels still come from the model's grounding backend.
 - `discoverModels({ accounts, baseUrl, fetch })`: fetches the provider's model list in place of its built-in discovery request. It runs once with all signed-in accounts (a configured key counts as one account). Return `null` to keep the cached catalog. The built-in discovery still caches the rows, merges them, and applies policy.
 - `rules`: KDL rule directives for every model of the provider, keyed by directive name, as a `provider "<id>" { … }` block would set them (`{ "requires-native-tools": true }`). Unknown directives and invalid values fail `registerProvider`. A runtime rule wins ties with a bundled rule but still loses to a more specific one, such as a model-scoped rule.
 
 ```ts
-pi.registerProvider("google-generative-ai", {
-	stream: myGeminiStream,
+pi.registerProvider("github-copilot", {
+	stream: myCopilotStream,
 	generateImage: myImageGenerator,
 	rules: { "requires-native-tools": true },
 });
@@ -261,9 +261,9 @@ These overrides last only while the registration is active. Unregistering the pr
 `credentials` adds OAuth logins that something else keeps fresh, such as a CLIProxyAPI server or a vault, to a provider's pool. They sit beside the logins omp stores or its auth broker serves and are selected, rotated, and rate-limited the same way:
 
 ```ts
-pi.registerProvider("openai-codex", {
+pi.registerProvider("github-copilot", {
 	credentials: {
-		list: async () => [{ key: "team.json", credential: { access, expires, email, accountId } }],
+		list: async () => [{ key: "team.json", credential: { access, expires, email } }],
 		fetch: async key => readLogin(key), // current tokens, or null once the login is gone
 		pollMs: 60_000,
 	},
@@ -271,9 +271,9 @@ pi.registerProvider("openai-codex", {
 ```
 
 - omp never persists a lent login, never sends it to an auth broker, and never refreshes it: the row holds no refresh token. When its access token is within the provider's refresh window, or the provider rejects it, omp calls `fetch(key)` and uses the token returned. If the source fails, returns the same token, or returns an expired one, omp keeps an unexpired token in service and otherwise skips the login for a while. A source failure never disables a login.
-- `list()` runs at registration, every `pollMs` (default 60 s), and on credential revalidation. Logins it stops listing leave the pool. A failed listing keeps the logins it listed before. Startup does not wait for the first listing, so a provider whose only logins are lent has none for the first moments, and a credential-scoped catalog such as `openai-codex` is only discovered once a login exists.
+- `list()` runs at registration, every `pollMs` (default 60 s), and on credential revalidation. Logins it stops listing leave the pool. A failed listing keeps the logins it listed before. Startup does not wait for the first listing, so a provider whose only logins are lent has none for the first moments, and a credential-scoped catalog such as `github-copilot` is only discovered once a login exists.
 - `key` names the login within the source. Row ids derive from it, so session pins and rate-limit blocks survive re-lists.
-- A lent login for an account omp already holds is hidden behind the stored one. Fill `email` and the provider's org or account fields the way its `/login` would, so the accounts match (`openai-codex`: `accountId` and `orgId` set to the ChatGPT account id; `anthropic`: `accountId`, `orgId` set to the organization UUID, `orgName`).
+- A lent login for an account omp already holds is hidden behind the stored one. Fill `email` and the provider's org or account fields the way its `/login` would, so the accounts match.
 - Disabling a lent login, or logging out of its provider, hides it until its source lends a different access token. Its rate-limit blocks stay in memory.
 - Usage for lent logins is probed from this machine, never through the broker; `omp usage` and the status line show them beside the broker's accounts.
 
@@ -584,7 +584,7 @@ const { id } = await ctx.startAgent!(
 
 ### Live voice on your own peer (`ctx.startLive`)
 
-Start a `/live` session whose audio runs on a WebRTC peer the extension owns, for example a browser on a phone, instead of the host's microphone and speakers. omp keeps everything else: signaling (Codex with the session's OpenAI Codex sign-in, or the [custom live endpoint](./rpc.md#custom-live-endpoint) when `live.endpoint` is set), the bundled live prompt, delegations into this session as ordinary turns, and transcripts. The TUI shows its live visualizer, and `/live` or the stop key ends the call.
+Start a `/live` session whose audio runs on a WebRTC peer the extension owns, for example a browser on a phone, instead of the host's microphone and speakers. omp keeps everything else: signaling through the [custom live endpoint](./rpc.md#custom-live-endpoint) set in `live.endpoint`, the bundled live prompt, delegations into this session as ordinary turns, and transcripts. The TUI shows its live visualizer, and `/live` or the stop key ends the call.
 
 ```ts
 if (!ctx.startLive) throw new Error("This host does not run live sessions");
@@ -728,7 +728,7 @@ Cancellation stops the host from waiting but cannot stop extension code or undo 
 
 - `input`
 - `before_agent_start`
-- `before_provider_request` — receives `{ payload }`; return the replacement payload itself (not `{ payload }`). Handlers chain. Provider transports must invoke `onPayload`; `devin-agent` does not.
+- `before_provider_request` — receives `{ payload }`; return the replacement payload itself (not `{ payload }`). Handlers chain. Provider transports must invoke `onPayload`.
 - `after_provider_response` — notification before response-body consumption: `{ status, headers, requestId?, metadata? }`. Provider request/response handlers receive the model used for that request in `ctx.model`.
 - `context` — receives conversation messages and may return `{ messages }`; replacements chain without rewriting persisted history
 - `agent_start` / `agent_end` — agent loop lifecycle notification; `agent_end` remains notification-only.

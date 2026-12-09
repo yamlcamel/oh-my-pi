@@ -21,9 +21,10 @@ import {
 	cfgTierSubagent,
 } from "@oh-my-pi/pi-coding-agent/session/settings";
 
-const openAIModel = getBundledModel("openai-codex", "gpt-5.6-sol");
-const anthropicModel = getBundledModel("anthropic", "claude-sonnet-4-5");
-const googleModel = getBundledModel("google", "gemini-2.5-flash");
+// Service-tier families key on the first-party provider id, so the GPT and Gemini fixtures carry one.
+const openAIModel = { ...getBundledModel("github-copilot", "gpt-5.6-sol"), provider: "openai" };
+const anthropicModel = getBundledModel("github-copilot", "claude-sonnet-4.5");
+const googleModel = { ...getBundledModel("github-copilot", "gemini-2.5-pro"), provider: "google" };
 
 // Locks the back-compat migration of the legacy single `serviceTier` enum (with
 // scoped `openai-only`/`claude-only` sentinels) plus `serviceTierSubagent`/

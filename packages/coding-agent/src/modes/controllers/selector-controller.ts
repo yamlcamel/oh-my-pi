@@ -7,14 +7,7 @@ import * as vcs from "@oh-my-pi/pi-natives/vcs";
 import { type Accessor, type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@oh-my-pi/pi-tui";
 import type { RichTextPart, TspSpan } from "@oh-my-pi/pi-wire";
 import { actionKey, formatKeyHint } from "../../ui/keys/hints";
-import {
-	errorMessage,
-	getAgentDir,
-	getProjectDir,
-	logger,
-	normalizePathForComparison,
-	sanitizeText,
-} from "@oh-my-pi/pi-utils";
+import { errorMessage, getAgentDir, getProjectDir, logger, normalizePathForComparison } from "@oh-my-pi/pi-utils";
 import { ADVISOR_DEFAULT_TOOL_NAMES } from "../../advisor/advise-tool";
 import { loadWatchdogConfigFile, resolveAdvisorConfigEditPath, saveWatchdogConfigFile } from "../../advisor/config";
 import { reset as resetCapabilities } from "../../capability";
@@ -57,7 +50,6 @@ import { AgentRegistry } from "../../registry/agent-registry";
 import { isLocalAgentSession } from "../../session/agent-session-handle";
 import type { SessionOAuthAccountList } from "../../session/agent-session-types";
 import type { AiuTotals } from "../../session/aiu-billing";
-import type { ResetCreditAccountStatus, ResetCreditRedeemOutcome } from "../../session/auth-storage";
 import { credentialStoreLabel } from "../../session/auth-broker-config";
 import {
 	createForeignSessionStore,
@@ -95,7 +87,6 @@ import { FileSessionStorage } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { connectedProviderName } from "../view-model/chrome/format";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
-import { describeRedeemOutcome, toResetUsageAccounts } from "../../slash-commands/helpers/reset-usage";
 import { toSessionPinAccounts } from "../../slash-commands/helpers/session-pin";
 import { requestUsageReports } from "../../slash-commands/helpers/usage-report";
 import {
@@ -129,7 +120,6 @@ import { createExtensionDashboardRuntime } from "../components/extensions/dashbo
 import { type ModelRoleSelectionScope } from "../view-model/overlays/model-hub";
 import { createModelBrowserSource } from "../model-browser-source";
 import { formatSessionContinuationNotice } from "../persistence-failure";
-import { type ResetUsageAccount } from "../view-model/overlays/reset-usage-selector";
 import { type BranchVariantPath } from "../view-model/overlays/rewind-selector";
 import type { SubmenuOption } from "../../config/settings-defs";
 import { renderUsageReports } from "./command-controller";
@@ -162,7 +152,6 @@ import {
 	ProviderIconSheet,
 } from "../../ui/overlays/pickers/provider-icon-selector";
 import { chooseFile } from "../../utils/file-dialog";
-import { ResetUsageSelector } from "../../ui/overlays/pickers/reset-usage-selector";
 import { hasRewindPoint, RewindSelector } from "../../ui/overlays/pickers/rewind-selector";
 import { SessionAccountSelector } from "../../ui/overlays/pickers/session-account-selector";
 import {
@@ -2765,77 +2754,6 @@ export class SelectorController {
 				onCancel: done,
 			}),
 		);
-	}
-
-	async showResetUsageSelector(): Promise<void> {
-		const session = this.ctx.session;
-		this.ctx.showStatus("Checking saved rate-limit resets…", { dim: true });
-		let statuses: ResetCreditAccountStatus[];
-		try {
-			statuses = await session.listResetCredits();
-		} catch (error) {
-			this.ctx.showError(
-				sanitizeText(
-					`Could not load saved resets: ${error instanceof Error ? error.message : String(error)}`.replace(
-						/[\r\n\t]+/g,
-						" ",
-					),
-				),
-			);
-			return;
-		}
-		const accounts = toResetUsageAccounts(statuses);
-		if (accounts.length === 0) {
-			this.ctx.showStatus("No provider accounts found. Use /login to add one.");
-			return;
-		}
-		if (!accounts.some(account => account.availableCount > 0)) {
-			this.ctx.showStatus(
-				accounts.some(account => account.error)
-					? "No saved resets available — some accounts couldn't be reached (try /login)."
-					: "No saved rate-limit resets available to spend right now.",
-			);
-			return;
-		}
-		this.#showInEditorArea(done =>
-			ResetUsageSelector({
-				accounts,
-				onSelect: account => {
-					done();
-					void this.#redeemReset(account);
-				},
-				onCancel: done,
-			}),
-		);
-	}
-
-	async #redeemReset(account: ResetUsageAccount): Promise<void> {
-		this.ctx.showStatus(
-			`Spending 1 saved reset for ${sanitizeText(account.label.replace(/[\r\n\t]+/g, " "))} (${account.providerLabel})…`,
-			{ dim: true },
-		);
-		let outcome: ResetCreditRedeemOutcome;
-		try {
-			outcome = await this.ctx.session.redeemResetCredit(account.target);
-		} catch (error) {
-			this.ctx.showError(
-				sanitizeText(
-					`Reset failed for ${account.label}: ${error instanceof Error ? error.message : String(error)}`.replace(
-						/[\r\n\t]+/g,
-						" ",
-					),
-				),
-			);
-			return;
-		}
-		const message = sanitizeText(describeRedeemOutcome(outcome, account.label).replace(/[\r\n\t]+/g, " "));
-		if (outcome.ok) {
-			this.ctx.showStatus(message);
-			// Refresh the status-line usage so the freshly-reset window shows.
-			this.ctx.statusLine.refresh();
-		} else {
-			this.ctx.showWarning(message);
-		}
 	}
 
 	async showDebugSelector(): Promise<void> {

@@ -110,7 +110,7 @@ class AcceptingJudge implements Judge {
 		this.requests++;
 		const answers = Object.fromEntries(Object.keys(request.questions).map(key => [key, { type: "noul", noul: 0.9 }]));
 		return {
-			api: "typesafe",
+			api: "openai-completions",
 			provider: "fake",
 			model: "fake",
 			answers: answers as JudgmentResult<Q>["answers"],

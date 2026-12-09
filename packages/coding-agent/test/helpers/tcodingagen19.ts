@@ -60,8 +60,8 @@ export async function createModeHarness(options: ModeHarnessOptions = {}): Promi
 	const authStorage = await AuthStorage.create(path.join(dir, "auth.db"));
 	await options.setup?.({ dir, authStorage });
 	const modelRegistry = new ModelRegistry(authStorage);
-	const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
-	if (!model) throw new Error("Expected claude-sonnet-4-5 in the registry");
+	const model = modelRegistry.find("github-copilot", "claude-sonnet-4.5");
+	if (!model) throw new Error("Expected claude-sonnet-4.5 in the registry");
 	const sessionManager = options.sessionManager?.(dir) ?? SessionManager.create(dir, dir);
 	const session = new AgentSession({
 		agent: new Agent({

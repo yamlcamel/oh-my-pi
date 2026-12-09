@@ -49,11 +49,6 @@ describe("buildAvailableSlashCommands", () => {
 		expect(loaded).toEqual([fileCommands]);
 
 		expect(byName.usage.subcommands).toContainEqual({ name: "show", description: "Show provider usage and limits" });
-		expect(byName.usage.subcommands).toContainEqual({
-			name: "reset",
-			description: "Spend a saved provider rate-limit reset",
-			usage: "[provider/credential-id|provider/active]",
-		});
 		expect(byName["reset-usage"]).toBeUndefined();
 		expect(byName["extended-context"].description).toBe("Toggle extended context");
 		expect(byName["skill:reviewer"].description).toBe("Review code");

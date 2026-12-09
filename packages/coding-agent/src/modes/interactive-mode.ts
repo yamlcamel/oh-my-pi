@@ -463,7 +463,6 @@ import {
 	type WorkingSpec,
 } from "../ui/dock";
 import { markdownFenceFor } from "@oh-my-pi/pi-utils/template";
-import { CodexResetFireworks, FIREWORKS_SHEET } from "../ui/overlays/panels/codex-reset-fireworks";
 import { ErrorBanner, type ErrorBannerAction } from "../ui/overlays/panels/error-banner";
 import { PlanReview, planReviewSheet } from "../ui/overlays/panels/plan-review";
 import { SpotlightSheet, spotlightOverlay } from "../ui/overlays/panels/spotlight-sheet";
@@ -1431,7 +1430,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	readonly lspServers: LspStartupServerInfo[] | undefined = undefined;
 	mcpManager?: MCPManager;
 	readonly #toolUiContextSetter: (uiContext: ExtensionUIContext, hasUI: boolean) => void;
-	#fireworks: OverlayHandle | undefined;
 	readonly #btwController: BtwController;
 	readonly #tanCommandController: TanCommandController;
 	readonly #omfgController: OmfgController;
@@ -1735,18 +1733,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			...(startupContext ? { startupContext } : {}),
 		});
 		this.statusLine.onPullRequest = pr => setTerminalTitlePullRequest(pr?.number);
-		this.statusLine.onResetExpiryNotice = notice => this.showWarning(notice);
 		this.statusLine.setAutoCompactEnabled(session.autoCompactionEnabled);
-		this.statusLine.onCodexResetFireworks = event => {
-			if (this.#fireworks) return;
-			const startedAt = Date.now();
-			this.#fireworks = showSheet(
-				this.shell,
-				FIREWORKS_SHEET,
-				() => jsx(CodexResetFireworks, { event, startedAt, onClose: () => this.#fireworks?.close() }),
-				{ onClose: () => (this.#fireworks = undefined) },
-			);
-		};
 
 		this.#working = new WorkingRows({
 			status: this.hud.status,
@@ -6185,7 +6172,6 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#agentRegistryUnsubscribe = undefined;
 		this.#agentRegistrySubscriptionTarget = undefined;
 		this.#eventController.dispose();
-		this.#fireworks?.close();
 		this.statusLine.dispose();
 		this.unsubscribe?.();
 		this.#cleanupUnsubscribe?.();
@@ -7470,10 +7456,6 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	showSessionPinSelector(): Promise<void> {
 		return this.#selectorController.showSessionPinSelector();
-	}
-
-	showResetUsageSelector(): Promise<void> {
-		return this.#selectorController.showResetUsageSelector();
 	}
 
 	async showProviderSetup(): Promise<void> {

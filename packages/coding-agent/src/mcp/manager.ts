@@ -222,8 +222,6 @@ export interface MCPLoadResult {
 	errors: Map<string, string>;
 	/** Connected server names */
 	connectedServers: string[];
-	/** Extracted Exa API keys from filtered MCP servers */
-	exaApiKeys: string[];
 }
 
 /** Readiness of configured MCP servers after the initial tool handshake. */
@@ -240,8 +238,6 @@ export interface MCPStartupStatus {
 export interface MCPDiscoverOptions {
 	/** Whether to load project-level config (default: true) */
 	enableProjectConfig?: boolean;
-	/** Whether to filter out Exa MCP servers (default: true) */
-	filterExa?: boolean;
 	/** Whether to filter out browser MCP servers when the built-in browser capability is enabled (default: false) */
 	filterBrowser?: boolean;
 	/** Session-local extension roots for post-startup rediscovery (explicit + mode + configured). */
@@ -902,7 +898,6 @@ export class MCPManager implements MCPManagerApi {
 		try {
 			loadedConfigs = await this.#discoverConfigs({
 				enableProjectConfig: options?.enableProjectConfig,
-				filterExa: options?.filterExa,
 				filterBrowser: options?.filterBrowser,
 				extensionRoots: options?.extensionRoots,
 				builtinTransforms: options?.builtinTransforms,
@@ -915,16 +910,14 @@ export class MCPManager implements MCPManagerApi {
 			this.#emitConnectionStatus({ type: "failed", serverName: ".mcp.json", error: message });
 			throw error;
 		}
-		const { configs, exaApiKeys, sources } = loadedConfigs;
-		const result = await this.connectServers(
+		const { configs, sources } = loadedConfigs;
+		return await this.connectServers(
 			await this.#withMounts(configs),
 			sources,
 			options?.onStatus,
 			options?.startupTimeoutMs,
 			options?.startup,
 		);
-		result.exaApiKeys = exaApiKeys;
-		return result;
 	}
 
 	/**
@@ -989,7 +982,6 @@ export class MCPManager implements MCPManagerApi {
 		this.#discoverOptions = { ...options, enableProjectConfig: enabled };
 		const loaded = await this.#discoverConfigs({
 			enableProjectConfig: enabled,
-			filterExa: options.filterExa,
 			filterBrowser: options.filterBrowser,
 			extensionRoots: options.extensionRoots,
 			builtinTransforms: options.builtinTransforms,
@@ -1026,7 +1018,6 @@ export class MCPManager implements MCPManagerApi {
 		const options = this.#discoverOptions;
 		const loaded = await this.#discoverConfigs({
 			enableProjectConfig: options?.enableProjectConfig,
-			filterExa: options?.filterExa,
 			filterBrowser: false,
 			extensionRoots: options?.extensionRoots,
 			builtinTransforms: options?.builtinTransforms,
@@ -1319,7 +1310,6 @@ export class MCPManager implements MCPManagerApi {
 			tools: this.getTools(),
 			errors,
 			connectedServers: Array.from(connectedServers),
-			exaApiKeys: [], // Will be populated by discoverAndConnect
 		};
 	}
 
@@ -1909,7 +1899,6 @@ export class MCPManager implements MCPManagerApi {
 		const options = this.#discoverOptions;
 		const loaded = await this.loadConfigs(this.cwd, {
 			enableProjectConfig: options?.enableProjectConfig,
-			filterExa: false,
 			filterBrowser: false,
 			extensionRoots: options?.extensionRoots,
 			builtinTransforms: options?.builtinTransforms,

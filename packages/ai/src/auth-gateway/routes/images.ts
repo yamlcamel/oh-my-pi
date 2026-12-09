@@ -7,12 +7,7 @@ import { codedErrorResponse, gatewayResponseHeaders, json, mirrorRequestAbort, r
 import { abortedResponse, gatewayFailureResponse, logGatewayRequest, resolveRouteCredential } from "./gateway-request";
 
 function isGatewayImageApi(api: string): boolean {
-	return (
-		api === "openai-images" ||
-		api === "openrouter-images" ||
-		api === "google-generative-ai" ||
-		api === "factory-droid-agent"
-	);
+	return api === "openai-images" || api === "factory-droid-agent";
 }
 
 async function handleImages(
@@ -51,7 +46,7 @@ async function handleImages(
 	if (!model) {
 		return codedErrorResponse(404, "invalid_request_error", `Unknown model: ${parsed.modelId}`);
 	}
-	if (model.api === "openai-responses" || model.api === "openai-codex-responses") {
+	if (model.api === "openai-responses") {
 		return codedErrorResponse(
 			400,
 			"invalid_request_error",

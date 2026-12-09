@@ -55,8 +55,8 @@ function assistant(overrides: Partial<AssistantMessage> = {}): AssistantMessage 
 		role: "assistant",
 		content: [{ type: "text", text: "Done." }],
 		api: "anthropic-messages",
-		provider: "anthropic",
-		model: "claude-sonnet-4-5",
+		provider: "github-copilot",
+		model: "claude-sonnet-4.5",
 		stopReason: "stop",
 		usage: usage(0),
 		timestamp: Date.now(),
@@ -115,7 +115,7 @@ describe("AgentSession auto-compaction progress guard", () => {
 
 	beforeAll(async () => {
 		authStorage = await AuthStorage.create(":memory:");
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -147,8 +147,8 @@ describe("AgentSession auto-compaction progress guard", () => {
 			},
 			emitBeforeAgentStart: async () => undefined,
 		};
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!bundled) throw new Error("Expected built-in anthropic model to exist");
+		const bundled = getBundledModel("github-copilot", "claude-sonnet-4.5");
+		if (!bundled) throw new Error("Expected built-in model to exist");
 		// Pin window/output: every usage figure below is tuned to a 200k/64k threshold.
 		const model = { ...bundled, contextWindow: 200_000, maxTokens: 64_000 };
 		const agent = new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } });

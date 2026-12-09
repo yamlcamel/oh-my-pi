@@ -80,11 +80,11 @@ describe("auth-gateway stdio transport", () => {
 		]);
 	});
 
-	it("serves Apple chat without a stored credential while rejecting credential-required providers", async () => {
-		const apple = createMockModel({ provider: "apple", id: "on-device", responses: [{ content: ["ok"] }] });
+	it("serves a keyless local model without a stored credential while rejecting credential-required providers", async () => {
+		const local = createMockModel({ provider: "local", id: "on-device", responses: [{ content: ["ok"] }] });
 		// Unregistered provider: no env-var fallback, so a host `~/.env` key cannot satisfy it.
 		const required = createMockModel({ provider: "keyed-test", id: "missing-key" });
-		const output = await serveChat({ "apple/on-device": apple, "keyed-test/missing-key": required }, {});
+		const output = await serveChat({ "local/on-device": local, "keyed-test/missing-key": required }, {});
 		expect(output).toContainEqual(
 			expect.objectContaining({
 				id: 0,

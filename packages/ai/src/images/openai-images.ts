@@ -1,6 +1,5 @@
 import type { Model } from "@oh-my-pi/pi-catalog/types";
 import * as AIError from "../error";
-import { resolveXaiBaseUrl } from "../providers/xai-base-url";
 import {
 	decodeImageResponse,
 	imageBaseUrl,
@@ -11,12 +10,6 @@ import {
 	validateImageInput,
 } from "./shared";
 import type { ImageGenerationOptions, ImageGenerationRequest, ImageGenerationResult } from "./types";
-
-export const XAI_MAX_EDIT_IMAGES = 3;
-
-export function resolveXAIResolution(imageSize?: string): "1k" | "2k" {
-	return !imageSize || imageSize === "1024x1024" ? "1k" : "2k";
-}
 
 export async function generateOpenAIImage(
 	model: Model,
@@ -29,42 +22,21 @@ export async function generateOpenAIImage(
 	const wireModelId = model.requestModelId ?? model.id;
 	// Hand-built image models (SDK callers, tests) may skip `buildModel` and carry no identity.
 	const isGptImage = model.identity?.family === "gpt-image";
-	const isXAI = model.provider === "xai" || model.provider === "xai-oauth";
 	// Provider-specific body params (e.g. `watermark: false` for SenseNova) ride the
 	// same `compat.extraBody` knob chat transports honor.
 	// Hand-built models may carry no resolved compat.
 	const extraBody = (model as Model<"openai-images">).compat?.extraBody;
 	const generationBody: Record<string, unknown> = {
-		...(isXAI
-			? {
-					model: wireModelId,
-					prompt: request.prompt,
-					aspect_ratio: request.aspectRatio ?? "1:1",
-					resolution: resolveXAIResolution(request.imageSize),
-					n: count,
-					...(isGptImage ? {} : { response_format: "b64_json" }),
-				}
-			: {
-					model: wireModelId,
-					prompt: request.prompt,
-					n: count,
-					...(isGptImage ? {} : { response_format: "b64_json" }),
-					...(size ? { size } : {}),
-				}),
+		model: wireModelId,
+		prompt: request.prompt,
+		n: count,
+		...(isGptImage ? {} : { response_format: "b64_json" }),
+		...(size ? { size } : {}),
 		...extraBody,
 	};
 	const inputImages = request.inputImages ?? [];
-	if (isXAI && inputImages.length > XAI_MAX_EDIT_IMAGES) {
-		throw new AIError.ValidationError(
-			`${model.provider} image edits accept up to ${XAI_MAX_EDIT_IMAGES} reference images; got ${inputImages.length}`,
-		);
-	}
 	const baseUrl = imageBaseUrl(model);
-	// xAI resolves the endpoint per bearer: XAI_BASE_URL never receives an xai-oauth OAuth access token.
-	const endpoint = (path: string) =>
-		isXAI
-			? (bearer: string) => `${resolveXaiBaseUrl(model.provider, baseUrl, bearer) ?? baseUrl}${path}`
-			: `${baseUrl}${path}`;
+	const endpoint = (path: string) => `${baseUrl}${path}`;
 	let response: unknown;
 	if (inputImages.length === 0) {
 		response = await postJson({
@@ -79,15 +51,10 @@ export async function generateOpenAIImage(
 		// Data URLs copy every multi-MB reference, so only the JSON routes build
 		// them; OpenAI's multipart edit sends raw bytes and needs them only for
 		// the 404 fallback.
-		const buildEditBody = (): Record<string, unknown> => {
-			if (!isXAI) {
-				return { ...generationBody, images: inputImages.map(image => ({ image_url: toDataUrl(image) })) };
-			}
-			const references = inputImages.map(image => ({ type: "image_url", url: toDataUrl(image) }));
-			return references.length === 1
-				? { ...generationBody, image: references[0] }
-				: { ...generationBody, images: references };
-		};
+		const buildEditBody = (): Record<string, unknown> => ({
+			...generationBody,
+			images: inputImages.map(image => ({ image_url: toDataUrl(image) })),
+		});
 		let editBody: Record<string, unknown> | undefined;
 		try {
 			if (model.provider === "openai") {

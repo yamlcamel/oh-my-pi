@@ -262,15 +262,6 @@ describe("Anthropic prior-turn thinking preservation (#2257, #2265)", () => {
 
 		it.each([
 			["Claude from another provider", { provider: "claude-proxy", model: "claude-opus-4-5" }],
-			// The catalog classes this distill by its Claude teacher, though its id names Gemma.
-			[
-				"a model the catalog classes as Claude",
-				{
-					api: "openai-completions",
-					provider: "nanogpt",
-					model: "Gemma-4-31B-Claude-4.6-Opus-Reasoning-Distilled",
-				},
-			],
 			// An opaque proxy id may serve Claude, so only a known non-Claude class keeps its reasoning.
 			["a model the catalog cannot classify", { provider: "team-proxy", model: "house-default" }],
 		] as const)("drops the reasoning of %s under another credential", (_, source) => {

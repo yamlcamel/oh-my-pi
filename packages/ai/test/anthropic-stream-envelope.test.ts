@@ -39,12 +39,12 @@ import {
 	wholeBlock,
 } from "./helpers/tai10-anthropic";
 
-const umansModel: Model<"anthropic-messages"> = buildModel({
-	id: "umans-kimi-k2.7",
-	name: "Umans Kimi K2.7 Code",
+const nonClaudeModel: Model<"anthropic-messages"> = buildModel({
+	id: "kimi-k2.7",
+	name: "Kimi K2.7",
 	api: "anthropic-messages",
-	provider: "umans",
-	baseUrl: "https://api.code.umans.ai",
+	provider: "anthropic-gateway",
+	baseUrl: "https://gateway.example.test/anthropic",
 	reasoning: true,
 	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -257,53 +257,6 @@ describe("anthropic stream envelope handling", () => {
 		expect(result.responseId).toBe(responseId);
 		expect(result.usage.output).toBe(outputTokens);
 		expect(contentOf(result)).toEqual([{ type: "text", text: "hello" }]);
-	});
-
-	it.each([
-		["_web_search", "web_search"],
-		["__web_search", "_web_search"],
-	])("decodes the escaped Umans tool name %s", async (wireName, name) => {
-		stubCreate(() => [
-			messageStart(),
-			...toolUseBlock(0, "tool_1", wireName, '{"query":"q"}'),
-			...messageEnd("tool_use"),
-		]);
-
-		const { result, count } = await run({}, umansModel);
-
-		expect(count("toolcall_start")).toBe(1);
-		expect(result.stopReason).toBe("toolUse");
-		expect(contentOf(result)).toEqual([{ type: "toolCall", id: "tool_1", name, arguments: { query: "q" } }]);
-	});
-
-	it("ignores Umans gateway web search server blocks and keeps final text", async () => {
-		stubCreate(() => [
-			messageStart(),
-			...wholeBlock(0, { type: "server_tool_use", id: "srv_1", name: "web_search", input: { query: "5+54" } }),
-			...wholeBlock(1, { type: "web_search_tool_result", tool_use_id: "srv_1", content: [] }),
-			...textBlock(2, "59"),
-			...messageEnd(),
-		]);
-
-		const { result, count } = await run({ headers: { "X-Umans-Websearch-Provider": "exa" } }, umansModel);
-
-		expect(count("toolcall_start")).toBe(0);
-		expect(result.stopReason).toBe("stop");
-		expect(contentOf(result)).toEqual([{ type: "text", text: "59" }]);
-	});
-
-	it("passes Umans gateway web search headers to custom clients", async () => {
-		const { client, calls } = fakeClient(() => textEvents("59"));
-		const tools = [{ name: "web_search", description: "Search the web", parameters: queryObjectSchema }];
-
-		const { result } = await run({ client, headers: { "X-Umans-Websearch-Provider": "exa" } }, umansModel, {
-			...context,
-			tools,
-		});
-
-		expect(contentOf(result)).toEqual([{ type: "text", text: "59" }]);
-		expect(calls[0]?.params.tools).toEqual([expect.objectContaining({ name: "web_search" })]);
-		expect(calls[0]?.options?.headers).toEqual({ "X-Umans-Websearch-Provider": "exa" });
 	});
 
 	const webSearchResult: WebSearchToolResultBlockParam = {
@@ -1097,7 +1050,7 @@ describe("anthropic stream envelope handling", () => {
 		it("leaves <think> text untouched for a non-Claude model on the Anthropic API", async () => {
 			const text = "<think>\ncodex inline plan\n</think>\n\nCodex answer";
 			const { client, calls } = refusingClient();
-			const result = await streamAnthropic(umansModel, thinkTextTurn(text), {
+			const result = await streamAnthropic(nonClaudeModel, thinkTextTurn(text), {
 				client,
 				omitDemotedReasoning: true,
 			}).result();

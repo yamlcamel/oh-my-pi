@@ -212,10 +212,10 @@ describe("AgentSession handoff", () => {
 	beforeAll(async () => {
 		sharedDir = TempDir.createSync("pi-handoff-shared-");
 		authStorage = await AuthStorage.create(path.join(sharedDir.path(), "testauth.db"));
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		authStorage.keys.setRuntime("openai", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
-		model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 	});
 
 	afterAll(async () => {

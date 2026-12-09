@@ -25,7 +25,14 @@ import type {
 	UsageScope,
 	UsageWindow,
 } from "@oh-my-pi/pi-ai/usage";
-import * as claudeUsage from "@oh-my-pi/pi-ai/usage/claude";
+
+/** Usage provider stub for the `anthropic` rows; tests replace `fetchUsage` per case. */
+const anthropicUsage: UsageProvider = {
+	id: "anthropic",
+	async fetchUsage() {
+		return null;
+	},
+};
 
 function requireLimit(report: UsageReport, id: string): UsageLimit {
 	const limit = report.limits.find(candidate => candidate.id === id);
@@ -145,7 +152,7 @@ describe("RemoteAuthCredentialStore + AuthStorage integration", () => {
 				testUsageProviders
 					? testUsageProviders.get(provider)
 					: provider === "anthropic"
-						? claudeUsage.claudeUsageProvider
+						? anthropicUsage
 						: undefined,
 		});
 		await serverStorage.credentials.reload();
@@ -990,7 +997,7 @@ describe("RemoteAuthCredentialStore + AuthStorage integration", () => {
 		async provider => {
 			await freshenServerCredential();
 			let calls = 0;
-			const fetchSpy = vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => {
+			const fetchSpy = vi.spyOn(anthropicUsage, "fetchUsage").mockImplementation(async () => {
 				calls += 1;
 				if (calls > 1) return null;
 				return report("anthropic", { accountId: "account-1", email: "a@example.com" }, [limit("anthropic:5h", 80)]);

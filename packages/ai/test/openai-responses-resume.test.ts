@@ -6,7 +6,7 @@ import {
 } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { configureProviderStoreResponses } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
 import type { AssistantMessageEvent, Context, FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { type ResponsesWireEvent, sse, textEvents } from "./fixtures/openai-responses-server";
 import { withEnv } from "./helpers";
 import { scriptedFetch, type WireItem } from "./helpers/tai4";
@@ -14,11 +14,21 @@ import { scriptedFetch, type WireItem } from "./helpers/tai4";
 const SOCKET_CLOSE =
 	"The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()";
 
-/** The shipped bundled rows: resume must work on the first request, before any discovery. */
-function bundledModel(provider: "muse-code" | "openai"): Model<"openai-responses"> {
-	const model = getBundledModel<"openai-responses">(provider, provider === "muse-code" ? "muse-spark-1.3" : "gpt-5");
-	if (model?.api !== "openai-responses") throw new Error(`Expected bundled ${provider} Responses model`);
-	return model;
+/** A Responses host that stores runs server-side, or the official OpenAI endpoint. */
+function bundledModel(provider: "store-host" | "openai"): Model<"openai-responses"> {
+	const model = buildModel({
+		id: provider === "store-host" ? "store-model" : "gpt-5",
+		name: provider === "store-host" ? "Store Model" : "GPT-5",
+		api: "openai-responses",
+		provider,
+		baseUrl: provider === "store-host" ? "https://store-host.example/v1" : "https://api.openai.com/v1",
+		reasoning: true,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 400_000,
+		maxTokens: 128_000,
+	});
+	return provider === "store-host" ? { ...model, compat: { ...model.compat, storeResponses: true } } : model;
 }
 
 interface DropOptions {
@@ -91,7 +101,7 @@ const noWait = async (): Promise<void> => {};
  * last repeats; default: the completed result). Returns the result, events, and request log.
  */
 async function runDrop(
-	provider: "muse-code" | "openai",
+	provider: "store-host" | "openai",
 	options: Partial<OpenAIResponsesOptions> & DropOptions & { polls?: ReadonlyArray<() => Response> } = {},
 ) {
 	const responseId = "resp_resume";
@@ -125,10 +135,10 @@ afterEach(() => {
 });
 
 describe("openai-responses socket-drop resume", () => {
-	it("adopts the stored result on the bundled muse-code model instead of replaying the turn", async () => {
+	it("adopts the stored result on a storing host instead of replaying the turn", async () => {
 		// The run keeps going server-side after the socket dies: an in-flight 404 first, then
 		// the finished result. The turn adopts it with one POST.
-		const { result, events, postBodies, gets } = await runDrop("muse-code", {
+		const { result, events, postBodies, gets } = await runDrop("store-host", {
 			storeResponses: true,
 			completedReasoning: true,
 			polls: [status(404), ok(completedResult("resp_resume"))],
@@ -136,7 +146,7 @@ describe("openai-responses socket-drop resume", () => {
 
 		expect(postBodies).toEqual([expect.objectContaining({ store: true })]);
 		expect(result).toMatchObject({ stopReason: "stop", responseId: "resp_resume" });
-		expect(gets).toEqual(Array(2).fill("https://api.meta.ai/v1/responses/resp_resume"));
+		expect(gets).toEqual(Array(2).fill("https://store-host.example/v1/responses/resp_resume"));
 		expect(result.content).toContainEqual(
 			expect.objectContaining({ type: "thinking", thinking: expect.stringContaining("full resumed plan") }),
 		);
@@ -159,7 +169,7 @@ describe("openai-responses socket-drop resume", () => {
 		["once answer text already reached the client", { committedText: "draft" }, 0],
 		["when the stored result is definitively rejected", { polls: [status(403)] }, 1],
 	] as const)("keeps the socket failure and the dead partial %s", async (_label, options, getCount) => {
-		const { result, postBodies, gets } = await runDrop("muse-code", { storeResponses: true, ...options });
+		const { result, postBodies, gets } = await runDrop("store-host", { storeResponses: true, ...options });
 		expect(result.stopReason).toBe("error");
 		expect(result.errorMessage).toMatch(/socket connection was closed/);
 		expect(postBodies).toHaveLength(1);
@@ -188,10 +198,10 @@ describe("openai-responses socket-drop resume", () => {
 		["lets the option override PI_MUSE_STORE_RESPONSES", "1", undefined, false, false],
 	] as const)("storage %s", async (_label, env, hostDefault, storeResponses, stored) => {
 		// Privacy: storage is opt-in. Off sends `store: false` and skips the resume poll.
-		configureProviderStoreResponses(hostDefault === undefined ? undefined : { "muse-code": hostDefault });
+		configureProviderStoreResponses(hostDefault === undefined ? undefined : { "store-host": hostDefault });
 		try {
 			await withEnv({ PI_MUSE_STORE_RESPONSES: env }, async () => {
-				const { result, postBodies, gets } = await runDrop("muse-code", { storeResponses });
+				const { result, postBodies, gets } = await runDrop("store-host", { storeResponses });
 				expect(postBodies[0]).toMatchObject({ store: stored });
 				expect(result.stopReason).toBe(stored ? "stop" : "error");
 				expect(gets.length > 0).toBe(stored);
@@ -212,7 +222,7 @@ describe("openai-responses socket-drop resume", () => {
 				() => sse(textEvents("ok", "resp_optout_1")),
 				() => sse(textEvents("ok", "resp_optout_2")),
 			);
-			const base = bundledModel("muse-code");
+			const base = bundledModel("store-host");
 			const model: Model<"openai-responses"> = { ...base, compat: { ...base.compat, supportsStrictMode: true } };
 			const parameters = { type: "object", properties: { q: { type: "string" } }, required: ["q"] } as never;
 			const tools: Context["tools"] = [{ name: "lookup", description: "Look something up", parameters }];

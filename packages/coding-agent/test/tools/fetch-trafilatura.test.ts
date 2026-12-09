@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import type { Api, AuthStorage, Model } from "@oh-my-pi/pi-ai";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgRetryFallbackChains } from "@oh-my-pi/pi-coding-agent/session/settings";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { fetchReadUrl } from "@oh-my-pi/pi-coding-agent/tools/fetch";
 import * as reader from "@oh-my-pi/pi-coding-agent/web/read";
 import * as scraperUtils from "@oh-my-pi/pi-coding-agent/web/scrapers/utils";
-import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { mockFetch } from "../helpers/fetch-mock";
 
 const ORIGIN = "https://example.com";
@@ -16,7 +12,7 @@ const typed = (body: string, contentType: string) => new Response(body, { header
 const html = (body: string) => typed(body, "text/html");
 const pdf = () => typed("%PDF-1.4 stub", "application/pdf");
 
-function session(settings = Settings.isolated({ "providers.fetch": "local" })): ToolSession {
+function session(settings = Settings.isolated()): ToolSession {
 	return { cwd: process.cwd(), hasUI: false, settings, getSessionFile: () => null, getSessionSpawns: () => null };
 }
 
@@ -192,11 +188,12 @@ describe("?q= on an http(s) URL", () => {
 	});
 });
 
-describe("URL site handlers use their session settings", () => {
-	const authStorages: AuthStorage[] = [];
+describe("URL site handlers", () => {
 	const YOUTUBE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+	const savedGithubToken = Bun.env.GITHUB_TOKEN;
 	afterEach(() => {
-		for (const authStorage of authStorages.splice(0)) authStorage.close();
+		if (savedGithubToken === undefined) delete Bun.env.GITHUB_TOKEN;
+		else Bun.env.GITHUB_TOKEN = savedGithubToken;
 	});
 
 	function stubReader() {
@@ -210,103 +207,20 @@ describe("URL site handlers use their session settings", () => {
 		}));
 	}
 
-	it("forwards the web model role and its credentials to site handlers, which raw reads disable", async () => {
+	it("passes the GitHub token to site handlers and configures no remote reader; raw reads disable sites", async () => {
 		const readUrlSpy = stubReader();
-		const settings = Settings.isolated();
-		settings.setModelRole("web", "xai/grok-4.7");
-		cfgRetryFallbackChains.set(settings, { web: [] });
-		const authStorage = createInMemoryAuthStorage();
-		authStorages.push(authStorage);
-		authStorage.keys.setRuntime("xai", "test-xai-key");
-		const url = "https://x.com/jack/status/20";
+		Bun.env.GITHUB_TOKEN = "test-github-token";
+		const url = "https://github.com/oven-sh/bun";
 
-		await fetchReadUrl(
-			{ ...session(settings), modelRegistry: new ModelRegistry(authStorage, undefined, { settings }) },
-			{ path: url },
-		);
+		await fetchReadUrl(session(), { path: url });
 
-		expect(readUrlSpy).toHaveBeenCalledWith(
-			url,
-			expect.objectContaining({
-				sites: true,
-				siteCredentials: expect.arrayContaining([{ site: "x", token: "test-xai-key" }]),
-				siteSettings: expect.arrayContaining([{ key: "x.model", value: "grok-4.7" }]),
-			}),
-		);
+		const options = readUrlSpy.mock.calls[0]?.[1];
+		expect(options).toMatchObject({ sites: true, siteCredentials: [{ site: "github", token: "test-github-token" }] });
+		expect(options?.remote).toBeUndefined();
+		expect(options?.preferRemote).toBeUndefined();
+		expect(options?.siteSettings).toBeUndefined();
 
 		await fetchReadUrl(session(), { path: YOUTUBE, raw: true });
 		expect(readUrlSpy).toHaveBeenLastCalledWith(YOUTUBE, expect.objectContaining({ sites: false }));
-	});
-
-	describe("under --offline", () => {
-		const url = "https://x.com/jack/status/20";
-
-		function xaiRegistry(settings: Settings) {
-			settings.setModelRole("web", "xai/grok-4.7");
-			cfgRetryFallbackChains.set(settings, { web: [] });
-			const authStorage = createInMemoryAuthStorage();
-			authStorages.push(authStorage);
-			authStorage.keys.setRuntime("xai", "test-xai-key");
-			return new ModelRegistry(authStorage, undefined, { settings });
-		}
-
-		function offlineSession(settings: Settings, modelRegistry: ModelRegistry, activeModel?: Model<Api>): ToolSession {
-			return { ...session(settings), modelRegistry, getActiveModel: () => activeModel };
-		}
-
-		it("keeps the X URL off an xAI model when the session runs on another provider", async () => {
-			const readUrlSpy = stubReader();
-			const settings = Settings.isolated({ "models.offline": true });
-			const modelRegistry = xaiRegistry(settings);
-			const sessionModel = modelRegistry.find("anthropic", "claude-sonnet-4-5");
-			expect(sessionModel?.provider).toBe("anthropic");
-
-			await fetchReadUrl(offlineSession(settings, modelRegistry, sessionModel), { path: url });
-
-			const options = readUrlSpy.mock.calls[0]?.[1];
-			expect(options?.siteCredentials).not.toContainEqual(expect.objectContaining({ site: "x" }));
-			expect(options?.siteSettings).not.toContainEqual(expect.objectContaining({ key: "x.model" }));
-		});
-
-		it("keeps the X URL off an xAI model when the session has no active model", async () => {
-			const readUrlSpy = stubReader();
-			const settings = Settings.isolated({ "models.offline": true });
-			const modelRegistry = xaiRegistry(settings);
-
-			await fetchReadUrl(offlineSession(settings, modelRegistry), { path: url });
-
-			expect(readUrlSpy.mock.calls[0]?.[1]?.siteCredentials).not.toContainEqual(
-				expect.objectContaining({ site: "x" }),
-			);
-		});
-
-		it("still reads X through xAI when the session itself runs on xai", async () => {
-			const readUrlSpy = stubReader();
-			const settings = Settings.isolated({ "models.offline": true });
-			const modelRegistry = xaiRegistry(settings);
-			const sessionModel = modelRegistry.find("xai", "grok-4.7");
-			expect(sessionModel?.provider).toBe("xai");
-
-			await fetchReadUrl(offlineSession(settings, modelRegistry, sessionModel), { path: url });
-
-			expect(readUrlSpy.mock.calls[0]?.[1]?.siteCredentials).toContainEqual({ site: "x", token: "test-xai-key" });
-		});
-
-		it("skips an xai-oauth model earlier in the web role chain and reads through the session's xai provider", async () => {
-			const readUrlSpy = stubReader();
-			const settings = Settings.isolated({ "models.offline": true });
-			const modelRegistry = xaiRegistry(settings);
-			modelRegistry.authStorage.keys.setRuntime("xai-oauth", "test-oauth-key");
-			settings.setModelRole("web", "xai-oauth/grok-4.7");
-			cfgRetryFallbackChains.set(settings, { web: ["xai/grok-4.7"] });
-			const sessionModel = modelRegistry.find("xai", "grok-4.7");
-			expect(sessionModel?.provider).toBe("xai");
-
-			await fetchReadUrl(offlineSession(settings, modelRegistry, sessionModel), { path: url });
-
-			const options = readUrlSpy.mock.calls[0]?.[1];
-			expect(options?.siteCredentials).toContainEqual({ site: "x", token: "test-xai-key" });
-			expect(options?.siteSettings).toContainEqual({ key: "x.provider", value: "xai" });
-		});
 	});
 });

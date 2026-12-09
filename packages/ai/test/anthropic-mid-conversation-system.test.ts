@@ -98,7 +98,15 @@ it("serializes turn scope separately from output effort and tool removals on Fab
 			toolChanges: [{ type: "tool_removal", name: "write" }],
 		},
 	});
-	const params = convert([user, controlled], { id: "claude-fable-5-1" });
+	const params = convert([user, controlled], {
+		id: "claude-fable-5-1",
+		compat: {
+			supportsMidConversationSystem: true,
+			supportsTurnScopedSystem: true,
+			supportsMidConversationToolChanges: true,
+			supportsPerMessageEffort: true,
+		},
+	});
 	expect(params.slice(1)).toEqual([
 		{
 			role: "system",

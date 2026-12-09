@@ -10,6 +10,7 @@ import type {
 	AssistantMessage,
 	Message,
 	Model,
+	ModelSpec,
 	TextContent,
 	ToolCall,
 	ToolResultMessage,
@@ -17,7 +18,13 @@ import type {
 import { normalizeToolCallId } from "@oh-my-pi/pi-ai/utils";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
-function model<A extends Api>(api: A, provider: string, id: string, baseUrl: string): Model<A> {
+function model<A extends Api>(
+	api: A,
+	provider: string,
+	id: string,
+	baseUrl: string,
+	compat?: ModelSpec<A>["compat"],
+): Model<A> {
 	return buildModel({
 		api,
 		provider,
@@ -29,7 +36,8 @@ function model<A extends Api>(api: A, provider: string, id: string, baseUrl: str
 		maxTokens: 8192,
 		contextWindow: 200_000,
 		reasoning: api !== "openai-completions",
-	});
+		...(compat ? { compat } : {}),
+	} as ModelSpec<A>);
 }
 
 const claude = model("anthropic-messages", "anthropic", "claude-3-5-sonnet-20241022", "https://api.anthropic.com");
@@ -228,18 +236,27 @@ describe("Duplicate Tool Results Regression", () => {
 	});
 
 	it.each([
-		["openai", "gpt-4o-mini", `call_${"a".repeat(35)}`, `call_${"a".repeat(30)}_dup1`],
-		["mistral", "mistral-large-latest", "ABCDEF123", "ABCDEdup1"],
-	])("keeps duplicate ids distinct after %s completions id caps", (provider, modelId, duplicateId, expected) => {
-		const target = model("openai-completions", provider, modelId, `https://api.${provider}.com/v1`);
-		const ids = wireIds(target, [
-			call(duplicateId),
-			result(duplicateId, "first"),
-			call(duplicateId),
-			result(duplicateId, "second"),
-		]);
-		expect(ids).toEqual({ calls: [duplicateId, expected], results: [duplicateId, expected] });
-	});
+		["openai", "gpt-4o-mini", `call_${"a".repeat(35)}`, `call_${"a".repeat(30)}_dup1`, true],
+		["mistral", "mistral-large-latest", "ABCDEF123", "ABCDEdup1", undefined],
+	])(
+		"keeps duplicate ids distinct after %s completions id caps",
+		(provider, modelId, duplicateId, expected, limit) => {
+			const target = model(
+				"openai-completions",
+				provider,
+				modelId,
+				`https://api.${provider}.com/v1`,
+				limit ? { usesOpenAIToolCallIdLimit: limit } : undefined,
+			);
+			const ids = wireIds(target, [
+				call(duplicateId),
+				result(duplicateId, "first"),
+				call(duplicateId),
+				result(duplicateId, "second"),
+			]);
+			expect(ids).toEqual({ calls: [duplicateId, expected], results: [duplicateId, expected] });
+		},
+	);
 });
 
 /**

@@ -1,5 +1,4 @@
 import { expect, it } from "bun:test";
-import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { ResponseInput } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import type { Context, Model } from "@oh-my-pi/pi-ai/types";
@@ -38,14 +37,6 @@ const genericModel = responsesModel({
 	reasoning: false,
 	input: ["text", "image"],
 });
-const codexModel = responsesModel<"openai-codex-responses">({
-	id: "gpt-5.5",
-	api: "openai-codex-responses",
-	provider: "openai-codex",
-	baseUrl: "https://chatgpt.com/backend-api/codex/responses",
-	input: ["text", "image"],
-	compat: { supportsImageDetailOriginal: true },
-});
 
 it.each([
 	[
@@ -58,7 +49,6 @@ it.each([
 				supportsImageDetailOriginal: true,
 			}),
 	],
-	["Codex Responses", () => convertCodexResponsesMessages(codexModel, makeContext(codexModel))],
 ] as Array<[string, () => ResponseInput]>)(
 	"encodes %s parallel tool-result images inside their outputs",
 	(_label, build) => {

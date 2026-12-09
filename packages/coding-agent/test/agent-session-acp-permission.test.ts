@@ -155,7 +155,7 @@ interface SessionOptions {
 
 async function createSession(tools: AgentTool[], options: SessionOptions = {}): Promise<AgentSession> {
 	const mock = options.responses && createMockModel({ responses: options.responses });
-	const model = mock?.model ?? getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = mock?.model ?? getBundledModel("github-copilot", "claude-sonnet-4.5");
 	if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 	const getApiKey = options.getApiKey ?? (() => "test-key");
 	const steeringSignal = options.loopSteeringSignal;

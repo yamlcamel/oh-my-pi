@@ -1,10 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { ValidationError } from "@oh-my-pi/pi-ai/error";
 import type { Api, FetchImpl } from "@oh-my-pi/pi-catalog/types";
-import { generateGoogleImage } from "../src/images/google-generative-ai";
 import { generateOpenAIImage } from "../src/images/openai-images";
 import { generateHostedImage } from "../src/images/openai-hosted";
-import { generateOpenRouterImage } from "../src/images/openrouter-images";
 import type { ImageInput } from "../src/images/types";
 import { testModel } from "./helpers/uai7";
 
@@ -31,20 +29,8 @@ function imageModel<TApi extends Api>(provider: string, id: string, api: TApi, b
 
 const hostedImageModel = imageModel("openai", "gpt-image-1", "openai-responses", "https://openai.test/v1");
 const hostedCarrier = imageModel("openai", "gpt-5.6", "openai-responses", "https://openai.test/v1");
-const openRouterModel = imageModel(
-	"openrouter",
-	"google/gemini-3-pro-image",
-	"openrouter-images",
-	"https://openrouter.test/api/v1",
-);
-const openAICompatibleModel = imageModel("xai", "grok-imagine-image", "openai-images", "https://xai.test/v1");
+const openAICompatibleModel = imageModel("compat-images", "image-model", "openai-images", "https://compat.test/v1");
 const openAIMultipartModel = imageModel("openai", "gpt-image-1", "openai-images", "https://openai.test/v1");
-const geminiModel = imageModel(
-	"google",
-	"gemini-3.1-flash-lite-image",
-	"google-generative-ai",
-	"https://google.test/v1beta",
-);
 
 interface FetchCall {
 	url: string;
@@ -77,26 +63,13 @@ const clients: Array<{
 		assertPayload: (call, input) => expect(hostedUrl(call)).toBe(`${DATA_URL_PREFIX}${input.data}`),
 	},
 	{
-		name: "OpenRouter JSON",
-		dataUrl: true,
-		route: "/images",
-		generate: (request, options) => generateOpenRouterImage(openRouterModel, request, options),
-		assertPayload: (call, input) => {
-			const body = jsonBody(call) as { input_references?: unknown[] };
-			expect(body.input_references?.[0]).toEqual({
-				type: "image_url",
-				image_url: { url: `${DATA_URL_PREFIX}${input.data}` },
-			});
-		},
-	},
-	{
 		name: "OpenAI-compatible JSON edits",
 		dataUrl: true,
 		route: "/images/edits",
 		generate: (request, options) => generateOpenAIImage(openAICompatibleModel, request, options),
 		assertPayload: (call, input) => {
-			const body = jsonBody(call) as { image?: unknown };
-			expect(body.image).toEqual({ type: "image_url", url: `${DATA_URL_PREFIX}${input.data}` });
+			const body = jsonBody(call) as { images?: unknown[] };
+			expect(body.images?.[0]).toEqual({ image_url: `${DATA_URL_PREFIX}${input.data}` });
 		},
 	},
 	{
@@ -111,15 +84,6 @@ const clients: Array<{
 			expect(Buffer.from(await image.arrayBuffer())).toEqual(IMAGE_BYTES);
 		},
 	},
-	{
-		name: "Gemini inlineData",
-		route: ":generateContent",
-		generate: (request, options) => generateGoogleImage(geminiModel, request, options),
-		assertPayload: (call, input) => {
-			const body = jsonBody(call) as { contents?: Array<{ parts?: Array<{ inlineData?: ImageInput }> }> };
-			expect(body.contents?.[0]?.parts?.[0]?.inlineData).toEqual(input);
-		},
-	},
 ];
 
 function createFetch(calls: FetchCall[]): FetchImpl {
@@ -129,10 +93,7 @@ function createFetch(calls: FetchCall[]): FetchImpl {
 		if (url.endsWith("/responses")) {
 			return Response.json({ output: [] });
 		}
-		if (url.includes(":generateContent")) {
-			return Response.json({ candidates: [] });
-		}
-		if (url.endsWith("/images/edits") || url.endsWith("/images")) {
+		if (url.endsWith("/images/edits")) {
 			return Response.json({ data: [] });
 		}
 		return new Response("not found", { status: 404 });

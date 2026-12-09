@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
-import {
-	buildTransformedCodexRequestBody,
-	convertCodexResponsesMessages,
-} from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { type OpenAIResponsesOptions, streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
 import {
@@ -33,7 +29,6 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import * as piUtils from "@oh-my-pi/pi-utils";
-import { createCodexModel } from "./helpers";
 
 beforeEach(() => {
 	vi.spyOn(piUtils, "getInstallId").mockReturnValue("00000000-0000-4000-8000-000000000001");
@@ -51,7 +46,7 @@ type Spec = ModelSpec<"openai-responses">;
 type InputOverrides = Partial<BuildResponsesInputOptions<"openai-responses">>;
 type NativeTurnOptions = Partial<Pick<AssistantMessage, "content" | "stopReason" | "providerPayload">> & {
 	incremental?: boolean;
-	provider?: "openai" | "openai-codex" | "github-copilot";
+	provider?: "openai" | "github-copilot";
 	model?: string;
 };
 interface Payload {
@@ -65,15 +60,13 @@ const APPLY_PATCH_OUTPUT = "patch applied";
 const PNG_URL = "data:image/png;base64,ZmFrZQ==";
 const REBUILT = "generic assistant that should be rebuilt";
 const SUMMARY = "summary that should be preserved";
-const DEFAULT_MODEL = { openai: "gpt-5-mini", "openai-codex": "gpt-5.5", "github-copilot": "gpt-5.2" } as const;
+const DEFAULT_MODEL = { openai: "gpt-5-mini", "github-copilot": "gpt-5.2" } as const;
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const zeroUsage = { ...cost, totalTokens: 0, cost: { ...cost, total: 0 } };
 
 const bundled = (provider: GeneratedProvider, id: string): ResponsesModel =>
 	getBundledModel<"openai-responses">(provider, id);
-const gpt5Mini = bundled("openai", "gpt-5-mini");
 const copilot = bundled("github-copilot", "gpt-5.2");
-const xai = bundled("xai-oauth", "grok-4.7");
 
 function customModel(id: string, provider: string, baseUrl: string, extra: Partial<Spec> = {}): ResponsesModel {
 	return buildModel({
@@ -91,7 +84,10 @@ function customModel(id: string, provider: string, baseUrl: string, extra: Parti
 	} satisfies Spec);
 }
 
-const xaiOAuthModel = customModel("grok-build", "xai-oauth", "https://api.x.ai/v1", { input: ["text", "image"] });
+const gpt5Mini = customModel("gpt-5-mini", "openai", "https://api.openai.com/v1", {
+	input: ["text", "image"],
+	applyPatchToolType: "freeform",
+});
 // A self-hosted Responses server that returns reasoning as plaintext `reasoning_text` (no opaque
 // `encrypted_content`) and caches the prompt it rendered, prior-turn thinking included.
 const plaintextReasoningModel = customModel("local-reasoner", "self-hosted", "http://127.0.0.1:8000/v1");
@@ -132,7 +128,7 @@ function assistant(content: AssistantMessage["content"], extra: Partial<Assistan
 function nativeTurn(items: Item[], options: NativeTurnOptions = {}): AssistantMessage {
 	const { incremental = false, provider = "openai", model = DEFAULT_MODEL[provider], ...rest } = options;
 	return assistant([textBlock("ignored")], {
-		api: provider === "openai-codex" ? "openai-codex-responses" : "openai-responses",
+		api: "openai-responses",
 		provider,
 		model,
 		providerPayload: historyPayload(provider, items, incremental),
@@ -343,20 +339,13 @@ describe("OpenAI responses history payload", () => {
 			pending_safety_checks: [],
 		});
 		const context: Context = {
-			messages: [
-				nativeTurn([computer, screenshotOutput("call_stored")], { incremental: true, provider: "openai-codex" }),
-				user("Continue"),
-			],
+			messages: [nativeTurn([computer, screenshotOutput("call_stored")], { incremental: true }), user("Continue")],
 		};
-		const model = { ...createCodexModel("gpt-5.5"), supportsComputerUse: true };
-		const payload = await buildTransformedCodexRequestBody(model, context, undefined);
+		const payload = await capture({ ...gpt5Mini, supportsComputerUse: true }, context);
 		expect(findItem(payload.input, "computer_call")).toMatchObject({ id: "cu_stored", call_id: "call_stored" });
 	});
 
-	const metadataRows = (["openai", "openai-codex"] as const).flatMap(provider =>
-		[false, true].map(snapshot => ({ provider, snapshot })),
-	);
-	it.each(metadataRows)("strips internal metadata ($provider, snapshot=$snapshot)", async ({ provider, snapshot }) => {
+	it.each([false, true])("strips internal metadata (snapshot=%p)", async snapshot => {
 		const message = Object.freeze({
 			type: "message",
 			role: "assistant",
@@ -368,15 +357,12 @@ describe("OpenAI responses history payload", () => {
 		const context: Context = {
 			messages: [
 				snapshot
-					? user("Compacted history", historyPayload(provider, [message], false))
-					: nativeTurn([message], { incremental: true, provider }),
+					? user("Compacted history", historyPayload("openai", [message], false))
+					: nativeTurn([message], { incremental: true }),
 				user("Continue"),
 			],
 		};
-		const payload =
-			provider === "openai-codex"
-				? await buildTransformedCodexRequestBody(createCodexModel("gpt-5.5"), context, undefined)
-				: await capture(gpt5Mini, context);
+		const payload = await capture(gpt5Mini, context);
 		const { internal_chat_message_metadata_passthrough: _internal, ...expected } = message;
 		expect(findItem(payload.input, "message")).toEqual(expected);
 		expect(message.internal_chat_message_metadata_passthrough.content_token_count).toBe(52);
@@ -390,7 +376,7 @@ describe("OpenAI responses history payload", () => {
 		expect(imageDetails(supported)).toEqual(["original", "original"]);
 	});
 
-	it("adapts persisted native and reconstructed apply_patch replay for xai-oauth, keeping OpenAI custom replay", () => {
+	it("keeps OpenAI custom replay for persisted native and reconstructed apply_patch", () => {
 		const patch = { input: EMPTY_PATCH };
 		const call = {
 			type: "toolCall" as const,
@@ -423,15 +409,6 @@ describe("OpenAI responses history payload", () => {
 		};
 		const toolItems = (input: unknown[]) => records(input).filter(item => typeof item.call_id === "string");
 		const callIds = ["call_old", "call_new"];
-		const xaiInput = replay(xaiOAuthModel);
-		expect(toolItems(xaiInput)).toEqual(
-			callIds.flatMap(call_id => [
-				{ type: "function_call", call_id, name: "edit", arguments: JSON.stringify(patch) },
-				{ type: "function_call_output", call_id, output: APPLY_PATCH_OUTPUT },
-			]),
-		);
-		expect(imageDetails(xaiInput)).toEqual(["auto", "auto"]);
-
 		const openaiInput = replay(gpt5Mini);
 		expect(toolItems(openaiInput)).toEqual(
 			callIds.flatMap(call_id => [
@@ -515,7 +492,11 @@ describe("OpenAI responses history payload", () => {
 
 	it("reports the replay decision each request makes through openAIResponsesReplaysNativeHistory", async () => {
 		const observed: Array<{ step: string; reported: boolean; replayed: boolean }> = [];
-		for (const model of [copilot, gpt5Mini, xai, bundled("openrouter", "z-ai/glm-5.3-flash")]) {
+		for (const model of [
+			copilot,
+			gpt5Mini,
+			customModel("z-ai/glm-5.3-flash", "openrouter", "https://openrouter.ai/api/v1"),
+		]) {
 			const context = resumedEncryptedReasoningContext(model);
 			const state: SessionState = new Map();
 			const observe = async (step: string, sessionState: SessionState | undefined) => {
@@ -538,13 +519,12 @@ describe("OpenAI responses history payload", () => {
 			"github-copilot first request",
 			"github-copilot closed",
 			"openai closed",
-			"xai-oauth closed",
 			"openrouter closed",
 		]);
 	});
 
 	it("keeps a closed provider session state cold when a request started before the close succeeds", async () => {
-		const context = resumedEncryptedReasoningContext(xai);
+		const context = resumedEncryptedReasoningContext(gpt5Mini);
 		const state: SessionState = new Map();
 		const requested = Promise.withResolvers<void>();
 		const released = Promise.withResolvers<void>();
@@ -553,7 +533,7 @@ describe("OpenAI responses history payload", () => {
 			{ type: "response.output_item.done", item: { id: "msg_side", ...wireAssistant("side answer") } },
 			{ type: "response.completed", response: { id: "resp_side", status: "completed" } },
 		];
-		const inFlight = streamOpenAIResponses(xai, context, {
+		const inFlight = streamOpenAIResponses(gpt5Mini, context, {
 			apiKey: "test-key",
 			providerSessionState: state,
 			fetch: async () => {
@@ -569,7 +549,7 @@ describe("OpenAI responses history payload", () => {
 		released.resolve();
 		expect((await inFlight).stopReason).toBe("stop");
 
-		expect(hasEncryptedReasoning((await capture(xai, context, state)).input)).toBe(false);
+		expect(hasEncryptedReasoning((await capture(gpt5Mini, context, state)).input)).toBe(false);
 	});
 
 	it("does not warm GitHub Copilot replay when only OpenAI replay state is warmed", async () => {
@@ -709,7 +689,10 @@ describe("OpenAI responses history payload", () => {
 		it.each<{ name: string; model: ResponsesModel; expected: string[] }>([
 			{
 				name: "carries the cold rebuild's reasoning_text for targets that require it",
-				model: bundled("commandcode", "deepseek/deepseek-v4.1-flash"),
+				model: customModel("deepseek/deepseek-v4.1-flash", "commandcode", "https://api.commandcode.ai/v1", {
+					thinking: { mode: "effort", efforts: [Effort.Low, Effort.Medium, Effort.High] },
+					compat: { requiresReasoningContentForAllAssistantTurns: true },
+				}),
 				expected: ["Open a.txt.", "It says A."],
 			},
 			{
@@ -725,83 +708,6 @@ describe("OpenAI responses history payload", () => {
 			expect(reasoningTexts(warmPayload.input)).toEqual(expected);
 			expect(reasoningTexts(cold.input)).toEqual(expected);
 		});
-
-		it("replays encrypted summary items verbatim on OpenRouter tool-call turns", async () => {
-			// OpenRouter requires reasoning on tool-call turns for every reasoning model; an
-			// OpenAI-family item's opaque `encrypted_content` is its reasoning, so the summary must not
-			// be injected as `reasoning_text`.
-			const model = bundled("openrouter", "openai/gpt-5");
-			const reasoningItem = { type: "reasoning", encrypted_content: "enc_blob", summary: summary("Open a.txt.") };
-			const context: Context = {
-				messages: [user("Read a.txt."), readTurn(model, reasoningItem), toolResult("call_a", "read", "A")],
-			};
-			const payload = await capture(model, context, undefined, { reasoning: Effort.Medium });
-			expect(reasoningItems(payload.input)).toEqual([reasoningItem]);
-		});
-
-		it.each(["anthropic/claude-fable-5.2", "anthropic/claude-opus-5.5"])(
-			"does not synthesize or duplicate foreign reasoning items on OpenRouter %s",
-			async id => {
-				// Rebuilt via buildModel (live KDL rules.json) rather than bundled JSON snapshot.
-				const model = buildModel({
-					id,
-					name: id,
-					api: "openrouter",
-					provider: "openrouter",
-					baseUrl: "https://openrouter.ai/api/v1",
-					reasoning: true,
-					input: ["text"],
-					cost,
-					contextWindow: 200_000,
-					maxTokens: 16_000,
-				}) as unknown as ResponsesModel;
-				const structuredNote = "- `src/abi.h:12`: `OvnfsCtrlHdr` is 16 bytes";
-				const foreignWithSpec = assistant(
-					[
-						thinkingBlock(`WHOA!\n${structuredNote}`),
-						{ type: "toolCall", id: "call_spec", name: "read", arguments: { path: "abi.h" } },
-					],
-					{ api: "openrouter", provider: "openrouter", model: "google/gemini-4-neon", stopReason: "toolUse" },
-				);
-				const foreignProseOnly = assistant(
-					[
-						thinkingBlock("Let's check the next file!"),
-						{ type: "toolCall", id: "call_prose", name: "read", arguments: { path: "next.h" } },
-					],
-					{ api: "openrouter", provider: "openrouter", model: "google/gemini-4-neon", stopReason: "toolUse" },
-				);
-				const nativeOwnItem = { type: "reasoning", encrypted_content: "enc_claude_own", summary: [] };
-				const context: Context = {
-					messages: [
-						user("Inspect abi.h"),
-						foreignWithSpec,
-						toolResult("call_spec", "read", "abi.h contents"),
-						foreignProseOnly,
-						toolResult("call_prose", "read", "next.h contents"),
-						readTurn(model, nativeOwnItem),
-						toolResult("call_a", "read", "A"),
-					],
-				};
-
-				const payload = await capture(model, context, undefined, {
-					reasoning: Effort.Medium,
-					relocateDemotedReasoning: true,
-				});
-				// Only the same-model Claude turn's native encrypted reasoning item replays;
-				// zero synthetic "reasoning unavailable" items and zero duplicate foreign reasoning items.
-				expect(reasoningItems(payload.input)).toEqual([nativeOwnItem]);
-				const outputs = (payload.input ?? []).filter(item => item.type === "function_call_output");
-				expect(String(outputs[0]?.output ?? "")).toContain(structuredNote);
-				expect(String(outputs[0]?.output ?? "")).not.toContain("WHOA");
-				expect(String(outputs[1]?.output ?? "")).toBe("next.h contents");
-
-				// Without the opt-in the structured context is left out cleanly.
-				const omitted = await capture(model, context, undefined, { reasoning: Effort.Medium });
-				expect(reasoningItems(omitted.input)).toEqual([nativeOwnItem]);
-				const omittedOutputs = (omitted.input ?? []).filter(item => item.type === "function_call_output");
-				expect(String(omittedOutputs[0]?.output ?? "")).toBe("abi.h contents");
-			},
-		);
 	});
 
 	describe("DeepSeek Responses reasoning_text synthesis", () => {
@@ -810,7 +716,10 @@ describe("OpenAI responses history payload", () => {
 		//   400 The reasoning_text in the thinking mode must be passed back to the API.
 		// Replayed turns that lost their native reasoning (minted by another model before a switch, or
 		// stripped by compaction) get a synthesized item with non-empty `reasoning_text`.
-		const deepseek = bundled("opencode-go", "deepseek-v4-flash");
+		const deepseek = customModel("deepseek-v4-flash", "opencode-go", "https://opencode.ai/zen/go/v1", {
+			thinking: { mode: "effort", efforts: [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh] },
+			compat: { requiresReasoningContentForAllAssistantTurns: true },
+		});
 		const deepseekTurn = (content: AssistantMessage["content"]) => assistant(content, turnOf(deepseek));
 		const xhigh = { reasoning: Effort.XHigh };
 
@@ -961,7 +870,7 @@ describe("OpenAI responses history payload", () => {
 				user("generic user before switch"),
 				nativeTurn([{ type: "reasoning", encrypted_content: "enc_123" }, ...snapshotHistoryItems], {
 					incremental: true,
-					provider: "openai-codex",
+					provider: "openai",
 					content: [textBlock(REBUILT)],
 				}),
 				user("follow-up user"),
@@ -1116,35 +1025,6 @@ describe("OpenAI responses history payload", () => {
 		expect(items).toEqual(stored);
 	});
 
-	it("replays Codex call and message statuses, which GPT-6.2 binds later reasoning to", async () => {
-		// A side request or a reconnect replays the history the chained main turns left on the server;
-		// a call replayed without its status reads as an edited prefix (`prefix_mismatch`).
-		const model = createCodexModel("gpt-6.2-sol");
-		const status = "completed";
-		const items: Item[] = [
-			{ type: "reasoning", id: "rs_1", summary: [], encrypted_content: "enc_1" },
-			{ ...nativeAssistant("Reading the file."), id: "msg_1", phase: "commentary", status },
-			{ type: "function_call", id: "fc_1", call_id: "call_1", name: "read", arguments: '{"path":"a"}', status },
-			{ type: "custom_tool_call", id: "ctc_2", call_id: "call_2", name: "apply_patch", input: EMPTY_PATCH, status },
-		];
-		const context: Context = {
-			messages: [
-				user("start"),
-				nativeTurn(items, { provider: "openai-codex", model: model.id, incremental: true }),
-				toolResult("call_1", "read", "contents"),
-				toolResult("call_2", "edit", APPLY_PATCH_OUTPUT),
-				user("side question"),
-			],
-		};
-		const body = await buildTransformedCodexRequestBody(model, context, undefined);
-		const statuses = records(body.input).flatMap(item => (item.status ? [[item.type, item.status]] : []));
-		expect(statuses).toEqual([
-			["message", status],
-			["function_call", status],
-			["custom_tool_call", status],
-		]);
-	});
-
 	it.each([
 		{ name: "in the same native turn", split: false },
 		{ name: "as a later tool result", split: true },
@@ -1191,7 +1071,8 @@ describe("OpenAI responses history payload", () => {
 					},
 				]
 			: [nativeTurn([...native, screenshotOutput("call_computer")], { model: "gpt-5.4" })];
-		const input = (await capture(bundled("openai", "gpt-5.4"), { messages: [...messages, user("continue")] })).input;
+		const model = customModel("gpt-5.4", "openai", "https://api.openai.com/v1", { supportsComputerUse: true });
+		const input = (await capture(model, { messages: [...messages, user("continue")] })).input;
 		const output = { ...screenshotOutput("call_computer"), ...(split ? { acknowledged_safety_checks: [] } : {}) };
 		expect(input).toEqual([reasoning, computerCall, output, wireUser("continue")]);
 	});
@@ -1275,20 +1156,8 @@ describe("OpenAI responses history payload", () => {
 			["function_call_output", "call_B", undefined],
 		];
 
-		it.each([
-			{ name: "Responses", input: () => responsesInput(gpt5Mini, cutContext()) },
-			{
-				name: "Codex native",
-				input: () => {
-					const model = createCodexModel("gpt-5.1-codex");
-					return convertCodexResponsesMessages(
-						model,
-						cutContext(undefined, { provider: "openai-codex", model: model.id }),
-					);
-				},
-			},
-		])("pairs both synthetic results on $name replay instead of ending on an assistant prefill", ({ input }) => {
-			const items = input();
+		it("pairs both synthetic results on Responses replay instead of ending on an assistant prefill", () => {
+			const items = responsesInput(gpt5Mini, cutContext());
 			expect(listTools(items)).toEqual(pairedCalls);
 			expect(items.at(-1)?.type).toBe("function_call_output");
 		});
@@ -1482,16 +1351,16 @@ describe("OpenAI responses history payload", () => {
 	});
 });
 
-describe("assistant text rewrites reaching Codex native replay", () => {
-	const codexModel = createCodexModel("gpt-5.6-codex");
-	const codexPayload = (items: Item[]) => historyPayload(codexModel.provider, items);
+describe("assistant text rewrites reaching native replay", () => {
+	const nativeModel = gpt5Mini;
+	const nativePayload = (items: Item[]) => historyPayload(nativeModel.provider, items);
 
 	function fixtureMessage(): AssistantMessage {
 		const textSignature = JSON.stringify({ v: 1, id: "msg_fixture", phase: "commentary" });
 		const annotations = [{ type: "url_citation", url: "https://example.test/a" }];
 		return assistant([{ type: "text", text: "original", textSignature }], {
-			...turnOf(codexModel),
-			providerPayload: codexPayload([
+			...turnOf(nativeModel),
+			providerPayload: nativePayload([
 				{ type: "reasoning", id: "rs_fixture", summary: [], encrypted_content: "ENC" },
 				{
 					...nativeAssistant("original"),
@@ -1505,7 +1374,7 @@ describe("assistant text rewrites reaching Codex native replay", () => {
 
 	function replayedOutputTexts(message: AssistantMessage): string[] {
 		const context: Context = { systemPrompt: ["You are a helpful assistant."], messages: [user("hello"), message] };
-		return records(convertCodexResponsesMessages(codexModel, context)).flatMap(item =>
+		return records(responsesInput(nativeModel, context)).flatMap(item =>
 			Array.isArray(item.content)
 				? item.content.flatMap(part =>
 						isRecord(part) && part.type === "output_text" && typeof part.text === "string" ? [part.text] : [],
@@ -1530,7 +1399,7 @@ describe("assistant text rewrites reaching Codex native replay", () => {
 	});
 
 	it("pairs multiple text blocks across message items positionally", () => {
-		const payload = codexPayload([
+		const payload = nativePayload([
 			{ ...nativeAssistant("one"), id: "msg_a" },
 			{ type: "reasoning", id: "rs_b", summary: [] },
 			{ ...nativeAssistant("two"), id: "msg_b" },
@@ -1543,7 +1412,9 @@ describe("assistant text rewrites reaching Codex native replay", () => {
 
 	it("leaves the payload untouched on shape mismatch instead of half-updating", () => {
 		expect(syncOpenAIResponsesHistoryTexts(fixtureMessage().providerPayload, ["a", "b"])).toBeUndefined();
-		const nonList = codexPayload([{ type: "message", id: "msg_x", role: "assistant", content: "suddenly a string" }]);
+		const nonList = nativePayload([
+			{ type: "message", id: "msg_x", role: "assistant", content: "suddenly a string" },
+		]);
 		expect(syncOpenAIResponsesHistoryTexts(nonList, ["a"])).toBeUndefined();
 	});
 });

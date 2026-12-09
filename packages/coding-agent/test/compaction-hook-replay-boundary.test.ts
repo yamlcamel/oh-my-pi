@@ -11,7 +11,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { assistantMsg } from "./utilities";
 
 const authStorage = await AuthStorage.create(":memory:");
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 afterAll(() => authStorage.close());
 
 // A hook-supplied native compaction covering only the history before the kept tail must persist its
@@ -50,7 +50,7 @@ it("persists and returns the boundary a session_before_compact hook reports", as
 	const session = new AgentSession({
 		agent: new Agent({
 			initialState: {
-				model: getBundledModel("anthropic", "claude-sonnet-4-5")!,
+				model: getBundledModel("github-copilot", "claude-sonnet-4.5")!,
 				systemPrompt: ["Test"],
 				tools: [],
 				messages: [],

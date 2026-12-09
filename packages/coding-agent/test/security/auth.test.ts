@@ -9,7 +9,7 @@ import { registerOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import { createBrokerAuthStorage } from "../../src/cli/auth-broker-cli";
-import { createExactSecurityOAuthResolver, createSecurityAuthResolver, selectSecurityAuth } from "../../src/security";
+import { createExactSecurityOAuthResolver, selectSecurityAuth } from "../../src/security";
 import { AuthStorage, SqliteAuthCredentialStore } from "../../src/session/auth-storage";
 
 function bundled(provider: string, id: string) {
@@ -17,8 +17,8 @@ function bundled(provider: string, id: string) {
 	if (!value) throw new Error(`Expected bundled model ${provider}/${id}`);
 	return value;
 }
-const model = () => bundled("openai-codex", "gpt-5.6-sol");
-const ACCOUNT = { provider: "openai-codex", credentialId: 42, accountId: "workspace-a" };
+const model = () => bundled("github-copilot", "gpt-5.6-sol");
+const ACCOUNT = { provider: "github-copilot", credentialId: 42, accountId: "workspace-a" };
 const NO_OAUTH = { oauth: { accounts: vi.fn(() => []) } } as unknown as AuthStorage;
 const unauthorized = Object.assign(new Error("401 invalid_api_key"), { status: 401 });
 
@@ -35,37 +35,14 @@ describe("exact security OAuth resolver", () => {
 			{ credentialId: 42, position: 1, active: false, accountId: "workspace-b" },
 		]);
 		const selected = selectSecurityAuth({ oauth: { accounts } } as unknown as AuthStorage, model(), 42, "session-a");
-		expect(selected).toEqual({ provider: "openai-codex", credentialId: 42, accountId: "workspace-b" });
-		expect(accounts).toHaveBeenCalledWith("openai-codex", "session-a");
+		expect(selected).toEqual({ provider: "github-copilot", credentialId: 42, accountId: "workspace-b" });
+		expect(accounts).toHaveBeenCalledWith("github-copilot", "session-a");
 	});
 
-	test("plans provider-owned authentication for recognized Bedrock routes and rejects other routes", () => {
-		for (const [provider, modelId, api] of [
-			["amazon-bedrock", "us.anthropic.claude-opus-4-8", "bedrock-converse-stream"],
-			["bedrock-mantle", "openai.gpt-5.6-terra", "openai-responses"],
-		] as const) {
-			expect(selectSecurityAuth(NO_OAUTH, bundled(provider, modelId))).toEqual({ provider, api });
-		}
+	test("requires a stored OAuth account for routes without provider authentication", () => {
 		expect(() => selectSecurityAuth(NO_OAUTH, { provider: "openai", api: "openai-responses" })).toThrow(
 			"require a stored OAuth account",
 		);
-		expect(() => selectSecurityAuth(NO_OAUTH, { provider: "amazon-bedrock", api: "openai-responses" })).toThrow(
-			"do not support provider authentication",
-		);
-	});
-
-	test("provider-owned resolver stays within the pinned provider and API", () => {
-		const bedrockModel = bundled("amazon-bedrock", "us.anthropic.claude-opus-4-8");
-		const providerResolver = vi.fn(() => "provider-owned");
-		const resolver = createSecurityAuthResolver({
-			authStorage: {} as unknown as AuthStorage,
-			auth: { provider: bedrockModel.provider, api: bedrockModel.api },
-			providerResolver,
-		});
-		expect(resolver(bedrockModel)).toBe("provider-owned");
-		expect(() => resolver(bundled("bedrock-mantle", "openai.gpt-5.6-terra"))).toThrow("provider mismatch");
-		expect(() => resolver({ ...bedrockModel, api: "openai-responses" })).toThrow("API mismatch");
-		expect(providerResolver).toHaveBeenCalledTimes(1);
 	});
 
 	test("resolves and refreshes only the pinned durable row, never crossing its provider", async () => {

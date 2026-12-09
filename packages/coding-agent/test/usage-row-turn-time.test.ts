@@ -218,7 +218,7 @@ describe("AgentSession synthetic follow-up marking", () => {
 	beforeAll(() => {
 		dir = TempDir.createSync("pi-turn-time-");
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, dir.join("models.yml"));
 	});
 	afterAll(async () => {
@@ -227,7 +227,7 @@ describe("AgentSession synthetic follow-up marking", () => {
 	});
 
 	function createSession(delay = 0) {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 		const mock = createMockModel({
 			handler: async () => {
 				if (delay) await Bun.sleep(delay);

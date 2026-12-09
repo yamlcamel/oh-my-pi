@@ -11,7 +11,6 @@ import type {
 } from "@oh-my-pi/pi-ai";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import toolResultNote from "../src/prompts/system/snapcompact-toolresult-note.md" with { type: "text" };
 import {
 	estimateInlineSavings,
@@ -84,6 +83,8 @@ function makeModel(
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 200_000,
 		maxTokens: 8_192,
+		// The default Anthropic Messages host takes 90 images per request; other providers keep the fallback budget.
+		...(overrides.provider === undefined ? { imageCountBudget: 90 } : {}),
 	});
 }
 
@@ -195,8 +196,21 @@ describe("SnapcompactInlineTransformer", () => {
 		const sink = () => {
 			sinkCalls++;
 		};
-		// Fireworks declares image input, but the Chat Completions guard replaces every image with a placeholder.
-		for (const model of [makeModel({ input: ["text"] }), getBundledModel("fireworks", "deepseek-v4-flash")]) {
+		// This host declares image input, but the Chat Completions guard replaces every image with a placeholder.
+		const strippingModel = buildModel({
+			id: "image-stripping-model",
+			name: "Image stripping model",
+			api: "openai-completions",
+			provider: "chat-host",
+			baseUrl: "https://example.invalid/v1",
+			reasoning: false,
+			input: ["text", "image"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 200_000,
+			maxTokens: 8_192,
+			compat: { stripImageInput: true },
+		});
+		for (const model of [makeModel({ input: ["text"] }), strippingModel]) {
 			const context = makeContext();
 			expect(await transformer(EVERYTHING, sink).transform(context, model)).toBe(context);
 			const estimated = await estimate(withTestShape(EVERYTHING), model, context);

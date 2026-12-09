@@ -117,7 +117,7 @@ let gate = Promise.withResolvers<void>();
 let gateOpen = false;
 
 async function makeSession(id: string, gated: boolean, options: AgentsProbeOpenOptions = {}): Promise<AgentSession> {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 	if (!model) throw new Error("bundled model missing");
 	const mock = createMockModel({
 		handler: async () => {
@@ -135,7 +135,7 @@ async function makeSession(id: string, gated: boolean, options: AgentsProbeOpenO
 		},
 	});
 	const authStorage = await AuthStorage.create(":memory:");
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const session = new AgentSession({
 		agent,
 		sessionManager: options.sessionDir

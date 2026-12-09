@@ -1,12 +1,8 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { createAuthGatewayRouter } from "@oh-my-pi/pi-ai/auth-gateway";
 import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
-import { clearGitLabDuoDirectAccessCache } from "@oh-my-pi/pi-ai/providers/gitlab-duo";
-import { getGitLabDuoModels } from "@oh-my-pi/pi-catalog/provider-models";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { Api, Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { withOfficialAnthropicEndpoint } from "./helpers";
 import {
 	anthropicChunks,
@@ -24,10 +20,6 @@ const CONTEXT: Context = {
 };
 
 const STUB = "x";
-
-afterEach(() => {
-	clearGitLabDuoDirectAccessCache();
-});
 
 async function routeGatewayRequest(
 	model: Model<Api>,
@@ -60,16 +52,12 @@ async function routeGatewayRequest(
 	}
 }
 
-async function projected(model: Model<Api>, chunks: string[], options: SimpleStreamOptions, duo = false) {
+async function projected(model: Model<Api>, chunks: string[], options: SimpleStreamOptions) {
 	const requests: CapturedRequest[] = [];
-	const capture = captureFetch(requests, chunks);
 	await streamSimple(model, CONTEXT, {
 		apiKey: STUB,
 		...options,
-		fetch: async (input, init) =>
-			duo && String(input).includes("/direct_access")
-				? Response.json({ token: STUB, headers: {} })
-				: capture(input, init),
+		fetch: captureFetch(requests, chunks),
 	}).result();
 	expect(requests).toHaveLength(1);
 	return requests[0]!.body;
@@ -148,18 +136,6 @@ describe("simple request stopSequences and frequencyPenalty projection", () => {
 			"END",
 		],
 		[
-			"xAI reasoning",
-			testModel({
-				id: "grok-3-mini",
-				api: "openai-completions",
-				provider: "xai",
-				baseUrl: "https://api.x.ai/v1",
-				reasoning: true,
-				contextWindow: 131_072,
-			}),
-			undefined,
-		],
-		[
 			"OpenAI Responses",
 			testModel({
 				id: "gpt-4o-mini",
@@ -177,50 +153,5 @@ describe("simple request stopSequences and frequencyPenalty projection", () => {
 		if (stop) expect(body.stop).toBe(stop);
 		else expect(body).not.toHaveProperty("stop");
 		expect(body).not.toHaveProperty("frequency_penalty");
-	});
-
-	it.each(["openai", "anthropic"] as const)(
-		"projects stop and frequency penalty through the Synthetic %s shim",
-		async syntheticApiFormat => {
-			const model = testModel({
-				id: "Qwen/Qwen3-32B",
-				api: "openai-completions",
-				provider: "synthetic",
-				baseUrl: "https://api.synthetic.new/openai/v1",
-				contextWindow: 32_768,
-			});
-			const chunks = syntheticApiFormat === "openai" ? completionsChunks("ok", model.id) : anthropicChunks("ok");
-			const body = await projected(model, chunks, {
-				syntheticApiFormat,
-				stopSequences: ["END"],
-				frequencyPenalty: 0.4,
-			});
-			if (syntheticApiFormat === "openai") expect(body).toMatchObject({ stop: "END", frequency_penalty: 0.4 });
-			else {
-				expect(body.stop_sequences).toEqual(["END"]);
-				expect(body).not.toHaveProperty("frequency_penalty");
-			}
-		},
-	);
-
-	it("projects stop and frequency penalty through the GitLab Duo simple dispatcher", async () => {
-		const duoModels = getGitLabDuoModels();
-		const anthropic = duoModels.find(candidate => candidate.id === "duo-chat-sonnet-4-5");
-		const completionsBase = duoModels.find(candidate => candidate.id === "duo-chat-gpt-5-1");
-		if (!anthropic || !completionsBase) throw new Error("missing GitLab Duo fixture models");
-		const completions = buildModel({
-			...completionsBase,
-			compat: { supportsSamplingParams: true },
-		} as ModelSpec<"openai-completions">);
-		const stopSequences = ["HALT"];
-		const messages = await projected(anthropic, anthropicChunks("ok"), { stopSequences }, true);
-		expect(messages.stop_sequences).toEqual(["HALT"]);
-		const chat = await projected(
-			completions,
-			completionsChunks("ok", "gpt-5.1-2025-11-13"),
-			{ stopSequences, frequencyPenalty: 0.5 },
-			true,
-		);
-		expect(chat).toMatchObject({ stop: "HALT", frequency_penalty: 0.5 });
 	});
 });

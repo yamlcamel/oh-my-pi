@@ -54,7 +54,7 @@ async function startupToolNames(argv: string[], settings: Readonly<Record<string
 		const { session } = await createAgentSession({
 			...options,
 			agentDir: agentDir.path(),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			contextFiles: [],
 			enableMCP: false,
 			skipPythonPreflight: true,

@@ -23,7 +23,7 @@ function makeModel(id: string, metadata: Partial<Pick<Model, "api" | "kind" | "w
 const fixtures = [
 	makeModel("chat"),
 	makeModel("explicit-chat", { kind: "chat" }),
-	makeModel("grounded-chat", { webSearch: "gemini" }),
+	makeModel("grounded-chat", { webSearch: "openai" }),
 	...(["tiny", "image", "search", "tts", "judge"] as const).map(kind => makeModel(kind, { kind })),
 	makeModel("local-dictation", { api: "local-inference", kind: "stt" }),
 	makeModel("cloud-dictation", { api: "openai-transcriptions", kind: "stt" }),

@@ -73,7 +73,7 @@ describe("--no-tools", () => {
 			modelRegistry,
 			sessionManager,
 			settings,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			skills: [],
 			contextFiles: [],
 			promptTemplates: [],

@@ -8,25 +8,16 @@
  * re-pays the rejected round-trip that already taught the lesson.
  */
 import { describe, expect, it, spyOn } from "bun:test";
-import * as path from "node:path";
 import {
 	AUTH_GATEWAY_MAX_SESSION_STATES,
 	AuthGatewaySessionStateStore,
 	type AuthGatewaySessionStateRequest,
 } from "@oh-my-pi/pi-ai/auth-gateway";
-import { type AuthCredentialStore, AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
 import { ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 import type { Context, ProviderSessionState } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { TempDir } from "@oh-my-pi/pi-utils";
-import { withEnv, withOfficialAnthropicEndpoint } from "./helpers";
-import {
-	anthropicChunks,
-	type CapturedRequest,
-	captureFetch,
-	completionsChunks,
-	kimiK3,
-} from "./helpers/factory-droid";
+import { withOfficialAnthropicEndpoint } from "./helpers";
+import { type CapturedRequest, captureFetch, completionsChunks, kimiK3 } from "./helpers/factory-droid";
 import { type Gateway, startGateway, startMockGateway } from "./helpers/tai7";
 
 withOfficialAnthropicEndpoint();
@@ -139,205 +130,7 @@ it.each(["/v1/pi/stream", "/v1/chat/completions"])(
 	},
 );
 
-/** A Claude-shaped 404 or quota rejection the gateway must route around. */
-const anthropicError = (status: number, type: string, message: string, headers: Record<string, string> = {}) =>
-	new Response(JSON.stringify({ type: "error", error: { type, message } }), {
-		status,
-		headers: { "Content-Type": "application/json", ...headers },
-	});
-
 describe("auth-gateway provider session state", () => {
-	it.each([
-		{
-			name: "serves a model 404 on a sibling without invalidating the denied OAuth credential",
-			retryAfterMs: undefined,
-		},
-		{
-			name: "retries a model 404 on a previously tried sibling after its short usage block expires",
-			retryAfterMs: 1_000,
-		},
-	])("$name", async ({ retryAfterMs }) => {
-		await using temp = await TempDir.create("gw-anthropic-model-404-");
-		const store: AuthCredentialStore = await SqliteAuthCredentialStore.open(path.join(temp.path(), "auth.db"));
-		if (!store.listCredentialBlocks) throw new Error("test setup lacks persisted credential blocks");
-		store.markCredentialSuspect = async () => {
-			throw new Error("A model 404 must not mark an OAuth credential suspect");
-		};
-		const suspect = spyOn(store, "markCredentialSuspect");
-		const storage = new AuthStorage(store, { usageProviderResolver: () => undefined });
-		const invalidate = spyOn(storage.limits, "invalidateMatching");
-		const usageLimit = spyOn(storage.limits, "markReached");
-		await storage.credentials.set(
-			"anthropic",
-			["A", "B"].map(suffix => ({
-				type: "oauth" as const,
-				access: `sk-ant-oat01-gateway-${suffix}`,
-				refresh: `test-refresh-${suffix}`,
-				expires: Date.now() + 3_600_000,
-				accountId: `test-account-${suffix}`,
-				orgId: `test-org-${suffix}`,
-				email: `${suffix}@example.test`,
-			})),
-		);
-		const rows = store.listAuthCredentials("anthropic");
-		const model = anthropicModel("claude-mythos-5-2", "http://127.0.0.1:1", false);
-		const captured: CapturedRequest[] = [];
-		let usageLimitedAt = 0;
-		const success = captureFetch(captured, anthropicChunks("ok"));
-		const realFetch = globalThis.fetch;
-		const unexpectedRequests: string[] = [];
-		const network = spyOn(globalThis, "fetch").mockImplementation(
-			Object.assign(
-				async (input: string | URL | Request, init?: RequestInit) => {
-					const url = new URL(input instanceof Request ? input.url : input);
-					if (url.hostname !== "127.0.0.1") {
-						unexpectedRequests.push(url.toString());
-						throw new Error("OAuth refresh and non-loopback network requests are forbidden");
-					}
-					return realFetch(input, init);
-				},
-				{ preconnect: realFetch.preconnect },
-			),
-		);
-		await using gw = await startGateway({
-			storage,
-			models: [model],
-			fetch: async (input, init) => {
-				const response = await success(input, init);
-				if (retryAfterMs !== undefined && captured.length === 1) {
-					usageLimitedAt = Date.now();
-					return anthropicError(
-						429,
-						"rate_limit_error",
-						"This request would exceed your account's monthly spend limit.",
-						{
-							"retry-after-ms": String(retryAfterMs),
-						},
-					);
-				}
-				if (captured.length !== (retryAfterMs === undefined ? 1 : 2)) return response;
-				if (retryAfterMs !== undefined) {
-					const blocks = storage.blocks.list([rows[0]!.id]);
-					expect(blocks).toMatchObject([{ providerKey: "anthropic:oauth", blockScope: "tier:mythos" }]);
-					expect(blocks[0]!.blockedUntilMs).toBeGreaterThanOrEqual(usageLimitedAt + retryAfterMs);
-					expect(blocks[0]!.blockedUntilMs).toBeLessThanOrEqual(Date.now() + retryAfterMs);
-				}
-				return anthropicError(404, "not_found_error", `model: ${model.id}`);
-			},
-		});
-		try {
-			await withEnv({ ANTHROPIC_API_KEY: undefined, ANTHROPIC_OAUTH_TOKEN: undefined }, async () => {
-				const body = await turn(gw, "/v1/messages", {
-					model: model.id,
-					max_tokens: 64,
-					messages: [{ role: "user", content: "hello" }],
-					stream: false,
-				});
-				expect(body).toMatchObject({ content: [{ type: "text", text: "ok" }] });
-			});
-			expect(captured.map(request => [request.headers.authorization, request.body.model])).toEqual(
-				(retryAfterMs === undefined ? ["A", "B"] : ["A", "B", "A"]).map(suffix => [
-					`Bearer sk-ant-oat01-gateway-${suffix}`,
-					model.id,
-				]),
-			);
-			if (retryAfterMs === undefined) {
-				expect(usageLimit).not.toHaveBeenCalled();
-			} else {
-				expect(usageLimit).toHaveBeenCalledTimes(1);
-				expect(usageLimit.mock.calls[0]?.[2]).toMatchObject({
-					retryAfterMs,
-					providerTimed: true,
-					modelId: model.id,
-					apiKey: "sk-ant-oat01-gateway-A",
-				});
-			}
-			const deniedRow = rows[retryAfterMs === undefined ? 0 : 1]!;
-			const checkedRows = retryAfterMs === undefined ? rows : [deniedRow];
-			expect(store.listCredentialBlocks(checkedRows.map(row => row.id))).toMatchObject([
-				{ credentialId: deniedRow.id, providerKey: "anthropic:oauth", blockScope: `model-policy:${model.id}` },
-			]);
-			expect(invalidate).not.toHaveBeenCalled();
-			expect(suspect).not.toHaveBeenCalled();
-			expect(unexpectedRequests).toEqual([]);
-		} finally {
-			network.mockRestore();
-		}
-	});
-
-	// The upstream rejects every `speed: "fast"` request the way the live API
-	// does for an account without the entitlement, so the provider's one-shot
-	// fallback fires; a gateway that retained the lesson never asks again.
-	const pi = (sessionId: string) => (gw: Gateway) =>
-		piTurn(gw, ANTHROPIC_MODEL.id, { sessionId, serviceTier: "priority" });
-	// No session key: the gateway derives the conversation from its history.
-	const chat =
-		(...turns: string[]) =>
-		(gw: Gateway) =>
-			chatTurn(
-				gw,
-				ANTHROPIC_MODEL.id,
-				[
-					{ role: "system", content: "Stay concise." },
-					...turns.map((content, i) => ({ role: i % 2 ? "assistant" : "user", content })),
-				],
-				{ service_tier: "priority" },
-			);
-	const fast = "fast";
-	it.each([
-		{
-			name: "carries a session's learned fast-mode fallback into its next request",
-			steps: [pi("a"), pi("a")],
-			speeds: [fast, undefined, undefined],
-		},
-		{
-			// A different conversation seed derives a different session.
-			name: "carries the learned fallback across requests on the foreign-wire routes",
-			steps: [chat("Hi"), chat("Hi"), chat("Other")],
-			speeds: [fast, undefined, undefined, fast, undefined],
-		},
-		{
-			name: "keeps one session's fallback out of another session's requests",
-			steps: [pi("a"), pi("b")],
-			speeds: [fast, undefined, fast, undefined],
-		},
-		{
-			// A extends its own history; B opened the same way but is a different chat.
-			name: "gives two keyless conversations that share an opening their own retained state",
-			steps: [chat("Hi"), chat("Hi", "ok", "and now about A"), chat("Hi", "ok", "and now about B")],
-			speeds: [fast, undefined, undefined, fast, undefined],
-		},
-		{
-			// Fast mode is an entitlement of the rejected account: a credential
-			// switch re-probes once, not on every later turn.
-			name: "re-probes the account-scoped lesson after the session switches credentials",
-			steps: [
-				pi("a"),
-				pi("a"),
-				async (gw: Gateway) => gw.storage.keys.setRuntime("anthropic", "sk-ant-api-sibling"),
-				pi("a"),
-				pi("a"),
-			],
-			speeds: [fast, undefined, undefined, fast, undefined, undefined],
-		},
-	])("$name", async ({ steps, speeds }) => {
-		const ok = captureFetch([], anthropicChunks("ok"));
-		await using gw = await startGateway({
-			keys: { anthropic: "sk-ant-api-test" },
-			models: [ANTHROPIC_MODEL],
-			upstream: call =>
-				(call.json as { speed?: string }).speed === undefined
-					? ok(call.url, call.init)
-					: anthropicError(
-							400,
-							"invalid_request_error",
-							"speed: this model does not support fast mode for your account",
-						),
-		});
-		for (const step of steps) await step(gw);
-		expect(gw.calls.map(call => (call.json as { speed?: string }).speed)).toEqual([...speeds]);
-	});
-
 	it("re-probes account-scoped state before retrying with a sibling credential", async () => {
 		type AnthropicState = ProviderSessionState & { fastModeDisabled: boolean; strictToolsDisabled: boolean };
 		const observed: Array<{ fastModeDisabled: boolean; strictToolsDisabled: boolean }> = [];

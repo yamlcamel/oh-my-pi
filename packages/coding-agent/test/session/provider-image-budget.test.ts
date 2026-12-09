@@ -13,24 +13,17 @@ import type {
 	UserMessage,
 } from "@oh-my-pi/pi-ai";
 import { emptyUsage } from "@oh-my-pi/pi-ai/images/shared";
-import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { ledgerEntries, planTurn } from "@oh-my-pi/pi-ai/providers/antigravity-cli/reconcile";
 import { streamFactoryDroid } from "@oh-my-pi/pi-ai/providers/factory-droid";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { factoryDroidRegistry } from "@oh-my-pi/pi-catalog/compat/factory-droid";
 import { buildFactoryDroidModel } from "@oh-my-pi/pi-catalog/discovery";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
-import { DEVIN_DEFAULT_BASE_URL } from "@oh-my-pi/pi-catalog/wire/devin";
 import { factoryDroidWireBaseUrl } from "@oh-my-pi/pi-catalog/wire/factory-droid";
-import { decorateContextImages } from "@oh-my-pi/pi-coding-agent/blob-broker/context-images";
 import {
-	capArchiveFrameBytes,
 	clampProviderContextImageBytes,
 	clampProviderContextImages,
 } from "@oh-my-pi/pi-coding-agent/session/provider-image-budget";
 import { isRecord } from "@oh-my-pi/pi-utils";
-import { restoreEnvValue } from "../helpers/settings-test-state";
 
 const SPEC_BASE = {
 	reasoning: true,
@@ -41,39 +34,20 @@ const SPEC_BASE = {
 const testModel = <TApi extends Api>(api: TApi, provider: string, id: string, baseUrl: string, contextWindow: number) =>
 	buildModel<TApi>({ ...SPEC_BASE, id, name: id, api, provider, baseUrl, contextWindow });
 
-const rebase = (model: Model, baseUrl: string) => buildModel({ ...toModelSpec(model), baseUrl });
-const UMANS_MODEL = testModel("anthropic-messages", "umans", "umans-glm-5.2", "https://api.code.umans.ai", 128_000);
-const OPENAI_RESPONSES_MODEL = testModel("openai-responses", "openai", "gpt-5.2", "https://api.openai.com/v1", 400_000);
-const ANTHROPIC_MODEL = testModel(
-	"anthropic-messages",
-	"anthropic",
-	"claude-test",
-	"https://api.anthropic.com",
-	1_000_000,
-);
-const ANTHROPIC_PROXY_MODEL = rebase(ANTHROPIC_MODEL, "https://anthropic-proxy.example.com");
-const CODEX_MODEL = getBundledModel("openai-codex", "gpt-6.1-sol");
-const XAI_MODEL = getBundledModel("xai", "grok-4.7");
-const XAI_OAUTH_MODEL = getBundledModel("xai-oauth", "grok-4.7");
+/** A host with a configured image count budget of 10. */
+const COUNT_CAPPED_MODEL: Model = {
+	...testModel("anthropic-messages", "count-capped", "count-capped-model", "https://api.example.com", 128_000),
+	imageCountBudget: 10,
+};
+/** A Responses host with a configured image count budget of 200. */
+const OPENAI_RESPONSES_MODEL: Model = {
+	...testModel("openai-responses", "responses-host", "gpt-5.2", "https://api.example.com/v1", 400_000),
+	imageCountBudget: 200,
+};
 const CURSOR_CLAUDE_MODEL = getBundledModel("cursor", "claude-opus-5-high");
 const CURSOR_GPT_MODEL = getBundledModel("cursor", "gpt-5.5");
-const DEEPSEEK_MODEL = getBundledModel("deepseek", "deepseek-flash");
-const MINIMAX_M4_MODEL = getBundledModel("minimax", "MiniMax-M4");
-const MINIMAX_CN_M4_MODEL = getBundledModel("minimax-cn", "MiniMax-M4");
-const GOOGLE_AI_ULTRA_MODEL = getBundledModel("google-ai-ultra", "gemini-4-neon");
-const OPENROUTER_MUSE_MODEL = testModel(
-	"openrouter",
-	"openrouter",
-	"meta/muse-spark-1.3",
-	"https://openrouter.ai/api/v1",
-	1_048_576,
-);
 const factoryDroidModel = (baseUrl: string) =>
 	testModel("factory-droid-agent", "factory-droid", "claude-haiku-4-5-20251001", baseUrl, 200_000);
-const devinModel = (id: string, baseUrl = DEVIN_DEFAULT_BASE_URL) =>
-	testModel("devin-agent", "devin", id, baseUrl, 1_000_000);
-const DEVIN_GEMINI_MODEL = devinModel("gemini-4-carbon");
-const DEVIN_GATEWAY_GEMINI_MODEL = devinModel("gemini-4-carbon", "https://devin-gateway.example.com");
 const FACTORY_CLAUDE = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
 
 /** A model on Factory Droid's roster, routed on its registry wire. */
@@ -87,10 +61,6 @@ const FACTORY_GPT = factoryModel("gpt-5.6-terra");
 
 // Factory's hosted HTTP routes refuse request bodies over 4,500,000 bytes (HTTP 413).
 const FACTORY_LIMIT = 4_500_000;
-// A base64 character occupies one byte in Anthropic's JSON request body.
-const HALF_ANTHROPIC_IMAGE_BUDGET = "A".repeat(60_000_000);
-// Anthropic's Messages API refuses request bodies over 128 MB (HTTP 413).
-const ANTHROPIC_BODY_LIMIT = 128_000_000;
 // omp's default 500 KiB image resize target, as base64.
 const RESIZED = "A".repeat(Math.ceil((500 * 1024) / 3) * 4);
 const IMAGE_OMITTED = "[image omitted: provider image limit]";
@@ -235,98 +205,31 @@ async function expectFreshSent(model: Model<"factory-droid-agent">, context: Con
 	return body;
 }
 
-/** The Anthropic request body `context` produces on `model`, captured before it is sent. */
-async function anthropicRequestBody(model: Model<"anthropic-messages">, context: Context): Promise<string> {
-	const { promise, resolve } = Promise.withResolvers<unknown>();
-	const controller = new AbortController();
-	controller.abort();
-	streamAnthropic(model, context, {
-		apiKey: "sk-ant-api-test",
-		signal: controller.signal,
-		onPayload: payload => resolve(payload),
-	});
-	return JSON.stringify(await promise);
-}
-
 describe("provider context image budgets", () => {
 	it("drops the oldest images above the provider count cap, noting them beside preserved text", () => {
 		const context = ctx(seq(31, i => user([text(`text-${i}`), image(`image-${i}`)], i)));
-		const clamped = clampProviderContextImages(context, UMANS_MODEL);
+		const clamped = clampProviderContextImages(context, COUNT_CAPPED_MODEL);
 		expect(imageData(clamped)).toEqual(seq(10, i => `image-${i + 21}`));
 		expect(textData(clamped)).toEqual(seq(31, i => (i < 21 ? [`text-${i}`, omitted()] : [`text-${i}`])).flat());
 		expect(imageData(context)).toEqual(seq(31, i => `image-${i}`));
 
 		const underCap = ctx([user([text("ok"), ...seq(10, i => image(`image-${i}`))])]);
-		expect(clampProviderContextImages(underCap, UMANS_MODEL)).toBe(underCap);
+		expect(clampProviderContextImages(underCap, COUNT_CAPPED_MODEL)).toBe(underCap);
 	});
 
 	it.each([
-		["the official Anthropic API", ANTHROPIC_MODEL, 600],
-		["an Anthropic proxy", ANTHROPIC_PROXY_MODEL, 90],
-		["the official Codex backend", CODEX_MODEL, 2000],
-		["a Codex proxy", rebase(CODEX_MODEL, "https://codex-proxy.example/backend-api"), 200],
-		["the official Google AI Ultra endpoint", GOOGLE_AI_ULTRA_MODEL, 200],
-		["a Google AI Ultra proxy", rebase(GOOGLE_AI_ULTRA_MODEL, "https://ultra-proxy.example/v1beta"), 5],
-		["Google AI Ultra on another wire", { ...GOOGLE_AI_ULTRA_MODEL, api: "google-generative-ai" }, 5],
-		["xAI", XAI_MODEL, 60],
-		["xAI OAuth", XAI_OAUTH_MODEL, 60],
 		["Claude on Cursor", CURSOR_CLAUDE_MODEL, 20],
 		["GPT on Cursor", CURSOR_GPT_MODEL, 60],
 		["Cursor's default route", getBundledModel("cursor", "default"), 20],
-		["the official DeepSeek API", DEEPSEEK_MODEL, 600],
-		["a DeepSeek proxy", rebase(DEEPSEEK_MODEL, "https://deepseek-proxy.example/v1"), 5],
-		["the official MiniMax API", MINIMAX_M4_MODEL, 200],
-		["MiniMax China via api.minimax.cn", rebase(MINIMAX_CN_M4_MODEL, "https://api.minimax.cn/anthropic"), 200],
-		["a MiniMax proxy", rebase(MINIMAX_M4_MODEL, "https://minimax-proxy.example/anthropic"), 5],
-		["Gemini on Devin", DEVIN_GEMINI_MODEL, 60],
-		["Gemini through a Devin gateway", DEVIN_GATEWAY_GEMINI_MODEL, 40],
-		["Claude on Devin", devinModel("claude-haiku-5-5"), 20],
 	] as const)("keeps the newest images up to the count %s allows", (_label, model, budget) => {
 		const context = ctx(seq(budget + 1, i => user([image(`image-${i}`)], i)));
 		expect(imageData(clampProviderContextImages(context, model))).toEqual(seq(budget, i => `image-${i + 1}`));
 	});
 
-	it("drops the oldest images over DeepSeek's 40 MiB inline-image budget", () => {
-		const fourteenMegabytes = "A".repeat(14_000_000);
-		const context = ctx(seq(3, i => user([text(`image-${i}`), image(fourteenMegabytes)], i)));
-		const clamped = clampProviderContextImageBytes(context, DEEPSEEK_MODEL);
-		expect(imageData(clamped)).toEqual([fourteenMegabytes, fourteenMegabytes]);
-		expect(textData(clamped)).toEqual(["image-0", omitted(), "image-1", "image-2"]);
-	});
-	it("drops the oldest images over Google AI Ultra's 120 MB inline-image budget on its official endpoint only", () => {
-		const fiftyMegabytes = "A".repeat(50_000_000);
-		const context = ctx(seq(3, i => user([text(`image-${i}`), image(fiftyMegabytes)], i)));
-		const clamped = clampProviderContextImageBytes(context, GOOGLE_AI_ULTRA_MODEL);
-		expect(imageData(clamped)).toEqual([fiftyMegabytes, fiftyMegabytes]);
-		expect(textData(clamped)).toEqual(["image-0", omitted(), "image-1", "image-2"]);
-		const proxy = rebase(GOOGLE_AI_ULTRA_MODEL, "https://ultra-proxy.example/v1beta");
-		expect(clampProviderContextImageBytes(context, proxy)).toBe(context);
-		const otherWire = { ...GOOGLE_AI_ULTRA_MODEL, api: "google-generative-ai" } as const;
-		expect(clampProviderContextImageBytes(context, otherWire)).toBe(context);
-	});
-	it("drops the oldest images over MiniMax's 120 MB inline-image / 128 MB body budget on official endpoints only", () => {
-		const fiftyMegabytes = "A".repeat(50_000_000);
-		const context = ctx(seq(3, i => user([text(`image-${i}`), image(fiftyMegabytes)], i)));
-		const clamped = clampProviderContextImageBytes(context, MINIMAX_M4_MODEL);
-		expect(imageData(clamped)).toEqual([fiftyMegabytes, fiftyMegabytes]);
-		expect(textData(clamped)).toEqual(["image-0", omitted(), "image-1", "image-2"]);
-
-		const cnAlias = rebase(MINIMAX_CN_M4_MODEL, "https://api.minimax.cn/anthropic");
-		expect(imageData(clampProviderContextImageBytes(context, cnAlias))).toEqual([fiftyMegabytes, fiftyMegabytes]);
-
-		const proxied = rebase(MINIMAX_M4_MODEL, "https://minimax-proxy.example/anthropic");
-		expect(clampProviderContextImageBytes(context, proxied)).toBe(context);
-	});
-
 	it.each([
-		// api.x.ai rejects a body over 50 MiB.
-		["xAI", XAI_MODEL, 52_428_800],
-		["xAI OAuth", XAI_OAUTH_MODEL, 52_428_800],
 		// Cursor took a 64 MB body for both upstreams.
 		["Claude on Cursor", CURSOR_CLAUDE_MODEL, 64_000_000],
 		["GPT on Cursor", CURSOR_GPT_MODEL, 64_000_000],
-		// Devin refuses a request over 32 MiB; a gateway gets no byte budget.
-		["Gemini through a Devin gateway", DEVIN_GATEWAY_GEMINI_MODEL, 33_554_432],
 	] as const)("keeps %s under its measured body limit at omp's 500 KiB image resize target", (_l, model, limit) => {
 		// No byte budget applies on these hosts, so the count alone bounds the inline bytes of resized screenshots.
 		const context = ctx(seq(1_000, i => user([image(RESIZED)], i)));
@@ -338,7 +241,7 @@ describe("provider context image budgets", () => {
 
 	it("keeps image-only tool results meaningful when every image block is dropped", () => {
 		const context = ctx(seq(11, i => toolResult(i, [image(`image-${i}`)], { toolName: "read" })));
-		const clamped = clampProviderContextImages(context, UMANS_MODEL);
+		const clamped = clampProviderContextImages(context, COUNT_CAPPED_MODEL);
 		expect(imageData(clamped)).toEqual(seq(10, i => `image-${i + 1}`));
 		expect(clamped.messages[0]?.content).toEqual([text(IMAGE_OMITTED)]);
 	});
@@ -366,14 +269,14 @@ describe("provider context image budgets", () => {
 		const payloads = (c: Context) =>
 			c.messages.slice(0, 2).map(m => (m.role === "user" || m.role === "developer" ? m.providerPayload : null));
 
-		const clamped = clampProviderContextImages(context, UMANS_MODEL);
+		const clamped = clampProviderContextImages(context, COUNT_CAPPED_MODEL);
 		expect(payloads(clamped)).toEqual([undefined, undefined]);
 		expect(payloads(context)).toEqual([userPayload, developerPayload]);
 		expect(imageData(clamped)).toEqual(seq(10, i => `kept-image-${i}`));
 	});
 
 	it("charges only input images against the count cap, not assistant outputs", () => {
-		// OpenAI budgets 200 input images; generated images are never re-read as input on the next turn.
+		// The host budgets 200 input images; generated images are never re-read as input on the next turn.
 		const generated = seq(202, i => image(`generated-${i}`));
 		const context = ctx([
 			user([text("draw 202 of them"), image("user-image")]),
@@ -390,82 +293,11 @@ describe("provider context image budgets", () => {
 		expect(imageData(clampedInputs)).toEqual(seq(200, i => `input-${i + 2}`));
 	});
 
-	it("retains exactly the configured inline byte budget, then drops oldest images without mutating the context", () => {
-		const context = ctx([
-			{
-				...user([text("old"), image(HALF_ANTHROPIC_IMAGE_BUDGET)]),
-				providerPayload: {
-					type: "openaiResponsesHistory",
-					items: [{ type: "message", role: "user", content: [{ type: "input_image", image_url: "native" }] }],
-				},
-			},
-			{ role: "developer", content: [text("middle"), image(HALF_ANTHROPIC_IMAGE_BUDGET)], timestamp: 1 },
-		]);
-		expect(clampProviderContextImageBytes(context, ANTHROPIC_MODEL)).toBe(context);
-
-		const overBudget = ctx([...context.messages, user([text("new"), image("AAAA")], 2)]);
-		const clamped = clampProviderContextImageBytes(overBudget, ANTHROPIC_MODEL);
-		expect(clamped.messages[0]).toEqual({ role: "user", content: [text("old"), text(omitted())], timestamp: 0 });
-		expect(clamped.messages[1]).toBe(overBudget.messages[1]);
-		expect(clamped.messages[2]).toBe(overBudget.messages[2]);
-		expect(imageData(clamped)).toEqual([HALF_ANTHROPIC_IMAGE_BUDGET, "AAAA"]);
-		expect(textData(clamped)).toEqual(["old", omitted(), "middle", "new"]);
-		expect(overBudget.messages[0]).toBe(context.messages[0]);
-		expect(imageData(overBudget)).toHaveLength(3);
-	});
-
-	it("removes oldest live screenshots before Anthropic's 128 MB request cap, unless decoration moved them to URLs", () => {
-		const context = ctx(shots(240, "A".repeat(534_000)));
-		const clamped = clampProviderContextImageBytes(context, ANTHROPIC_MODEL);
-		const keptImages = imageData(clamped);
-		expect(keptImages).toHaveLength(224);
-		expect(keptImages.reduce((size, data) => size + data.length, 0)).toBe(119_616_000);
-		expect(textData(clamped)).toEqual(seq(240, i => (i < 16 ? [`result-${i}`, omitted()] : [`result-${i}`])).flat());
-		expect(imageData(context)).toHaveLength(240);
-
-		const decorated = decorateContextImages(context, () => "https://images.example/frame.png");
-		expect(clampProviderContextImageBytes(decorated, ANTHROPIC_MODEL)).toBe(decorated);
-	});
-
-	it("keeps the newest Anthropic user message's images past the image budget while they fit the body limit", () => {
-		// The first-party API takes images of up to 10 MB of base64 each.
-		const pasted = "A".repeat(9_500_000);
-		const context = ctx([
-			user([text("old"), image("O".repeat(1_000_000))]),
-			user([text("new"), ...seq(13, () => image(pasted))], 1),
-		]);
-		// 123.5 MB of newest images: over the 120 MB image budget, under the body limit; the older image goes instead.
-		const clamped = clampProviderContextImageBytes(context, ANTHROPIC_MODEL);
-		expect(imageData(clamped)).toEqual(seq(13, () => pasted));
-		expect(textData(clamped)).toEqual(["old", omitted(), "new"]);
-	});
-
-	it("drops Anthropic images under the image budget when long text leaves them no room under the body limit", async () => {
-		const screenshot = "A".repeat(9_500_000);
-		const context = ctx([
-			// Whitespace runs are cheap in tokens and full price in bytes.
-			user([text(`start${" ".repeat(20_000_000)}end`)]),
-			...seq(12, i => user([text(`shot-${i}`), image(screenshot)], i + 1)),
-			user([text("next")], 13),
-		]);
-		// 114 MB of images fit the 120 MB image budget, but not beside 20 MB of text.
-		const clamped = clampProviderContextImageBytes(context, ANTHROPIC_MODEL);
-		expect(imageData(clamped)).toHaveLength(11);
-		expect(clamped.messages[1]?.content).toEqual([text("shot-0"), text(omitted())]);
-		const body = await anthropicRequestBody(ANTHROPIC_MODEL, clamped);
-		expect(Buffer.byteLength(body)).toBeLessThan(ANTHROPIC_BODY_LIMIT);
-		expect(body.split(screenshot)).toHaveLength(12);
-	});
-
 	const factoryShot = "A".repeat(600_000);
 	const factoryEu = factoryDroidModel(factoryDroidWireBaseUrl("openai-responses", "eu"));
 	it.each([
-		// Devin refuses a request over 32 MiB.
-		["Devin's 60 resized screenshots", DEVIN_GEMINI_MODEL, 60, RESIZED, 33_554_432, 5],
 		["Factory Claude's screenshots", FACTORY_CLAUDE, 10, factoryShot, FACTORY_LIMIT, 0],
 		["Factory Responses' screenshots", factoryEu, 10, factoryShot, FACTORY_LIMIT, 0],
-		// OpenRouter routes Muse Spark to Vertex, which refuses a request over 30 MB.
-		["OpenRouter Muse's 50 resized screenshots", OPENROUTER_MUSE_MODEL, 50, RESIZED, 30_000_000, 30],
 	] as const)("keeps %s under the hosted route's body limit", (_l, model, count, data, limit, minKept) => {
 		const context = ctx(shots(count, data));
 		expect(JSON.stringify(context).length).toBeGreaterThan(limit);
@@ -695,13 +527,6 @@ describe("provider context image budgets", () => {
 		expect(imageData(clampProviderContextImageBytes(context, FACTORY_CLAUDE))).toEqual(Array(4).fill(thumbnail));
 	});
 
-	it("keeps a computer screenshot that fits Anthropic's inline budget exactly", () => {
-		const screenshot = "A".repeat(1_000_000);
-		const fresh = "C".repeat(119_000_000);
-		const context = ctx([...computerTurn(0, screenshot), look(fresh, 3)]);
-		expect(imageData(clampProviderContextImageBytes(context, ANTHROPIC_MODEL))).toEqual([screenshot, fresh]);
-	});
-
 	it("keeps a small computer screenshot on Factory's Responses route beside a large unsent content image", async () => {
 		// The Responses wire sends the 1 KB metadata screenshot; the 4 MB content image never travels, so this request
 		// carries about 1 MB of images, and the fresh image after it leaves no room to protect a 4 MB charge.
@@ -801,128 +626,19 @@ describe("provider context image budgets", () => {
 		expect(JSON.stringify(clamped).length).toBeLessThan(FACTORY_LIMIT);
 	});
 
-	it("keeps older external references while removing later inline bytes, but still counts references", () => {
+	it("counts external references against the count cap", () => {
 		const reference = { ...image(""), url: "https://example.com/old.png" };
-		const oversized = image("A".repeat(ANTHROPIC_BODY_LIMIT + 1));
-		const context = ctx([user([text("old"), reference]), user([text("new"), oversized], 1)]);
-		const clamped = clampProviderContextImageBytes(context, ANTHROPIC_MODEL);
-		expect(clamped.messages[0]).toBe(context.messages[0]);
-		expect(textData(clamped)).toEqual(["old", "new", omitted()]);
-		expect(imageData(clamped)).toEqual([""]);
-		expect(imageData(context)).toEqual(["", oversized.data]);
-
 		const references = ctx(
 			seq(11, i => user([text(`ref-${i}`), { ...reference, url: `https://x.example/${i}.png` }], i)),
 		);
-		const countClamped = clampProviderContextImages(references, UMANS_MODEL);
+		const countClamped = clampProviderContextImages(references, COUNT_CAPPED_MODEL);
 		expect(imageData(countClamped)).toHaveLength(10);
 		expect(textData(countClamped)).toEqual(["ref-0", omitted(), ...seq(10, i => `ref-${i + 1}`)]);
 	});
 
-	const half = image(HALF_ANTHROPIC_IMAGE_BUDGET);
-	const overAnthropicBudget = ctx([user([half, half, image("AAAA")])]);
 	it.each<[string, Context, Model]>([
-		[
-			"URL or Anthropic file references",
-			ctx([
-				user([
-					{ ...half, url: "https://example.com/picture.png" },
-					{ ...half, providerFile: { provider: "anthropic", id: "file_123" } },
-					{ ...half, providerFile: { provider: "anthropic", id: "file_456" } },
-				]),
-			]),
-			ANTHROPIC_MODEL,
-		],
-		[
-			"assistant output images",
-			ctx([assistant([half, half]), user([text("look"), image("AAAA")], 1)]),
-			ANTHROPIC_MODEL,
-		],
-		["another provider", overAnthropicBudget, UMANS_MODEL],
-		["an Anthropic proxy", overAnthropicBudget, ANTHROPIC_PROXY_MODEL],
-		["another API", overAnthropicBudget, { ...ANTHROPIC_MODEL, api: "openai-responses" }],
-		["a text-only model", overAnthropicBudget, { ...ANTHROPIC_MODEL, input: ["text"] }],
 		["a custom Factory gateway", ctx(shots(10, factoryShot)), factoryDroidModel("https://gw.example/api")],
 	])("charges no inline image bytes for %s", (_label, context, model) => {
 		expect(clampProviderContextImageBytes(context, model)).toBe(context);
-	});
-
-	const frame = (fill: string) => image(fill.repeat(1_600_000));
-	it.each([
-		["ANTHROPIC_BASE_URL", { ANTHROPIC_BASE_URL: "https://anthropic-proxy.example/v1" }],
-		[
-			"Foundry's FOUNDRY_BASE_URL",
-			{ CLAUDE_CODE_USE_FOUNDRY: "1", FOUNDRY_BASE_URL: "https://foundry-proxy.example" },
-		],
-	] as const)("does not apply Anthropic's byte policy to an official model rerouted by %s", (_, reroute) => {
-		const context = ctx([
-			{ ...user([text("summary"), frame("A"), frame("B"), frame("C")]), historyRewriteAt: 1 },
-			user([image(HALF_ANTHROPIC_IMAGE_BUDGET), image(HALF_ANTHROPIC_IMAGE_BUDGET)], 1),
-		]);
-		const keys = ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_FOUNDRY", "FOUNDRY_BASE_URL"] as const;
-		const previous = keys.map(key => [key, Bun.env[key]] as const);
-		try {
-			for (const key of keys) delete Bun.env[key];
-			expect(clampProviderContextImageBytes(context, ANTHROPIC_MODEL)).not.toBe(context);
-			expect(capArchiveFrameBytes(context, ANTHROPIC_MODEL)).toBe(context);
-			Object.assign(Bun.env, reroute);
-			expect(clampProviderContextImageBytes(context, ANTHROPIC_MODEL)).toBe(context);
-			// The proxy's 3 MB frame budget keeps only the newest frame.
-			expect(imageData(capArchiveFrameBytes(context, ANTHROPIC_MODEL))).toEqual([
-				"C".repeat(1_600_000),
-				HALF_ANTHROPIC_IMAGE_BUDGET,
-				HALF_ANTHROPIC_IMAGE_BUDGET,
-			]);
-		} finally {
-			for (const [key, value] of previous) restoreEnvValue(key, value);
-		}
-	});
-
-	it("caps summary archive frames at the request model's frame budget and leaves other images alone", () => {
-		const context = ctx([
-			{ ...user([text("summary"), frame("A"), frame("B"), frame("C"), text("tail")], 1), historyRewriteAt: 1 },
-			user([text("screenshot"), frame("D")], 2),
-		]);
-		const capped = capArchiveFrameBytes(context, ANTHROPIC_PROXY_MODEL);
-		expect(imageData(capped).map(data => data[0])).toEqual(["C", "D"]);
-		const summary = capped.messages[0]?.content;
-		expect(Array.isArray(summary) && summary.map(block => block.type)).toEqual(["text", "text", "image", "text"]);
-		expect(textData(capped)).toContainEqual(expect.stringContaining("2 archived image frames could not be included"));
-		expect(capArchiveFrameBytes(context, ANTHROPIC_MODEL)).toBe(context);
-	});
-
-	it("keeps antigravity-cli live conversation resumable when provider image-count clamping drops older screenshots", () => {
-		const agyModel = testModel(
-			"antigravity-acp",
-			"antigravity-cli",
-			"gemini-4-neon",
-			"https://antigravity.google",
-			1_000_000,
-		);
-		const messages: Message[] = [user([text("debug ui")], 0)];
-		for (let i = 0; i < 5; i++) {
-			const id = `agy_${i}`;
-			messages.push(
-				assistant([{ type: "toolCall", id, name: "read", arguments: { path: `shot-${i}.png` } }], {
-					stopReason: "toolUse",
-				}),
-				toolResult(i + 1, [text(`Read shot-${i}.png`), image(`PNG_${i}`)], { toolCallId: id, toolName: "read" }),
-			);
-		}
-		messages.push(
-			assistant([{ type: "toolCall", id: "agy_5", name: "read", arguments: { path: "shot-5.png" } }], {
-				stopReason: "toolUse",
-			}),
-		);
-		const ledger = { entries: ledgerEntries(messages), pendingToolCallId: "agy_5" };
-		const sixth = toolResult(6, [text("Read shot-5.png"), image("PNG_5")], { toolCallId: "agy_5", toolName: "read" });
-
-		const clamped = clampProviderContextImages(ctx([...messages, sixth]), agyModel);
-		expect(imageData(clamped)).toEqual(["PNG_1", "PNG_2", "PNG_3", "PNG_4", "PNG_5"]);
-		expect(planTurn(clamped.messages, ledger)).toEqual({
-			kind: "resume",
-			toolResult: sixth,
-			input: [],
-		});
 	});
 });

@@ -15,7 +15,7 @@ import { OAuthRefresher } from "../src/auth/refresh";
 
 const PROVIDER = "unit-rotate-oauth";
 const SOURCE = "auth-storage-force-refresh-rotate-test";
-const DAYBREAK_MODEL = "gpt-daybreak-blue-latest";
+const DENIED_MODEL = "cursor-grok-4.6";
 const ORG_DENIAL_BODY =
 	'403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}}}';
 const CYBER_POLICY_MESSAGE =
@@ -24,12 +24,6 @@ const XAI_CREDITS_MESSAGE =
 	"403 You have run out of credits or need a Grok subscription. Add credits at https://grok.com/?_s=usage or upgrade at https://grok.com/supergrok. (type=personal-team-blocked:spending-limit)";
 const CURSOR_PLAN_DENIAL_MESSAGE =
 	'Connect error resource_exhausted: Error [details: {"error":"ERROR_RATE_LIMITED_CHANGEABLE","details":{"title":"Named models unavailable","detail":"Free plans can only use Auto."}}]';
-const CODEX_MODEL_DENIAL = new ProviderHttpError(
-	"The 'gpt-daybreak-blue-latest' model is not supported when using Codex with a ChatGPT account. (code=invalid_request_error)",
-	400,
-	{ code: "invalid_request_error" },
-);
-
 type OAuthRow = { id: number; credential: OAuthCredential };
 
 function farExpiry(): number {
@@ -50,11 +44,6 @@ function usageLimitError(): Error & { status: number } {
 
 function oauth(access: string, extra: Partial<OAuthCredentials> = {}): OAuthCredential {
 	return { type: "oauth", access, refresh: `ref-${access}`, expires: farExpiry(), ...extra };
-}
-
-function anthropicModel404(modelId: string): ProviderHttpError {
-	const body = { type: "error", error: { type: "not_found_error", message: `model: ${modelId}` } };
-	return new ProviderHttpError(`404 ${JSON.stringify(body)}`, 404, { code: "not_found_error" });
 }
 
 describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
@@ -452,84 +441,46 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		},
 	);
 
-	test.each<[string, string, string, Error]>([
-		["openai-codex", DAYBREAK_MODEL, "gpt-5.3-codex", CODEX_MODEL_DENIAL],
-		["cursor", "cursor-grok-4.6", "composer-2.5", new Error(CURSOR_PLAN_DENIAL_MESSAGE)],
-		["anthropic", "claude-mythos-5-2", "claude-opus-5-5", anthropicModel404("claude-mythos-5-2")],
-		["anthropic", "CLAUDE-MYTHOS-5-2", "claude-mythos-5-2", anthropicModel404("CLAUDE-MYTHOS-5-2")],
-	])(
-		"%s denial of %s blocks only that exact model and rotates to a sibling",
-		async (provider, modelId, otherModelId, error) => {
-			const savedEnv = {
-				ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
-				ANTHROPIC_OAUTH_TOKEN: process.env.ANTHROPIC_OAUTH_TOKEN,
-			};
-			delete process.env.ANTHROPIC_API_KEY;
-			delete process.env.ANTHROPIC_OAUTH_TOKEN;
-			// Codex and Cursor need real account tokens to resolve keys; Anthropic resolves stored tokens offline.
-			if (provider !== "anthropic") {
-				vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (id, credentials) => {
-					const credential = credentials[id];
-					return credential ? { apiKey: credential.access, newCredentials: credential } : null;
-				});
-			}
-			const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network for a model denial"));
-			try {
-				const sessionId = "model-policy";
-				const stickyKey = `session:sticky:${provider}:${sessionId}`;
-				await seed(["sk-ant-oat01-denied", "sk-ant-oat01-sibling"], provider, access => ({ accountId: access }));
-				const first = await auth.keys.get(provider, sessionId, { modelId });
-				expect(first).toBe("sk-ant-oat01-denied");
-				const rowIds = store.listAuthCredentials(provider).map(row => row.id);
-				// Cursor's plan denial names no model, so it is only model-scoped when the model is passed.
-				if (provider !== "cursor") {
-					// Without the denied model, or for another model, nothing is blocked or unpinned.
-					const sticky = store.getCache(stickyKey);
-					for (const rotateModelId of [undefined, otherModelId]) {
-						const rotated = await auth.limits.rotate(provider, sessionId, {
-							error,
-							modelId: rotateModelId,
-							apiKey: first,
-						});
-						expect(rotated).toEqual({ switched: false });
-					}
-					expect(store.listCredentialBlocks(rowIds)).toEqual([]);
-					expect(store.getCache(stickyKey)).toBe(sticky);
-					expect(await auth.keys.get(provider, sessionId, { modelId })).toBe(first);
-				}
+	test("a Cursor plan denial of a model blocks only that exact model and rotates to a sibling", async () => {
+		const provider = "cursor";
+		const modelId = "cursor-grok-4.6";
+		const otherModelId = "composer-2.5";
+		const error = new Error(CURSOR_PLAN_DENIAL_MESSAGE);
+		// Cursor needs real account tokens to resolve keys.
+		vi.spyOn(oauthUtils, "getOAuthApiKey").mockImplementation(async (id, credentials) => {
+			const credential = credentials[id];
+			return credential ? { apiKey: credential.access, newCredentials: credential } : null;
+		});
+		const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network for a model denial"));
+		const sessionId = "model-policy";
+		await seed(["denied-access", "sibling-access"], provider, access => ({ accountId: access }));
+		const first = await auth.keys.get(provider, sessionId, { modelId });
+		expect(first).toBe("denied-access");
+		const rowIds = store.listAuthCredentials(provider).map(row => row.id);
 
-				const usageLimitSpy = vi.spyOn(auth.limits, "markReached");
-				const rotated = await auth.limits.rotate(provider, sessionId, { error, modelId, apiKey: first });
-				expect(rotated.switched).toBe(true);
-				expect(usageLimitSpy).not.toHaveBeenCalled();
-				expect(await auth.keys.get(provider, sessionId, { modelId })).toBe("sk-ant-oat01-sibling");
-				const blocks = store.listCredentialBlocks(rowIds);
-				expect(
-					blocks.map(({ credentialId, providerKey, blockScope }) => ({ credentialId, providerKey, blockScope })),
-				).toEqual([
-					{ credentialId: rowIds[0], providerKey: `${provider}:oauth`, blockScope: `model-policy:${modelId}` },
-				]);
+		const usageLimitSpy = vi.spyOn(auth.limits, "markReached");
+		const rotated = await auth.limits.rotate(provider, sessionId, { error, modelId, apiKey: first });
+		expect(rotated.switched).toBe(true);
+		expect(usageLimitSpy).not.toHaveBeenCalled();
+		expect(await auth.keys.get(provider, sessionId, { modelId })).toBe("sibling-access");
+		const blocks = store.listCredentialBlocks(rowIds);
+		expect(
+			blocks.map(({ credentialId, providerKey, blockScope }) => ({ credentialId, providerKey, blockScope })),
+		).toEqual([{ credentialId: rowIds[0], providerKey: `${provider}:oauth`, blockScope: `model-policy:${modelId}` }]);
 
-				const otherModelStorage = new AuthStorage(store, { usageProviderResolver: () => undefined });
-				await otherModelStorage.credentials.reload();
-				expect(await otherModelStorage.keys.get(provider, "other-model", { modelId: otherModelId })).toBe(first);
-				expect(await auth.credentials.listDisabled(provider)).toEqual([]);
-				expect(fetchSpy).not.toHaveBeenCalled();
-			} finally {
-				for (const name in savedEnv) {
-					const value = savedEnv[name as keyof typeof savedEnv];
-					if (value === undefined) delete process.env[name];
-					else process.env[name] = value;
-				}
-			}
-		},
-	);
+		const otherModelStorage = new AuthStorage(store, { usageProviderResolver: () => undefined });
+		await otherModelStorage.credentials.reload();
+		expect(await otherModelStorage.keys.get(provider, "other-model", { modelId: otherModelId })).toBe(first);
+		expect(await auth.credentials.listDisabled(provider)).toEqual([]);
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
 
 	test("a sibling refused the requested model does not pace a usage-limit retry", async () => {
-		const provider = "openai-codex";
+		registerProvider();
+		const provider = PROVIDER;
 		const accounts = ["spent", "refused-short", "refused-quota", "quota-only"];
 		await seed(accounts, provider, access => ({ accountId: access }));
-		const modelPolicy = `model-policy:${DAYBREAK_MODEL}`;
+		const modelPolicy = `model-policy:${DENIED_MODEL}`;
 		const now = Date.now();
 		const quotaOnlyUntil = now + 2 * 60 * 60_000;
 		// A model refusal outlives any block expiry, including a shorter quota
@@ -537,8 +488,8 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		for (const [access, blockScope, blockedUntilMs] of [
 			["refused-short", modelPolicy, now + 60_000],
 			["refused-quota", modelPolicy, now + 60_000],
-			["refused-quota", "chat", now + 30 * 60_000],
-			["quota-only", "chat", quotaOnlyUntil],
+			["refused-quota", "", now + 30 * 60_000],
+			["quota-only", "", quotaOnlyUntil],
 		] as const) {
 			const credentialId = oauthRow(access, provider).id;
 			auth.blocks.upsert({ credentialId, providerKey: `${provider}:oauth`, blockScope, blockedUntilMs });
@@ -546,7 +497,7 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 
 		const mark = await auth.limits.markReached(provider, "spent-account", {
 			credentialId: oauthRow("spent", provider).id,
-			modelId: DAYBREAK_MODEL,
+			modelId: DENIED_MODEL,
 			retryAfterMs: 3 * 24 * 60 * 60_000,
 		});
 
@@ -599,9 +550,10 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 	});
 
 	test("organization denial soft-blocks a peer-refreshed account after quota exhaustion", async () => {
-		const provider = "anthropic";
+		registerProvider();
+		const provider = PROVIDER;
 		await seed(["quota-access", "denied-access", "healthy-access"], provider, access => ({ orgId: `${access}-org` }));
-		const sessionId = "anthropic-org-denial";
+		const sessionId = "org-denial";
 		const quotaKey = await auth.keys.get(provider, sessionId);
 		expect(quotaKey).toBe("quota-access");
 		await auth.limits.rotate(provider, sessionId, { error: usageLimitError(), apiKey: quotaKey });
@@ -616,58 +568,6 @@ describe("AuthStorage forceRefresh + rotateSessionCredential", () => {
 		// Soft block: the denied login stays stored, and with every sibling blocked nothing is left.
 		expect(store.listAuthCredentials(provider)).toHaveLength(3);
 		expect((await auth.limits.rotate(provider, sessionId, { error, apiKey: healthyKey })).switched).toBe(false);
-	});
-
-	test("a new restricted session does not reuse a login rejected by its organization", async () => {
-		const provider = "anthropic";
-		const now = Date.now();
-		const dayMs = 24 * 60 * 60_000;
-		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-		await seed(["denied", "spent", "outside"], provider, account => ({
-			access: `${account}-access`,
-			expires: now + 8 * dayMs,
-			email: `${account}@example.test`,
-			orgId: `${account}-org`,
-		}));
-		const allowed = ["email:denied@example.test|org:denied-org", "email:spent@example.test|org:spent-org"];
-		const spentUntil = now + 30 * 60_000;
-		auth.blocks.upsert({
-			credentialId: oauthRow("spent-access", provider).id,
-			providerKey: `${provider}:oauth`,
-			blockScope: "",
-			blockedUntilMs: spentUntil,
-		});
-		auth.sessions.restrict(provider, "first-child", allowed);
-		const key = await auth.keys.get(provider, "first-child");
-		expect(key).toBe("denied-access");
-		const denied = await auth.limits.rotate(provider, "first-child", {
-			apiKey: key,
-			error: ORG_DENIAL_BODY,
-			waitForSibling: false,
-		});
-		expect(denied.switched).toBe(false);
-		const reason = denied.poolUnavailableReason;
-		expect(reason).toContain(`${allowed[0]} rejected by org policy`);
-		expect(reason).toContain(`${allowed[1]} usage-limited until ${new Date(spentUntil).toISOString()}`);
-		// The request-layer rotation may already have cleared the pin when the turn handles the same error.
-		expect(await auth.limits.rotate(provider, "first-child", { error: ORG_DENIAL_BODY })).toEqual(denied);
-
-		clock.mockReturnValue(now + 2 * 60_000);
-		const fresh = new AuthStorage(store, { usageProviderResolver: () => undefined });
-		await fresh.credentials.reload();
-		fresh.sessions.restrict(provider, "next-child", allowed);
-		await expect(fresh.keys.get(provider, "next-child")).rejects.toThrow(reason);
-		expect(await fresh.keys.get(provider, "parent")).toBe("outside-access");
-
-		clock.mockReturnValue(now + 2 * dayMs);
-		expect(await fresh.keys.get(provider, "next-child")).toBe("spent-access");
-		fresh.sessions.restrict(provider, "denied-only-child", allowed.slice(0, 1));
-		await expect(fresh.keys.get(provider, "denied-only-child")).rejects.toThrow(
-			/denied@example\.test.*rejected by org/,
-		);
-
-		clock.mockReturnValue(now + 7 * dayMs + 1);
-		expect(await fresh.keys.get(provider, "denied-only-child")).toBe("denied-access");
 	});
 
 	test("re-login lifts an org-policy block on the same account but keeps its quota block", async () => {

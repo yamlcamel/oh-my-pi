@@ -269,17 +269,9 @@ describe("ImageUrlService", () => {
 });
 
 it.each([
-	["anthropic-messages", "anthropic", true],
-	["openai-codex-responses", "openai-codex", true],
-	["openai-responses", "xai", true],
+	["openai-responses", "responses-host", true],
 	// Same API shape, backend that cannot fetch arbitrary URLs.
 	["anthropic-messages", "opencode", false],
-	// Moonshot-native hosts reject remote image URLs on both transports despite the catalog api.
-	["openai-completions", "kimi-code", false],
-	["anthropic-messages", "kimi-code", false],
-	["openai-completions", "moonshot", false],
-	["openai-completions", "refuseless", false],
-	["bedrock-converse-stream", "amazon-bedrock", false],
 ])("supportsRemoteImageUrls(%s via %s) is %p", (api, provider, expected) => {
 	expect(supportsRemoteImageUrls(makeModel(api, provider))).toBe(expected);
 });

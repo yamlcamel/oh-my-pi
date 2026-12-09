@@ -112,7 +112,7 @@ describe("/move re-scopes project-discovered capabilities", () => {
 				authStorage,
 				modelRegistry: new ModelRegistry(authStorage, path.join(tempDir, "models.yml")),
 				settings,
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getBundledModel("github-copilot", "gpt-4o"),
 				toolNames: ["read", "task"],
 				skills: [],
 				contextFiles: [],

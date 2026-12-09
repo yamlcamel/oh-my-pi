@@ -10,7 +10,6 @@
 import { RETRY_AFTER_WINDOW_ID, type UsageReport, usageSubscriptionPlan } from "@oh-my-pi/pi-ai";
 import { summarizeUsageResetCredits } from "../../session/usage-display";
 import type { StatusQuota } from "../../ui/status/facts";
-import type { CodexResetUsageSnapshot } from "../view-model/overlays/codex-reset-fireworks";
 import type { StatusAccountIdentity, StatusLineHost } from "../view-model/status-line/host";
 
 /**
@@ -98,7 +97,7 @@ function isUsageReport(value: unknown): value is UsageReport {
 export function quotaFromReports(
 	reports: unknown,
 	context: { readonly provider?: string; readonly modelId?: string; readonly identity?: StatusAccountIdentity },
-	host: Pick<StatusLineHost, "limitMatchesActiveAccount" | "classifyResetExpiry">,
+	host: Pick<StatusLineHost, "limitMatchesActiveAccount">,
 	now: number,
 ): StatusQuota | undefined {
 	if (!Array.isArray(reports)) return undefined;
@@ -151,13 +150,7 @@ export function quotaFromReports(
 				? resetReports.find(report => reportMatchesExactIdentity(report, context.identity))
 				: undefined;
 	const summary = summarizeUsageResetCredits(resetReport?.resetCredits, now);
-	const expiring =
-		summary && summary.bankedCount > 0 && resetReport ? host.classifyResetExpiry?.(resetReport, now) : undefined;
-	const expiryMs = expiring
-		? expiring.expiresAtMs - now
-		: summary?.soonestExpiry
-			? Date.parse(summary.soonestExpiry) - now
-			: undefined;
+	const expiryMs = summary?.soonestExpiry ? Date.parse(summary.soonestExpiry) - now : undefined;
 	const resetCredits =
 		summary && summary.bankedCount > 0
 			? {
@@ -168,7 +161,6 @@ export function quotaFromReports(
 						: {}),
 					...(expiryMs !== undefined && expiryMs <= 0 ? { expired: true } : {}),
 					...(summary.unavailableReason ? { unavailableReason: summary.unavailableReason } : {}),
-					...(expiring ? { expiring: { tier: expiring.tier, count: expiring.count } } : {}),
 				}
 			: undefined;
 
@@ -254,50 +246,4 @@ function withReset<K extends "resetMinutes" | "resetHours">(
 	return (value === undefined ? { percent } : { percent, [key]: value }) as { percent: number } & Partial<
 		Record<K, number>
 	>;
-}
-
-/**
- * The active Codex account's weekly usage and saved-reset balance from `reports`, for spotting an
- * early reset or a banked credit between two refreshes; null when no report matches the account.
- */
-export function codexResetSnapshot(
-	reports: readonly UsageReport[],
-	identity: StatusAccountIdentity | undefined,
-): CodexResetUsageSnapshot | null {
-	const report = reports.find(
-		candidate =>
-			candidate?.provider === "openai-codex" &&
-			Array.isArray(candidate.limits) &&
-			reportMatchesExactIdentity(candidate, identity),
-	);
-	if (!report) return null;
-	const planType = report.metadata?.planType;
-	const plan = typeof planType === "string" && planType ? planType : undefined;
-	let sevenDay: CodexResetUsageSnapshot["sevenDay"];
-	let sevenDayTier: string | undefined;
-	for (const limit of report.limits) {
-		const fraction = limit?.amount?.usedFraction;
-		if (limit?.scope?.windowId !== "7d" || typeof fraction !== "number" || !Number.isFinite(fraction)) continue;
-		const tier = limit.scope.tier || undefined;
-		// A tiered window wins over an untiered one; the first of each kind is kept.
-		if (sevenDay && (sevenDayTier === undefined || tier)) continue;
-		const resetsAt = limit.window?.resetsAt;
-		sevenDay = {
-			percent: fraction * 100,
-			resetsAt: typeof resetsAt === "number" && Number.isFinite(resetsAt) ? resetsAt : undefined,
-			tier,
-			plan,
-		};
-		sevenDayTier = tier;
-	}
-	const fetchedAt = report.fetchedAt;
-	const available = report.resetCredits?.availableCount;
-	const savedResets =
-		typeof available === "number" && Number.isFinite(available) ? Math.max(0, Math.trunc(available)) : undefined;
-	if (!sevenDay && savedResets === undefined) return null;
-	return {
-		observedAt: typeof fetchedAt === "number" && Number.isFinite(fetchedAt) ? fetchedAt : undefined,
-		sevenDay,
-		savedResets,
-	};
 }

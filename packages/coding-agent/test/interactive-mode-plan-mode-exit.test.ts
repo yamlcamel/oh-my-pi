@@ -14,7 +14,7 @@ describe("InteractiveMode plan mode exit", () => {
 	let streamFn: StreamFn | undefined;
 	const h = useModeHarness({
 		eventBus: true,
-		setup: ({ authStorage }) => authStorage.keys.setRuntime("anthropic", "test-key"),
+		setup: ({ authStorage }) => authStorage.keys.setRuntime("github-copilot", "test-key"),
 		agent: {
 			streamFn: (...args) => {
 				if (!streamFn) throw new Error("No test stream configured");

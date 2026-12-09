@@ -124,13 +124,13 @@ describe("legacy-pi in-place module loading (issue #1674)", () => {
 				'import { Type } from "@oh-my-pi/pi-ai";',
 				'import { Effort } from "@earendil-works/pi-ai";',
 				'import { registerOAuthProvider } from "@mariozechner/pi-ai/utils/oauth";',
-				'import { fetchAnthropicBootstrapIdentity } from "@mariozechner/pi-ai/utils/oauth/anthropic";',
+				'import { loginGitHubCopilot } from "@mariozechner/pi-ai/utils/oauth/github-copilot";',
 				'import requiredType from "shim-user";',
 				'import cjs from "cjsdep";',
 				'export { helperOk } from "../src/helper.ts";',
 				"export const sharesHostType = requiredType === Type;",
 				"export const depValue = cjs.value;",
-				"export const kinds = [typeof Effort, typeof registerOAuthProvider, typeof fetchAnthropicBootstrapIdentity];",
+				"export const kinds = [typeof Effort, typeof registerOAuthProvider, typeof loginGitHubCopilot];",
 			),
 		});
 		expect(await loadLegacy(dir, "dist/extension.ts")).toMatchObject({

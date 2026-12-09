@@ -274,11 +274,11 @@ describe("createAgentSession credential_disabled subscription", () => {
 		const { dirs, authStorage } = await setup("notice");
 		const { session, notices } = await recordNotices(dirs, authStorage);
 		try {
-			await authStorage.credentials.set("anthropic", [{ ...expiredOAuth(), email: "alice@example.com" }]);
+			await authStorage.credentials.set("cursor", [{ ...expiredOAuth(), email: "alice@example.com" }]);
 			failOAuthRefresh();
-			await authStorage.keys.get("anthropic", "session-notice");
+			await authStorage.keys.get("cursor", "session-notice");
 
-			const name = getOAuthProviders().find(provider => provider.id === "anthropic")!.name;
+			const name = getOAuthProviders().find(provider => provider.id === "cursor")!.name;
 			expect(notices).toEqual([
 				{
 					type: "notice",

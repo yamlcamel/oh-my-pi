@@ -1,24 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import type { StreamFn } from "@oh-my-pi/pi-agent-core";
-import { type Context, type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
-import { configureProviderStoreResponses } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
-import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
+import type { Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { bindEffects } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgProvidersMuseCodeStoreResponses } from "@oh-my-pi/pi-coding-agent/session/settings";
 import {
 	createSettingsAwareStreamFn,
 	resolveWebsocketPreference,
 } from "@oh-my-pi/pi-coding-agent/session/settings-stream-fn";
-
-/** Settings whose global (persisted) layer holds `storeResponses`; a runtime override would outrank the env var. */
-function persistedStore(value: boolean | undefined): Settings {
-	const settings = Settings.isolated();
-	if (value !== undefined) cfgProvidersMuseCodeStoreResponses.set(settings, value);
-	return settings;
-}
 
 function captureBase(): { fn: StreamFn; calls: Array<{ options?: SimpleStreamOptions }> } {
 	const calls: Array<{ options?: SimpleStreamOptions }> = [];
@@ -30,7 +19,6 @@ function captureBase(): { fn: StreamFn; calls: Array<{ options?: SimpleStreamOpt
 }
 
 const stubModel = {} as unknown as Model;
-const stubCodexModel = { api: "openai-codex-responses" } as unknown as Model;
 const stubResponsesModel = { api: "openai-responses" } as unknown as Model;
 const stubContext = { messages: [], tools: [], systemPrompt: [] } as unknown as Context;
 
@@ -96,18 +84,13 @@ function replayedReasoningContext(producer: Model): Context {
 }
 
 describe("createSettingsAwareStreamFn", () => {
-	it("keeps the WebSocket setting exclusive to Codex", () => {
-		for (const setting of ["auto", "on", "off"] as const) {
-			const settings = Settings.isolated({ "providers.openaiWebsockets": setting });
-			expect(resolveWebsocketPreference(settings, stubCodexModel)).toBe(
-				setting === "on" ? true : setting === "off" ? false : undefined,
-			);
-			for (const api of ["openrouter", "anthropic-messages"] as const) {
-				expect(resolveWebsocketPreference(settings, { api } as Model)).toBeUndefined();
-			}
-			expect(resolveWebsocketPreference(settings, stubResponsesModel)).toBe(false);
-			expect(resolveWebsocketPreference(settings, undefined)).toBeUndefined();
+	it("leaves the WebSocket preference to the request outside standard Responses", () => {
+		const settings = Settings.isolated();
+		for (const api of ["openrouter", "anthropic-messages"] as const) {
+			expect(resolveWebsocketPreference(settings, { api } as Model)).toBeUndefined();
 		}
+		expect(resolveWebsocketPreference(settings, stubResponsesModel)).toBe(false);
+		expect(resolveWebsocketPreference(settings, undefined)).toBeUndefined();
 	});
 
 	it("treats standard Responses settings, model and request false as independent vetoes", () => {
@@ -164,21 +147,18 @@ describe("createSettingsAwareStreamFn", () => {
 		expect(options?.cacheRetention).toBeUndefined();
 	});
 
-	it.each([stubCodexModel, stubResponsesModel])(
-		"sets text verbosity for $api with caller and session precedence",
-		model => {
-			expect(captureOptions()(undefined, model)?.textVerbosity).toBe("low");
-			const send = captureOptions({ textVerbosity: "medium" });
-			expect(send(undefined, model)?.textVerbosity).toBe("medium");
-			expect(send({ textVerbosity: "high" }, model)?.textVerbosity).toBe("high");
-		},
-	);
+	it.each([stubResponsesModel])("sets text verbosity for $api with caller and session precedence", model => {
+		expect(captureOptions()(undefined, model)?.textVerbosity).toBe("low");
+		const send = captureOptions({ textVerbosity: "medium" });
+		expect(send(undefined, model)?.textVerbosity).toBe("medium");
+		expect(send({ textVerbosity: "high" }, model)?.textVerbosity).toBe("high");
+	});
 
 	it("lowers the output cap so prompt plus output fits the model's context window", () => {
 		// The reported DeepSeek /btw 400: a 666k-token prompt plus the model's
 		// 384k default output cap exceeded the window. Test-env counts are bytes/4.
-		const deepseek: Model = {
-			...getBundledModel("deepseek", "deepseek-v4-pro"),
+		const model: Model = {
+			...getBundledModel("github-copilot", "gpt-5.2"),
 			contextWindow: 1_000_000,
 			maxTokens: 384_000,
 		};
@@ -189,8 +169,8 @@ describe("createSettingsAwareStreamFn", () => {
 		const { fn: base, calls } = captureBase();
 		const wrapped = createSettingsAwareStreamFn(Settings.isolated({}), base);
 
-		wrapped(deepseek, context, { apiKey: "k" });
-		wrapped(deepseek, stubContext, { apiKey: "k" });
+		wrapped(model, context, { apiKey: "k" });
+		wrapped(model, stubContext, { apiKey: "k" });
 
 		const fitted = calls[0]?.options?.maxTokens;
 		expect(fitted).toBeGreaterThan(0);
@@ -201,8 +181,8 @@ describe("createSettingsAwareStreamFn", () => {
 
 	it("fits the output cap at the called model's prices, not an earlier model's", () => {
 		// Gemini bills any image a flat 1,120 tokens; GPT-6.1 bills this one 4,763.
-		const gemini = getBundledModel("google", "gemini-3-pro-preview") as Model;
-		const codex: Model = { ...getBundledModel("openai-codex", "gpt-6.1-sol"), contextWindow: 10_000 };
+		const gemini = getBundledModel("github-copilot", "gemini-3-pro-preview") as Model;
+		const codex: Model = { ...getBundledModel("github-copilot", "gpt-6.1-sol"), contextWindow: 10_000 };
 		const image = { type: "image", data: pngWithSize(2000, 2000), mimeType: "image/png", detail: "original" };
 		const context = { messages: [{ role: "user", content: [image], timestamp: 0 }] } as unknown as Context;
 		const { fn: base, calls } = captureBase();
@@ -221,8 +201,16 @@ describe("createSettingsAwareStreamFn", () => {
 	it("recounts replayed reasoning for a model it does not replay to", () => {
 		// Same encoding, different Responses reader: only the producing model
 		// replays the turn's 5,000 reasoning tokens.
-		const sol: Model = { ...getBundledModel("openai-codex", "gpt-6.1-sol"), contextWindow: 10_000, maxTokens: 9_000 };
-		const other: Model = { ...getBundledModel("openai-codex", "gpt-6-sol"), contextWindow: 10_000, maxTokens: 9_000 };
+		const sol: Model = {
+			...getBundledModel("github-copilot", "gpt-6.1-sol"),
+			contextWindow: 10_000,
+			maxTokens: 9_000,
+		};
+		const other: Model = {
+			...getBundledModel("github-copilot", "gpt-6-sol"),
+			contextWindow: 10_000,
+			maxTokens: 9_000,
+		};
 		const context = replayedReasoningContext(sol);
 		const { fn: base, calls } = captureBase();
 		const wrapped = createSettingsAwareStreamFn(Settings.isolated({}), base);
@@ -288,170 +276,15 @@ describe("createSettingsAwareStreamFn", () => {
 
 	// #13059: fallback targets must be among the model's allowed_fallback_models.
 	it.each([
-		["claude-fable-5", true, false, undefined, "claude-opus-5"],
-		["claude-fable-5-1", true, false, undefined, "claude-opus-5"],
-		["claude-mythos-5-1", true, false, undefined, "claude-opus-5"],
 		["claude-opus-4-8", true, false, undefined, undefined],
-		["anthropic.claude-fable-5-1", true, false, undefined, undefined],
 		["claude-fable-5", false, false, undefined, undefined],
 		["claude-fable-5", true, true, undefined, undefined],
 		["claude-fable-5", true, false, "claude-sonnet-5", "claude-sonnet-5"],
 		["claude-fable-5", true, true, "claude-sonnet-5", undefined],
 	] as const)("fallback: %s, enabled=%p, worker=%p, caller=%p", (id, enabled, disabled, caller, expected) => {
-		const bedrock = id.startsWith("anthropic.");
-		const model = {
-			id,
-			api: bedrock ? "bedrock-converse-stream" : "anthropic-messages",
-			provider: bedrock ? "amazon-bedrock" : "anthropic",
-		} as Model;
+		const model = { id, api: "anthropic-messages", provider: "anthropic" } as Model;
 		const send = captureOptions(enabled ? { "providers.anthropic.serverSideFallback": true } : {}, disabled);
 		const options = send({ apiKey: "k", ...(caller ? { fallbacks: [{ model: caller }] } : {}) }, model);
 		expect(options?.fallbacks).toEqual(expected ? [{ model: expected }] : undefined);
-	});
-
-	describe("providers.muse-code.storeResponses (opt-in)", () => {
-		const museModel = getBundledModel("muse-code", "muse-spark-1.3");
-		if (!museModel) throw new Error("Expected bundled muse-code model");
-		const museCredential = JSON.stringify({ oauthAccessToken: "meta-access", apiKey: "LLM|key" });
-		const message = {
-			id: "msg_1",
-			type: "message",
-			status: "completed",
-			role: "assistant",
-			content: [{ type: "output_text", text: "ok", annotations: [] }],
-		};
-		// A streamed text item, so the turn completes on the first POST (no empty-completion retry).
-		const sseBody = [
-			{
-				type: "response.output_item.added",
-				output_index: 0,
-				item: { ...message, status: "in_progress", content: [] },
-			},
-			{ type: "response.output_text.delta", output_index: 0, item_id: "msg_1", content_index: 0, delta: "ok" },
-			{ type: "response.output_item.done", output_index: 0, item: message },
-			{
-				type: "response.completed",
-				response: {
-					id: "resp_store",
-					status: "completed",
-					output: [message],
-					usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-				},
-			},
-		]
-			.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`)
-			.join("");
-
-		const context: Context = { messages: [{ role: "user", content: "hi", timestamp: 0 }] };
-
-		/** Send one real request via `send` with a capturing fetch; return the wire `store` field. */
-		async function wireStore(
-			env: string | undefined,
-			send: (options: SimpleStreamOptions) => Promise<unknown>,
-		): Promise<unknown> {
-			const previous = process.env.PI_MUSE_STORE_RESPONSES;
-			if (env === undefined) delete process.env.PI_MUSE_STORE_RESPONSES;
-			else process.env.PI_MUSE_STORE_RESPONSES = env;
-			try {
-				const bodies: Array<Record<string, unknown>> = [];
-				const fetch = (async (_url: unknown, init?: RequestInit) => {
-					bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-					return new Response(sseBody, { headers: { "content-type": "text/event-stream" } });
-				}) as FetchImpl;
-				await send({ apiKey: museCredential, fetch });
-				return bodies[0]?.store;
-			} finally {
-				if (previous === undefined) delete process.env.PI_MUSE_STORE_RESPONSES;
-				else process.env.PI_MUSE_STORE_RESPONSES = previous;
-			}
-		}
-
-		/** A session turn: the settings-aware stream over the real `streamSimple`. */
-		const viaSession = (settings: Settings, model: Model) => async (options: SimpleStreamOptions) => {
-			const stream = await createSettingsAwareStreamFn(settings)(model, context, options);
-			return stream.result();
-		};
-
-		it.each([
-			["stays off by default", undefined, undefined, false],
-			["stores when the setting is on", true, undefined, true],
-			["lets PI_MUSE_STORE_RESPONSES=1 override the setting", false, "1", true],
-		] as const)("%s", async (_label, stored, env, expected) => {
-			expect(await wireStore(env, viaSession(persistedStore(stored), museModel))).toBe(expected);
-		});
-
-		it("does not opt other storing hosts into retention", async () => {
-			const otherHost = { ...museModel, provider: "custom-store-host" } as Model;
-			const settings = Settings.isolated({ "providers.muse-code.storeResponses": true });
-			expect(await wireStore(undefined, viaSession(settings, otherHost))).toBe(false);
-		});
-
-		it("applies to direct side requests through the bound settings", async () => {
-			// Titles, commit messages, and memories call `completeSimple`/`streamSimple`
-			// without the settings-aware stream; the process-wide effect covers them.
-			const settings = Settings.isolated();
-			const release = bindEffects(settings);
-			const direct = (options: SimpleStreamOptions) => streamSimple(museModel, context, options).result();
-			try {
-				expect(await wireStore(undefined, direct)).toBe(false);
-				// Turning the setting on mid-process reaches the next direct request.
-				cfgProvidersMuseCodeStoreResponses.set(settings, true);
-				expect(await wireStore(undefined, direct)).toBe(true);
-			} finally {
-				release();
-				configureProviderStoreResponses(undefined);
-			}
-		});
-	});
-
-	describe("providers.openai-codex.daybreak", () => {
-		// Unique: rejection drops are process-wide per (account, model), and other suites reject theirs.
-		const accountId = "acct-daybreak-settings-stream-fn";
-		const bundled = getBundledModel("openai-codex", "gpt-6-sol");
-		if (!bundled) throw new Error("Expected bundled openai-codex model");
-		const codexModel = {
-			...bundled,
-			preferWebsockets: false,
-			accountAccess: { [accountId]: { cyberPrograms: ["standard", "daybreak_blue"] } },
-		} as Model;
-		const payload = Buffer.from(
-			JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: accountId } }),
-		).toBase64();
-		const completedSse = `data: ${JSON.stringify({
-			type: "response.completed",
-			response: { status: "completed", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } },
-		})}\n\n`;
-
-		/** Run one turn through `settings`' stream fn; return the wire `access_programs`. */
-		async function wireAccessPrograms(settings: Settings): Promise<unknown> {
-			const sent: unknown[] = [];
-			const fetch = (async (_url: unknown, init?: RequestInit) => {
-				const body = init?.body;
-				const text =
-					body instanceof Uint8Array ? new TextDecoder().decode(Bun.zstdDecompressSync(body)) : String(body);
-				sent.push((JSON.parse(text) as Record<string, unknown>).access_programs);
-				return new Response(completedSse, { headers: { "content-type": "text/event-stream" } });
-			}) as FetchImpl;
-			const stream = await createSettingsAwareStreamFn(settings)(
-				codexModel,
-				{ messages: [{ role: "user", content: "hi", timestamp: 0 }] },
-				{ apiKey: `aaa.${payload}.bbb`, fetch },
-			);
-			await stream.result();
-			return sent[0];
-		}
-
-		it("keeps a session's opt-out when another session drives the process default", async () => {
-			const optedOut = Settings.isolated({ "providers.openai-codex.daybreak": false });
-			const other = Settings.isolated();
-			// The newest session binds effects, so the process-wide default is on.
-			const release = bindEffects(other);
-			try {
-				expect(await wireAccessPrograms(optedOut)).toBeUndefined();
-				expect(await wireAccessPrograms(other)).toEqual({ cyber: "daybreak_blue" });
-			} finally {
-				release();
-			}
-		});
 	});
 });

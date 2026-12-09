@@ -60,9 +60,9 @@ const CREDENTIAL_SCOPED_PROVIDERS = new Set(["cursor", "factory-droid"]);
 /**
  * Providers whose authored seed is the complete catalog: their
  * previous-snapshot rows are never resurrected. `local` lists exactly the
- * on-device workers this build ships.
+ * on-device workers this build ships, and `web` its search placeholder.
  */
-const STATIC_SEED_COMPLETE_PROVIDERS = new Set(["local"]);
+const STATIC_SEED_COMPLETE_PROVIDERS = new Set(["local", "web"]);
 
 /**
  * The rows one provider's authored seed (`rules/providers/<id>.kdl`) contributes

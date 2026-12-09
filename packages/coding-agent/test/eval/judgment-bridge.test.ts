@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as vm from "node:vm";
-import type { Api, ImageContent, Model } from "@oh-my-pi/pi-ai";
+import type { ImageContent } from "@oh-my-pi/pi-ai";
 import * as ai from "@oh-my-pi/pi-ai";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { ModelRegistry } from "../../src/config/model-registry";
@@ -10,7 +10,6 @@ import { runEvalJudgment } from "../../src/eval/judgment-bridge";
 import { CostCapError, CostGate } from "../../src/session/cost-gate";
 import type { ToolSession } from "../../src/tools";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
-import { asGlobalFetch } from "../helpers/fetch-mock";
 import { rejectionOf } from "../helpers/rejection";
 import {
 	assistant,
@@ -25,33 +24,16 @@ import {
 
 const SMOL = makeModel("p", "smol");
 const VISION = makeModel("p", "smol", { input: ["text", "image"] });
-const JEV_PREVIEW = makeModel("typesafe", "jev-preview", {
-	api: "typesafe",
-	baseUrl: "https://judge.example.test/",
-	kind: "judge",
-} as Partial<Model<Api>>);
-const JEV_VISION: Model<Api> = { ...JEV_PREVIEW, input: ["text", "image"] };
-
-/** 320x320 grayscale PNG: inside Jev's 280–1568 px per-side bounds, so it is sent as is. */
-const JEV_IMAGE: ImageContent = {
-	type: "image",
-	data: "iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAAAAADo+/p2AAAAeklEQVR42u3BgQAAAADDoPlTH+ECVQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMA3kU8AAamZiz8AAAAASUVORK5CYII=",
-	mimeType: "image/png",
-};
-
-function makeSession(opts: { typesafe?: boolean; vision?: boolean; cwd?: string } = {}): ToolSession {
+function makeSession(opts: { vision?: boolean; cwd?: string } = {}): ToolSession {
 	const settings = Settings.isolated({
 		"task.isolation.enabled": false,
-		modelRoles: { judge: opts.typesafe ? "typesafe/jev-preview" : "p/smol" },
+		modelRoles: { judge: "p/smol" },
 		"retry.fallbackChains": { judge: ["p/smol"] },
 	});
 	const authStorage = createInMemoryAuthStorage();
 	authStorage.keys.setRuntime("p", "test-key");
-	if (opts.typesafe) authStorage.keys.setRuntime("typesafe", "ts-key");
 	const modelRegistry = new ModelRegistry(authStorage, "/nonexistent/judgment-bridge-models.yml");
-	vi.spyOn(modelRegistry, "getAvailable").mockReturnValue(
-		opts.typesafe ? [opts.vision ? JEV_VISION : JEV_PREVIEW, SMOL] : [opts.vision ? VISION : SMOL],
-	);
+	vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([opts.vision ? VISION : SMOL]);
 	return {
 		cwd: opts.cwd ?? process.cwd(),
 		settings,
@@ -142,78 +124,15 @@ describe("eval judge() bridge", () => {
 		);
 	});
 
-	it("routes to the selected TypeSafe judge and forwards questions verbatim", async () => {
-		const chat = vi.spyOn(ai, "completeSimple");
-		let url: string | undefined;
-		let body: { model: string; state: unknown; questions: unknown } | undefined;
-		vi.spyOn(globalThis, "fetch").mockImplementation(
-			asGlobalFetch(async (input, init) => {
-				url = String(input);
-				body = JSON.parse(String(init?.body));
-				return Response.json({
-					model: "jev-preview",
-					answers: { tests: { type: "noul", noul: 0.83 } },
-					usage: { input_tokens: 10, output_tokens: 1 },
-				});
-			}),
-		);
-		const result = await runEvalJudgment(
-			{ state: ["add tests"], questions: TESTS },
-			{ session: makeSession({ typesafe: true }) },
-		);
-
-		expect(result.answers).toEqual({ tests: { type: "bool", bool: 0.83 } });
-		expect(url).toBe("https://judge.example.test/v1/systemone");
-		expect(body).toMatchObject({
-			model: "jev-preview",
-			state: ["add tests"],
-			questions: { tests: { type: "noul", instructions: TESTS.tests.instructions } },
-		});
-		expect(chat).not.toHaveBeenCalled();
-	});
-
-	it("sends box questions to TypeSafe without their local image index and returns the edges", async () => {
-		let body: { questions?: unknown; assets?: Record<string, unknown> } | undefined;
-		const box = { top: 0.1, bottom: 0.3, left: 0.2, right: 0.6 };
-		vi.spyOn(globalThis, "fetch").mockImplementation(
-			asGlobalFetch(async (_url, init) => {
-				body = JSON.parse(String(init?.body));
-				return Response.json({
-					model: "jev-preview",
-					answers: { where: { type: "box", box, confidence: 0.9 } },
-					usage: { input_tokens: 10, output_tokens: 1 },
-				});
-			}),
-		);
-		const result = await runEvalJudgment(
-			{
-				state: "a checkout page",
-				questions: { where: { type: "box", instructions: "The Pay button" } },
-				images: [JEV_IMAGE],
-			},
-			{ session: makeSession({ typesafe: true, vision: true }) },
-		);
-
-		expect(result.answers.where).toEqual({ type: "box", box, confidence: 0.9 });
-		expect(body?.questions).toEqual({ where: { type: "box", instructions: "The Pay button" } });
-		expect(Object.keys(body?.assets ?? {})).toHaveLength(1);
-	});
-
-	it("rejects a box question that names no attached image before contacting a judge", async () => {
+	it("rejects a box question with an invalid image index before contacting a judge", async () => {
 		const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected network request"));
-		const session = makeSession({ typesafe: true, vision: true });
+		const session = makeSession({ vision: true });
 		await expect(
 			runEvalJudgment(
 				{ state: "x", questions: { where: { type: "box", instructions: "?", image: -1 } } },
 				{ session },
 			),
 		).rejects.toThrow('box question "where" image must be an index into images');
-		await expect(
-			runEvalJudgment(
-				{ state: "x", questions: { where: { type: "box", instructions: "The Pay button" } } },
-				{ session },
-			),
-		).rejects.toThrow('box question "where" names image 0, but the request has 0 images');
 		expect(fetch).not.toHaveBeenCalled();
 	});
 

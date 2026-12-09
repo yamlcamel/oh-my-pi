@@ -28,16 +28,35 @@ import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createMockModel, type MockHandler } from "@oh-my-pi/pi-ai/providers/mock";
 import { kCursorExecResolved } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { logger } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage, createUserMessage, earlierSettledOf, withToolCall } from "./helpers";
 
 const baseModel = createMockModel({ responses: [] }).model;
+/** `openai/<id>` on the official Responses endpoint. */
+const openaiModel = (id: string): Model =>
+	buildModel({
+		id,
+		name: id,
+		api: "openai-responses",
+		provider: "openai",
+		baseUrl: "https://api.openai.com/v1",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 400_000,
+		maxTokens: 128_000,
+	});
 const gatewayModel: Model = { ...baseModel, transport: "pi-native", baseUrl: "http://gateway.internal" };
-const codexModel: Model = { ...baseModel, api: "openai-codex-responses", provider: "openai-codex", id: "gpt-5.4" };
+const switchedModel: Model = {
+	...baseModel,
+	api: "openai-responses",
+	provider: "switched-provider",
+	id: "switched-model",
+};
 const TRANSIENT = AIError.create(AIError.Flag.Transient);
 const interrupted = AIError.create(AIError.Flag.UserInterrupt);
-const codexRejection = () => new Error(`code=${AIError.CODEX_NATIVE_LANE_STEER_REJECTED_CODE}`);
+const transientRejection = () => AIError.attach(new Error("transient provider failure"), TRANSIENT);
 const valueSchema = type({ value: type("string") });
 const emptySchema = type({});
 type ValueTool = AgentTool<typeof valueSchema, { value: string }>;
@@ -593,18 +612,6 @@ describe("Agent", () => {
 			expected: { stopReason: "error", errorMessage: "Bad gateway response", errorStatus: 502, errorId: TRANSIENT },
 		},
 		{
-			label: "a Codex native-lane steer rejection",
-			run: () =>
-				promptRecorded(
-					scriptedAgent(
-						stream => stream.fail(codexRejection()),
-						{},
-						{ ...gatewayModel, api: "openai-codex-responses" },
-					),
-				),
-			expected: { stopReason: "error", errorId: TRANSIENT },
-		},
-		{
 			label: "a mid-response stall wrapping a 502, keeping the partial content",
 			run: () => {
 				const started = createAssistantMessage([{ type: "text", text: "partial" }]);
@@ -689,25 +696,25 @@ describe("Agent", () => {
 		}
 	});
 
-	it("uses the model selected for the failed request after a mid-run switch to Codex", async () => {
+	it("uses the model selected for the failed request after a mid-run model switch", async () => {
 		for (const switchBackInFlight of [false, true]) {
 			const mock = createMockModel({
 				responses: [
 					{ content: Array.from({ length: 8 }, (_, i) => toolCall(`call-switch-${i}`, "switch_model", {})) },
 					() => {
-						throw codexRejection();
+						throw transientRejection();
 					},
 				],
 			});
 			const switchTool = emptyTool<Record<string, never>>("switch_model", async () => {
-				agent.setModel(codexModel);
+				agent.setModel(switchedModel);
 				return { content: [{ type: "text", text: "switched" }], details: {} };
 			});
 			const agent: Agent = new Agent({
 				initialState: { model: mock.model, systemPrompt: ["Test"], tools: [switchTool], messages: [] },
 				streamFn: (requestedModel, context, options) => {
 					if (mock.calls.length === 1) {
-						expect(requestedModel).toEqual(codexModel);
+						expect(requestedModel).toEqual(switchedModel);
 						if (switchBackInFlight) agent.setModel(mock.model);
 					}
 					return mock.stream(requestedModel, context, options);
@@ -718,14 +725,14 @@ describe("Agent", () => {
 
 			expect(lastAssistant(agent)).toMatchObject({
 				stopReason: "error",
-				api: codexModel.api,
-				provider: codexModel.provider,
-				model: codexModel.id,
+				api: switchedModel.api,
+				provider: switchedModel.provider,
+				model: switchedModel.id,
 				errorId: TRANSIENT,
 			});
 		}
 
-		const { agent: postTurnAgent, mock } = mockAgent([{ content: ["finished"] }], { model: codexModel });
+		const { agent: postTurnAgent, mock } = mockAgent([{ content: ["finished"] }], { model: switchedModel });
 		postTurnAgent.transformAssistantMessage = () => {
 			postTurnAgent.setModel(mock.model);
 			postTurnAgent.abort("switched after reply");
@@ -1244,9 +1251,7 @@ describe("Agent", () => {
 	});
 
 	it.each(["gpt-5.6", "gpt-6-sol", "gpt-6-luna"])("keeps explicit prompt caching opt-in for %s", async modelId => {
-		const model = getBundledModel("openai", modelId);
-		if (!model) throw new Error(`Expected bundled ${modelId} model`);
-		const { agent, mock } = mockAgent([{ content: ["ok"] }], { model });
+		const { agent, mock } = mockAgent([{ content: ["ok"] }], { model: openaiModel(modelId) });
 
 		await agent.prompt("run");
 
@@ -1254,8 +1259,7 @@ describe("Agent", () => {
 	});
 
 	it("loop prompt-cache policy: caller-supplied wins, capability-less models stay markerless", async () => {
-		const capableModel = getBundledModel("openai", "gpt-5.6");
-		if (!capableModel) throw new Error("Expected bundled GPT-5.6 model");
+		const capableModel = openaiModel("gpt-5.6");
 		const incapableModel = structuredClone(capableModel);
 		if (!incapableModel.compat || !("supportsPromptCacheBreakpoints" in incapableModel.compat)) {
 			throw new Error("Expected OpenAI prompt-cache capability metadata");

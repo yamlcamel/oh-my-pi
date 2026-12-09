@@ -1,13 +1,6 @@
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult, ToolTier } from "@oh-my-pi/pi-agent-core";
 import securityScanDescription from "../prompts/tools/security-scan.md" with { type: "text" };
-import { selectSecurityOAuthAccount } from "../security/auth";
-import {
-	CodexSecurityCloudClient,
-	type CodexSecurityCloudConfiguration,
-	type CodexSecurityCloudStats,
-	pullCodexSecurityCloudResults,
-} from "../security/cloud";
 import { createSecurityEvidenceId, type SecurityEvidence, type SecurityValidationStatus } from "../security/contracts";
 import type { SecurityOperationSnapshot } from "../security/coordinator";
 import type { SecurityTargetRequest } from "../security/preflight";
@@ -18,8 +11,7 @@ import { cfgSecurityEnabled } from "./settings";
 import { ToolError } from "./tool-errors";
 
 const securityScanSchema = type({
-	action:
-		"'preflight' | 'start' | 'status' | 'cancel' | 'validate' | 'cloud_scans' | 'cloud_start' | 'cloud_status' | 'cloud_pull'",
+	action: "'preflight' | 'start' | 'status' | 'cancel' | 'validate'",
 	"plan_id?": "string",
 	"operation_id?": "string",
 	"target_kind?": "'repository' | 'scoped_path' | 'ref_diff' | 'working_tree'",
@@ -36,11 +28,6 @@ const securityScanSchema = type({
 	"validation_status?": "'unvalidated' | 'validated' | 'rejected' | 'partial' | 'error'",
 	"validation_summary?": "string",
 	"validation_evidence?": type({ label: "string > 0", explanation: "string" }).array(),
-	"cloud_configuration_id?": "string",
-	"repository_id?": "string",
-	"repository_url?": "string",
-	"environment_id?": "string",
-	"lookback_days?": "number.integer >= 1 | 'all'",
 });
 
 type SecurityScanParams = typeof securityScanSchema.infer;
@@ -51,10 +38,6 @@ export interface SecurityScanToolDetails {
 	operation?: SecurityOperationSnapshot;
 	cancelled?: boolean;
 	finding?: { id: string; validationStatus: SecurityValidationStatus };
-	cloudConfigurations?: CodexSecurityCloudConfiguration[];
-	cloudStats?: CodexSecurityCloudStats;
-	cloudScan?: { id: string; repositoryUrl: string };
-	importedScan?: { id: string; findingCount: number };
 }
 
 function targetFromParams(params: SecurityScanParams): SecurityTargetRequest {
@@ -89,7 +72,7 @@ export class SecurityScanTool implements AgentTool<typeof securityScanSchema, Se
 	readonly approval: ToolTier = "exec";
 	readonly label = "Security Scan";
 	readonly loadMode = "discoverable";
-	readonly summary = "Run OMP-native scans and explicit Codex Security cloud operations";
+	readonly summary = "Run OMP-native security scans";
 	readonly description = securityScanDescription.trim();
 	readonly parameters = securityScanSchema;
 	readonly strict = true;
@@ -126,14 +109,6 @@ export class SecurityScanTool implements AgentTool<typeof securityScanSchema, Se
 			agentId: this.session.getAgentId?.() ?? undefined,
 			asyncJobManager: this.session.asyncJobManager,
 		});
-	}
-
-	#cloudClient(credentialId?: number): CodexSecurityCloudClient {
-		const { authStorage } = this.session;
-		if (!authStorage) throw new ToolError("Codex Security cloud requires the authentication registry");
-		const sessionId = this.session.getSessionId?.() ?? undefined;
-		const account = selectSecurityOAuthAccount(authStorage, "openai-codex", credentialId, sessionId);
-		return new CodexSecurityCloudClient({ authStorage, account });
 	}
 
 	async #run(params: SecurityScanParams, signal?: AbortSignal): Promise<ScanOutcome> {
@@ -176,53 +151,6 @@ export class SecurityScanTool implements AgentTool<typeof securityScanSchema, Se
 				return [
 					cancelled ? `Cancellation requested for ${operationId}.` : `No running operation ${operationId}.`,
 					{ cancelled, operation: (await coordinator.status(operationId)) ?? undefined },
-				];
-			}
-			case "cloud_scans": {
-				const configurations = await this.#cloudClient(params.credential_id).listAllConfigurations(signal);
-				const lines = configurations.map(
-					item =>
-						`${item.id} ${item.currentStep ?? "unknown"} repo=${item.repositoryId} environment=${item.environmentId} ${item.repositoryUrl}`,
-				);
-				return [
-					lines.length === 0 ? "No Codex Security cloud scan configurations are available." : lines.join("\n"),
-					{ cloudConfigurations: configurations },
-				];
-			}
-			case "cloud_start": {
-				const { id, repositoryUrl } = await this.#cloudClient(params.credential_id).startScan({
-					repositoryId: requireValue(params.repository_id, "repository_id"),
-					repositoryUrl: requireValue(params.repository_url, "repository_url"),
-					environmentId: requireValue(params.environment_id, "environment_id"),
-					lookbackDays: params.lookback_days,
-					signal,
-				});
-				return [
-					`Codex Security cloud scan ${id} started for ${repositoryUrl}. This consumes cloud scan allowance.`,
-					{ cloudScan: { id, repositoryUrl } },
-				];
-			}
-			case "cloud_status": {
-				const stats = await this.#cloudClient(params.credential_id).getStats(
-					requireValue(params.cloud_configuration_id, "cloud_configuration_id"),
-					signal,
-				);
-				return [
-					`Codex Security cloud scan ${stats.configurationId}: ${stats.currentStep ?? "unknown"}; ${stats.finishedCommits} finished commit(s), ${stats.pendingCommits} pending.`,
-					{ cloudStats: stats },
-				];
-			}
-			case "cloud_pull": {
-				const store = await SecurityStore.openForCwd(this.session.cwd, { signal });
-				const { scan, findings } = await pullCodexSecurityCloudResults({
-					client: this.#cloudClient(params.credential_id),
-					configurationId: requireValue(params.cloud_configuration_id, "cloud_configuration_id"),
-					store,
-					signal,
-				});
-				return [
-					`Imported ${findings.length} Codex Security cloud finding(s) as security scan ${scan.id}.`,
-					{ importedScan: { id: scan.id, findingCount: findings.length } },
 				];
 			}
 			case "validate": {

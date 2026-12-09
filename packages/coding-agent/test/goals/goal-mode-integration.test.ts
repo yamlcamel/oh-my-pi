@@ -50,7 +50,7 @@ describe("InteractiveMode goal mode integration", () => {
 		initTheme();
 		authStorage = createInMemoryAuthStorage();
 		// The real prompt path gates on a resolvable key; never rely on ambient env.
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -74,7 +74,7 @@ describe("InteractiveMode goal mode integration", () => {
 		};
 		const tools = await createTools(baseToolSession, ["read"]);
 		const toolRegistry = new Map<string, Tool>(tools.map(tool => [tool.name, tool] as const));
-		const model = getTestModel("anthropic", candidate => candidate.id === "claude-sonnet-4-5");
+		const model = getTestModel("github-copilot", candidate => candidate.id === "claude-sonnet-4.5");
 		session = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools, messages: [] } }),
 			sessionManager: SessionManager.create(cwd, cwd),

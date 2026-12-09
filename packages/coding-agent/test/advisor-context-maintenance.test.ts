@@ -95,6 +95,12 @@ function expectNativeReplay(wire: string): void {
 	expect(count(wire, "advisor-native-state")).toBe(1);
 }
 
+/** A bundled Responses model with native compaction enabled. */
+function responsesModel(id: string): Model | undefined {
+	const model = getBundledModel("github-copilot", id);
+	return model && { ...model, remoteCompaction: { enabled: true, api: "openai-responses" } };
+}
+
 describe("AgentSession advisor context maintenance", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
@@ -103,7 +109,9 @@ describe("AgentSession advisor context maintenance", () => {
 	beforeAll(() => {
 		tempDir = TempDir.createSync("pi-advisor-context-maintenance-");
 		authStorage = createInMemoryAuthStorage();
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("openai", "test-key");
 	});
 
 	afterEach(async () => {
@@ -156,7 +164,7 @@ describe("AgentSession advisor context maintenance", () => {
 		Object.assign(advisorMock, { contextPromotionTarget });
 		const opened = openSession(advisorMock, {
 			"contextPromotion.enabled": contextPromotionEnabled,
-			modelRoles: { advisor: "anthropic/claude-sonnet-4-5" },
+			modelRoles: { advisor: "github-copilot/claude-sonnet-4.5" },
 		});
 		opened.advisor.setModel(advisorMock);
 		// Keep maintenance on the no-summary recovery branch without blocking the
@@ -176,13 +184,14 @@ describe("AgentSession advisor context maintenance", () => {
 			provider: "openai",
 			responses: [{ content: ["advisor reviewed current update"] }],
 		});
-		const nativeModel = getBundledModel("openai", "gpt-5");
-		const sameProviderBase = getBundledModel("openai", "gpt-5-mini");
+		const nativeModel = responsesModel("gpt-5");
+		const sameProviderBase = responsesModel("gpt-5.4-nano");
 		const sameProviderModel =
 			sameProviderBase && options?.sameProviderNativeEnabled === false
 				? { ...sameProviderBase, remoteCompaction: { ...sameProviderBase.remoteCompaction, enabled: false } }
 				: sameProviderBase;
-		const crossProviderModel = getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
+		const crossProviderBase = getBundledModel<"anthropic-messages">("github-copilot", "claude-sonnet-4.5");
+		const crossProviderModel = crossProviderBase && { ...crossProviderBase, provider: "anthropic" };
 		if (!nativeModel || !sameProviderModel || !crossProviderModel) {
 			throw new Error("Expected bundled compaction models");
 		}
@@ -379,7 +388,7 @@ describe("AgentSession advisor context maintenance", () => {
 			},
 		});
 		const { advisor, modelRegistry } = openSession(advisorMock, {
-			modelRoles: { advisor: "anthropic/claude-sonnet-4-5" },
+			modelRoles: { advisor: "github-copilot/claude-sonnet-4.5" },
 		});
 		if (!advisor.sessionId) throw new Error("Expected advisor provider session id");
 		advisor.setModel(advisorMock);
@@ -494,7 +503,7 @@ describe("AgentSession advisor context maintenance", () => {
 			const { advisor, advisorMock, modelRegistry, settings } = createHarness();
 			const summarizer = portableSummarizer("foreign-native-summarizer", "portable archived decision");
 			const active: Model<"anthropic-messages"> = {
-				...getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5"),
+				...getBundledModel<"anthropic-messages">("github-copilot", "claude-sonnet-4.5"),
 				provider,
 				contextWindow: CONTEXT_WINDOW,
 				compactionModel: key(summarizer),
@@ -606,7 +615,7 @@ describe("AgentSession advisor context maintenance", () => {
 			createAdvisorFallbackHarness();
 		const previousMessages = seedNativeHistory(advisor, advisorMock, nativeModel.provider);
 		settings.setModelRole("smol", key(crossProviderModel));
-		apiKeySpy.mockImplementation(async model => (model.provider === "openai" ? undefined : "test-key"));
+		apiKeySpy.mockImplementation(async model => (model.provider === nativeModel.provider ? undefined : "test-key"));
 		const compactSpy = mockCompactResult("unreadable history was discarded");
 
 		await session.prompt("attempt maintenance with no native credentials");
@@ -656,7 +665,7 @@ describe("AgentSession advisor context maintenance", () => {
 		await session.prompt("review despite an incompatible compaction result");
 
 		expect(advisor.state.messages.slice(0, previousMessages.length)).toEqual(previousMessages);
-		const sonnet = getBundledModel<"anthropic-messages">("anthropic", "claude-sonnet-4-5");
+		const sonnet = getBundledModel<"anthropic-messages">("github-copilot", "claude-sonnet-4.5");
 		const wire = JSON.stringify(convertAnthropicMessages(advisorMock.calls[0].context.messages, sonnet, false));
 		expect(count(wire, "original-private-advisor-decision")).toBe(1);
 		expect(wire).not.toContain("unusable replacement");
@@ -779,7 +788,7 @@ describe("AgentSession advisor context maintenance", () => {
 	});
 
 	it("preserves native compaction state across advisor compactions", async () => {
-		const opus46 = getBundledModel("anthropic", "claude-opus-4-6");
+		const opus46 = getBundledModel("github-copilot", "claude-opus-4.6");
 		if (!opus46) throw new Error("Expected bundled opus model");
 		const advisorMock = createMockModel({
 			provider: "anthropic",
@@ -863,7 +872,7 @@ describe("AgentSession advisor context maintenance", () => {
 					{ content: ["review finished"] },
 				],
 			});
-			const opened = openSession(advisorMock, { modelRoles: { advisor: "anthropic/claude-sonnet-4-5" } });
+			const opened = openSession(advisorMock, { modelRoles: { advisor: "github-copilot/claude-sonnet-4.5" } });
 			opened.advisor.setModel(advisorMock);
 			vi.spyOn(opened.modelRegistry, "getApiKey").mockResolvedValue("test-key");
 			vi.spyOn(opened.modelRegistry, "getAvailable").mockReturnValue([advisorMock]);

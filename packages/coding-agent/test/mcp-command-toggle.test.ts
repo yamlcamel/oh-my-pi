@@ -13,7 +13,6 @@ function createController(builtinDrops = new Map<string, MCPDroppedServer>()) {
 		errors: new Map<string, string>(),
 		connectedServers: [],
 		tools: [],
-		exaApiKeys: [],
 	}));
 	const mcpManager = createMcpManagerStub({ connectServers, getBuiltinDrops: () => builtinDrops });
 	const ctx = createInteractiveModeContext({ session: { refreshMCPTools }, mcpManager });

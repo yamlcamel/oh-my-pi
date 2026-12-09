@@ -146,7 +146,7 @@ describe("extension provider registration rollback", () => {
 			for (const { name, config, sourceId } of runtime.pendingProviderRegistrations) {
 				modelRegistry.registerProvider(name, config, sourceId);
 			}
-			modelRegistry.registerProvider("synthetic", { apiKey: "must-not-be-probed" });
+			modelRegistry.registerProvider("cursor", { apiKey: "must-not-be-probed" });
 
 			await expect(authStorage.usage.reports()).resolves.toEqual([report]);
 			expect(authStorage.usage.providerFor(provider)).toBe(extensionUsage);
@@ -154,13 +154,13 @@ describe("extension provider registration rollback", () => {
 			modelRegistry.unregisterProvider(provider);
 			expect(authStorage.usage.providerFor(provider)).toBeUndefined();
 
-			const builtinUsage = authStorage.usage.providerFor("synthetic");
-			if (!builtinUsage) throw new Error("Expected the synthetic built-in usage provider");
-			const syntheticOverride: UsageProvider = { ...extensionUsage, id: "synthetic" };
-			modelRegistry.registerProvider("synthetic", { usage: syntheticOverride }, "extension-usage-provider");
-			expect(authStorage.usage.providerFor("synthetic")).toBe(syntheticOverride);
-			modelRegistry.unregisterProvider("synthetic");
-			expect(authStorage.usage.providerFor("synthetic")).toBe(builtinUsage);
+			const builtinUsage = authStorage.usage.providerFor("cursor");
+			if (!builtinUsage) throw new Error("Expected the built-in cursor usage provider");
+			const builtinOverride: UsageProvider = { ...extensionUsage, id: "cursor" };
+			modelRegistry.registerProvider("cursor", { usage: builtinOverride }, "extension-usage-provider");
+			expect(authStorage.usage.providerFor("cursor")).toBe(builtinOverride);
+			modelRegistry.unregisterProvider("cursor");
+			expect(authStorage.usage.providerFor("cursor")).toBe(builtinUsage);
 		} finally {
 			authStorage.close();
 		}

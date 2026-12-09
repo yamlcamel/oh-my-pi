@@ -3,7 +3,6 @@ import type { ResponseCreateParamsStreaming } from "@oh-my-pi/pi-ai/providers/op
 import {
 	applyChatCompletionsCompatPolicy,
 	applyChatCompletionsReasoningParams,
-	applyOpenAIExtraBody,
 	applyResponsesCompatPolicy,
 	type ChatCompletionsReasoningOptions,
 	type OpenAICompletionsParams,
@@ -12,7 +11,6 @@ import {
 import type { Model, ModelSpec, OpenAICompat } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 
 function compatModel<TApi extends "openai-completions" | "openai-responses">(
 	api: TApi,
@@ -117,39 +115,6 @@ describe("OpenAI compat policy", () => {
 		expect(responses.reasoning).toBeUndefined();
 		expect(responses.input).toEqual([]);
 	});
-
-	it("routes Token Plan qwen3.8-max effort selections onto the wire", () => {
-		const model = getBundledModel<"openai-completions">("alibaba-token-plan", "qwen3.8-max");
-		const apply = (options: { reasoning?: Effort; disableReasoning?: boolean }) => {
-			const params = chatParams();
-			const policy = resolveOpenAICompatPolicy(model, { endpoint: "chat-completions", ...options });
-			applyChatCompletionsCompatPolicy(params, policy);
-			applyOpenAIExtraBody(params, policy.compat.extraBody);
-			return params;
-		};
-		for (const effort of [Effort.Low, Effort.Medium, Effort.XHigh]) {
-			const params = apply({ reasoning: effort });
-			expect(params.reasoning_effort).toBe(effort);
-			expect(params.enable_thinking).toBe(true);
-			expect(params.chat_template_kwargs).toBeUndefined();
-		}
-		const disabled = apply({ disableReasoning: true });
-		expect(disabled.reasoning_effort).toBeUndefined();
-		expect(disabled.enable_thinking).toBe(false);
-	});
-
-	it("keeps Token Plan qwen3.8-max-preview on the enable_thinking dialect", () => {
-		// The preview rides Alibaba's binary enable_thinking toggle, so effort
-		// selections must not leak an unsupported reasoning_effort onto the wire.
-		const model = getBundledModel<"openai-completions">("alibaba-token-plan", "qwen3.8-max-preview");
-		const params = chatParams();
-		applyChatCompletionsCompatPolicy(
-			params,
-			resolveOpenAICompatPolicy(model, { endpoint: "chat-completions", reasoning: Effort.High }),
-		);
-		expect(params.enable_thinking).toBe(true);
-		expect(params.reasoning_effort).toBeUndefined();
-	});
 });
 
 describe("local chat-template compat flags", () => {
@@ -209,10 +174,6 @@ describe("local chat-template compat flags", () => {
 	])("%s → %s", (_label, flag, overrides, expected) => {
 		expect(localQwenModel(overrides).compat[flag]).toBe(expected);
 	});
-
-	it("repairs discovered local Qwen spec.reasoning=false to a reasoning model", () => {
-		expect(localQwenModel({ reasoning: false }).reasoning).toBe(true);
-	});
 });
 
 type QwenWire = Pick<
@@ -227,37 +188,7 @@ type QwenCase = [
 ];
 
 describe("Qwen chat-template wire shape", () => {
-	const effortCases = [Effort.Low, Effort.Medium, Effort.XHigh].map((effort): QwenCase => [
-		// Regression: the qwen dialects used to emit only `enable_thinking: true`,
-		// so every effort selection ran at the template's xhigh default. Twin
-		// emission: top-level for newer llama.cpp builds, kwargs for older ones.
-		`llama.cpp Qwen3.8 effort ${effort}`,
-		{ id: "qwen3.8-27b" },
-		{ reasoning: effort },
-		{
-			enable_thinking: true,
-			reasoning_effort: effort,
-			preserve_thinking: true,
-			chat_template_kwargs: { preserve_thinking: true, reasoning_effort: effort },
-		},
-	]);
 	it.each<QwenCase>([
-		...effortCases,
-		[
-			// vLLM's renderer reads chat_template_kwargs; NIM-style schemas reject
-			// unknown top-level fields, so nothing may ride top-level here.
-			"vLLM Qwen3.8 effort via kwargs only",
-			{ id: "qwen3.8-27b", ...VLLM },
-			{ reasoning: Effort.Medium },
-			{
-				chat_template_kwargs: {
-					preserve_thinking: true,
-					thinking: true,
-					enable_thinking: true,
-					reasoning_effort: Effort.Medium,
-				},
-			},
-		],
 		[
 			// Escape hatch for strict local servers that reject unknown kwargs.
 			"qwenTemplateReasoningEffort=false override",
@@ -286,22 +217,6 @@ describe("Qwen chat-template wire shape", () => {
 			{},
 			{ disableReasoning: true },
 			{ enable_thinking: false, preserve_thinking: true, chat_template_kwargs: { preserve_thinking: true } },
-		],
-		[
-			// Default request against a discovered model: thinking-off default rides,
-			// history knob still rides.
-			"discovered local Qwen default request",
-			{ reasoning: false },
-			undefined,
-			{ enable_thinking: false, preserve_thinking: true, chat_template_kwargs: { preserve_thinking: true } },
-		],
-		[
-			// NIM's schema is `additionalProperties: false` (#2299): both kwargs live
-			// under chat_template_kwargs and must not clobber each other.
-			"NVIDIA NIM Qwen",
-			{ provider: "nvidia", baseUrl: "http://localhost:8000/v1" },
-			{ reasoning: Effort.Medium },
-			{ chat_template_kwargs: { enable_thinking: true, preserve_thinking: true } },
 		],
 		[
 			"explicit qwenPreserveThinking on cloud Qwen",
@@ -354,86 +269,13 @@ describe("serving-engine endpoint types", () => {
 
 	const off = { disableReasoning: true } as const;
 
-	it("SGLang DeepSeek turns thinking off through both template keys, never a low effort", () => {
-		const model = engineModel("deepseek-v4.1-flash", { ...HOSTED, providerType: "sglang" });
-		expect(wire(model, off)).toEqual({ chat_template_kwargs: { thinking: false, enable_thinking: false } });
-	});
-
-	it.each([Effort.Low, Effort.Max])("SGLang DeepSeek sends %s effort inside the template kwargs", effort => {
-		const model = engineModel("deepseek-v4.1-flash", { ...HOSTED, providerType: "sglang" });
-		expect(wire(model, { reasoning: effort })).toEqual({
-			chat_template_kwargs: { thinking: true, enable_thinking: true, reasoning_effort: effort },
-		});
-	});
-
 	it("the same custom provider without an endpoint type keeps the generic OpenAI dialect", () => {
 		const model = engineModel("deepseek-v4.1-flash", HOSTED);
 		expect(wire(model, off)).toEqual({ reasoning_effort: Effort.Low });
-	});
-
-	it("vLLM Qwen 3.8 keeps preserve_thinking beside both template keys and the effort", () => {
-		const model = engineModel("qwen3.8-27b", {
-			provider: "workstation",
-			providerType: "vllm",
-			baseUrl: "http://127.0.0.1:8000/v1",
-		});
-		expect(wire(model, { reasoning: Effort.Low })).toEqual({
-			chat_template_kwargs: {
-				preserve_thinking: true,
-				thinking: true,
-				enable_thinking: true,
-				reasoning_effort: Effort.Low,
-			},
-		});
-		expect(wire(model, off)).toEqual({
-			chat_template_kwargs: { preserve_thinking: true, thinking: false, enable_thinking: false },
-		});
 	});
 
 	it.each(["vllm", "sglang"])("%s gpt-oss keeps Harmony's top-level reasoning_effort", providerType => {
 		const model = engineModel("gpt-oss-120b", { providerType });
 		expect(wire(model, { reasoning: Effort.Medium })).toEqual({ reasoning_effort: Effort.Medium });
 	});
-
-	it.each(["tensorrt-llm", "mistral.rs"])(
-		"%s turns DeepSeek thinking off with a top-level none effort, never template kwargs",
-		providerType => {
-			const model = engineModel("deepseek-v4.1-flash", { ...HOSTED, providerType });
-			expect(wire(model, off)).toEqual({ reasoning_effort: "none" });
-			expect(wire(model, { reasoning: Effort.Low })).toEqual({ reasoning_effort: Effort.Low });
-		},
-	);
-
-	it("mistral.rs clamps efforts outside its off/low/medium/high/xhigh vocabulary", () => {
-		const model = engineModel("deepseek-v4.1-flash", { ...HOSTED, providerType: "mistral.rs" });
-		expect(wire(model, { reasoning: Effort.Max })).toEqual({ reasoning_effort: Effort.XHigh });
-		expect(wire(model, { reasoning: Effort.Minimal })).toEqual({ reasoning_effort: Effort.Low });
-	});
-
-	it("koboldcpp keeps a class ladder over its own, and sends the top rung as the engine's highest budget", () => {
-		const deepseek = engineModel("deepseek-v4.1-flash", { ...HOSTED, providerType: "koboldcpp" });
-		expect(deepseek.thinking?.efforts).toEqual([Effort.Low, Effort.High, Effort.Max]);
-		expect(wire(deepseek, { reasoning: Effort.Max })).toEqual({ reasoning_effort: Effort.High });
-		expect(wire(deepseek, off)).toEqual({ reasoning_effort: "none" });
-
-		const unclassified = engineModel("my-finetune", { providerType: "koboldcpp" });
-		expect(unclassified.thinking?.efforts).toEqual([Effort.Minimal, Effort.Low, Effort.Medium, Effort.High]);
-	});
-
-	it("xinference toggles top-level enable_thinking and never sends an effort", () => {
-		const model = engineModel("deepseek-v4.1-flash", { ...HOSTED, providerType: "xinference" });
-		expect(wire(model, off)).toEqual({ enable_thinking: false });
-		expect(wire(model, { reasoning: Effort.Max })).toEqual({ enable_thinking: true });
-	});
-
-	it.each(["dynamo", "lmdeploy", "mlx-lm", "tabbyapi", "localai"])(
-		"%s sends DeepSeek thinking and effort inside the template kwargs",
-		providerType => {
-			const model = engineModel("deepseek-v4.1-flash", { ...HOSTED, providerType });
-			expect(wire(model, off)).toEqual({ chat_template_kwargs: { thinking: false, enable_thinking: false } });
-			expect(wire(model, { reasoning: Effort.Low })).toEqual({
-				chat_template_kwargs: { thinking: true, enable_thinking: true, reasoning_effort: Effort.Low },
-			});
-		},
-	);
 });

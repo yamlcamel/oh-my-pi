@@ -19,7 +19,7 @@ describe("InteractiveMode live working label", () => {
 	let jobGate: PromiseWithResolvers<string>;
 	let mock: MockModel;
 	const h = useModeHarness({
-		setup: ({ authStorage }) => authStorage.keys.setRuntime("anthropic", "test-key"),
+		setup: ({ authStorage }) => authStorage.keys.setRuntime("github-copilot", "test-key"),
 		agent: { getApiKey: () => "test-key", streamFn: (...args) => mock.stream(...args) },
 		session: () => {
 			mock = createMockModel({ responses: [{ content: ["job started"], stopReason: "stop" }] });

@@ -2,9 +2,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
-import type { Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
-import * as codexResponses from "@oh-my-pi/pi-ai/providers/openai-codex-state";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
@@ -43,7 +41,7 @@ function mockTool(name: string): AgentTool {
 	};
 }
 
-function createHarness(overrides: Record<string, unknown> = {}, opts: { sub?: boolean; model?: Model } = {}) {
+function createHarness(overrides: Record<string, unknown> = {}, opts: { sub?: boolean } = {}) {
 	const continuation = Promise.withResolvers<Continuation>();
 	const settings = Settings.isolated({
 		"compaction.enabled": true,
@@ -72,7 +70,7 @@ function createHarness(overrides: Record<string, unknown> = {}, opts: { sub?: bo
 	const harness: TestSession = createTestSession({
 		// Pin the window and output reservation: the high-usage turn trips the context-full
 		// strategy at a 200k/64k threshold; catalog regeneration must not shift the headroom math.
-		model: { ...(opts.model ?? sonnet()), contextWindow: 200_000, maxTokens: 64_000 },
+		model: { ...sonnet(), contextWindow: 200_000, maxTokens: 64_000 },
 		tools,
 		settings,
 		mock: {
@@ -185,20 +183,5 @@ describe("AgentSession eager prelude re-injection after compaction", () => {
 		expect(continuation.texts.some(text => text.includes("Consider calling") || text.includes("You MUST call"))).toBe(
 			false,
 		);
-	});
-
-	it("resets Codex provider history after successful auto-compaction", async () => {
-		const resetSpy = vi.spyOn(codexResponses, "resetOpenAICodexHistoryAfterCompaction");
-		const harness = createHarness({}, { model: getBundledModel("openai-codex", "gpt-5.6-terra") });
-		const { session } = harness;
-
-		await runToContinuation(harness);
-
-		expect(resetSpy).toHaveBeenCalledTimes(1);
-		expect(resetSpy.mock.calls[0]?.[0]).toMatchObject({
-			providerSessionState: session.providerSessionState,
-			sessionId: session.sessionId,
-			compaction: { trigger: "auto", reason: "context_limit", phase: "pre_turn" },
-		});
 	});
 });

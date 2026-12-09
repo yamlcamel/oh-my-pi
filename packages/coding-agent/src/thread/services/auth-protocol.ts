@@ -41,7 +41,6 @@ import type {
 	CredentialRotation,
 	DisabledCredentialSummary,
 	InvalidateCredentialMatchingOptions,
-	ListResetCreditsOptions,
 	MarkServiceTierUnavailableOptions,
 	MarkUsageLimitOptions,
 	Model,
@@ -60,9 +59,6 @@ import type {
 	OAuthSignOutResult,
 	ObservedUsageInput,
 	Provider,
-	RedeemResetCreditOptions,
-	ResetCreditAccountStatus,
-	ResetCreditRedeemOutcome,
 	ResolvedApiKey,
 	RotateCredentialOptions,
 	ServiceTier,
@@ -137,16 +133,6 @@ export interface WireUsageReportsOptions {
 
 /** `health.check` options on the wire. */
 export type WireCheckCredentialsOptions = Omit<CheckCredentialsOptions, "baseUrlResolver"> & {
-	baseUrls?: BaseUrlTable;
-};
-
-/** `resets.list` options on the wire. */
-export type WireListResetCreditsOptions = Omit<ListResetCreditsOptions, "baseUrlResolver"> & {
-	baseUrls?: BaseUrlTable;
-};
-
-/** `resets.redeem` options on the wire. */
-export type WireRedeemResetCreditOptions = Omit<RedeemResetCreditOptions, "baseUrlResolver"> & {
 	baseUrls?: BaseUrlTable;
 };
 
@@ -296,9 +282,6 @@ export type AuthStorageProtocol = {
 		[provider: string, apiKey: string, options?: InvalidateCredentialMatchingOptions],
 		boolean
 	>;
-
-	"resets.list": RpcMethod<[options?: WireListResetCreditsOptions], ResetCreditAccountStatus[]>;
-	"resets.redeem": RpcMethod<[options: WireRedeemResetCreditOptions], ResetCreditRedeemOutcome>;
 
 	"blocks.list": RpcMethod<[credentialIds: readonly number[]], StoredCredentialBlock[]>;
 	"blocks.upsert": RpcMethod<[block: StoredCredentialBlock], void>;

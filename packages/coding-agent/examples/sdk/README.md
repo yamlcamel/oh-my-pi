@@ -49,7 +49,7 @@ const modelRegistry = new ModelRegistry(authStorage);
 const { session: minimalSession } = await createAgentSession({ authStorage, modelRegistry });
 
 // Custom model
-const model = getBundledModel("anthropic", "claude-opus-4-5");
+const model = getBundledModel("github-copilot", "claude-opus-4.5");
 const { session: customModelSession } = await createAgentSession({
 	model,
 	thinkingLevel: ThinkingLevel.High,
@@ -80,7 +80,7 @@ const { session: inMemorySession } = await createAgentSession({
 
 // Full control
 const customAuth = await AuthStorage.create("/my/app/agent.db");
-customAuth.keys.setRuntime("anthropic", Bun.env.MY_KEY!);
+customAuth.keys.setRuntime("github-copilot", Bun.env.MY_KEY!);
 const customRegistry = new ModelRegistry(customAuth, "/my/app/models.yml");
 
 const { session: controlledSession } = await createAgentSession({

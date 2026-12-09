@@ -67,7 +67,7 @@ describe("path-pasted image source path (#12244)", () => {
 		// Keep blob materialization for clipboard payloads inside the temp dir.
 		setAgentDir(tmpDir);
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		session = createSession(SessionManager.inMemory());
 	});
 
@@ -149,7 +149,7 @@ describe("path-pasted image source path (#12244)", () => {
 	}
 
 	function createSession(sessionManager: SessionManager): AgentSession {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected test model and auth storage");
 		return new AgentSession({
 			agent: new Agent({

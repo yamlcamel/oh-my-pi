@@ -58,7 +58,7 @@ function advisorSession(options: AdvisorSessionOptions) {
 			await options.onTerminalTurnEnd();
 		});
 	const settings = Settings.isolated({ "advisor.syncBacklog": "off", ...options.settings });
-	settings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
+	settings.setModelRole("advisor", "github-copilot/claude-sonnet-4.5");
 	const session = new AgentSession({
 		agent,
 		sessionManager: SessionManager.inMemory(),

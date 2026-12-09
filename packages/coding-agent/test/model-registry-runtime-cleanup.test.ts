@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { type AssistantMessageEventStream, clearCustomApis, getCustomApi } from "@oh-my-pi/pi-ai";
 import { getOAuthProvider } from "@oh-my-pi/pi-ai/oauth";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import { resolveModelCacheProviderId, resolveOllamaModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
+import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
 import { ModelRegistry, type ProviderConfigInput } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { modelHeader, testModel, useRegistryFixture, writeProviders } from "./helpers/t-model-3";
 
@@ -81,13 +81,13 @@ describe("ModelRegistry runtime source cleanup", () => {
 	});
 
 	test("rebinding or unloading override-only extensions preserves credential-scoped cached models", async () => {
-		const provider = "opencode-go";
-		const apiKey = "opencode-go-test-key";
+		const provider = "cursor";
+		const apiKey = "cursor-test-key";
 		const cached = testModel({
 			id: "cached-credential-model",
 			provider,
-			api: "openai-responses",
-			baseUrl: "https://opencode.ai/zen/go/v1",
+			api: "cursor-agent",
+			baseUrl: "https://api2.cursor.sh",
 		});
 		fx.auth.keys.setRuntime(provider, apiKey);
 		const cacheId = resolveModelCacheProviderId(provider, { apiKey });
@@ -111,7 +111,7 @@ describe("ModelRegistry runtime source cleanup", () => {
 	});
 
 	test("extension rebinding re-reads the model config, discarding discoveries whose overrides changed or were removed", async () => {
-		const provider = "configured-ollama";
+		const provider = "configured-local";
 		const baseUrl = "http://127.0.0.1:11435";
 		const modelId = "configured-model";
 		const modelsPath = fx.dir.join("models.json");
@@ -121,7 +121,7 @@ describe("ModelRegistry runtime source cleanup", () => {
 					baseUrl,
 					api: "openai-completions",
 					auth: "none",
-					discovery: { type: "ollama" },
+					discovery: { type: "openai-models-list" },
 					modelOverrides,
 				},
 			});
@@ -129,7 +129,7 @@ describe("ModelRegistry runtime source cleanup", () => {
 		const oldMtime = new Date("2020-01-01T00:00:00Z");
 		await fs.utimes(modelsPath, oldMtime, oldMtime);
 		const discovered = [testModel({ id: modelId, provider, baseUrl })];
-		const cacheId = resolveOllamaModelCacheProviderId(provider, baseUrl);
+		const cacheId = `${provider}:openai-models-list-context-v10`;
 		writeModelCache(cacheId, Date.now(), discovered, true, "", fx.dir.join("models.db"));
 		const registry = new ModelRegistry(fx.auth, modelsPath);
 		await registry.refresh("offline");

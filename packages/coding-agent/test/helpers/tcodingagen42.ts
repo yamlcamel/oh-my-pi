@@ -45,7 +45,7 @@ export function createAdvisedSession(
 		modelRegistry: new ModelRegistry(authStorage, dir.join("models.yml")),
 		...advisor,
 	});
-	settings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
+	settings.setModelRole("advisor", "github-copilot/claude-sonnet-4.5");
 	if (!session.setAdvisorEnabled(true)) throw new Error("Expected the advisor to activate");
 	return session;
 }

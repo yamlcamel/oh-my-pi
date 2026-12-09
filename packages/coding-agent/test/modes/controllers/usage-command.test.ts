@@ -346,7 +346,7 @@ describe("interactive /usage account visibility", () => {
 		vi.spyOn(activityClient, "loadDailyActivity").mockImplementation(async push => push([]));
 		authStorage = await AuthStorage.create(":memory:");
 		await authStorage.credentials.set(
-			"anthropic",
+			"github-copilot",
 			["org-team", "org-personal"].map(orgId => ({
 				type: "oauth" as const,
 				access: `test-access-${orgId}`,
@@ -358,8 +358,8 @@ describe("interactive /usage account visibility", () => {
 			})),
 		);
 		await authStorage.credentials.set("tavily", { type: "api_key", key: "test-key" });
-		const personal = authStorage.oauth.accounts("anthropic").find(account => account.orgId === "org-personal");
-		if (!personal || !authStorage.sessions.pin("anthropic", sessionId, personal.credentialId)) {
+		const personal = authStorage.oauth.accounts("github-copilot").find(account => account.orgId === "org-personal");
+		if (!personal || !authStorage.sessions.pin("github-copilot", sessionId, personal.credentialId)) {
 			throw new Error("Expected the personal account to be selectable");
 		}
 	});
@@ -391,7 +391,7 @@ describe("interactive /usage account visibility", () => {
 		const ctx = {
 			session: {
 				sessionId,
-				model: { provider: "anthropic" },
+				model: { provider: "github-copilot" },
 				settings: Settings.isolated(),
 				modelRegistry: { authStorage },
 				fetchUsageReports,
@@ -493,16 +493,16 @@ describe("interactive /usage account visibility", () => {
 		expect(mounted()).toBeUndefined();
 	});
 
-	it("keeps a missing Claude subscription visible beside its same-email sibling's real usage", async () => {
+	it("keeps a missing subscription visible beside its same-email sibling's real usage", async () => {
 		const report: UsageReport = {
-			provider: "anthropic",
+			provider: "github-copilot",
 			fetchedAt: now,
 			metadata: { email, accountId: "shared-account", orgId: "org-team" },
 			limits: [
 				{
-					id: "anthropic:5h",
-					label: "Claude 5 Hour",
-					scope: { provider: "anthropic", accountId: "shared-account", orgId: "org-team", windowId: "5h" },
+					id: "github-copilot:5h",
+					label: "5 Hour",
+					scope: { provider: "github-copilot", accountId: "shared-account", orgId: "org-team", windowId: "5h" },
 					window: { id: "5h", label: "5 Hour", resetsAt: now + 3_600_000 },
 					amount: { usedFraction: 0.25, unit: "percent" },
 					status: "ok",
@@ -531,35 +531,4 @@ describe("interactive /usage account visibility", () => {
 			expect(details).toContain(text);
 		expect(details).not.toMatch(/org-team.*usage unavailable/);
 	});
-
-	it.each(["empty", "null", "error"] as const)(
-		"opens both stored Claude subscriptions with unknown usage when lookup returns %s",
-		async result => {
-			await command(async () => {
-				if (result === "error") throw new Error("usage endpoint unavailable");
-				return result === "null" ? null : [];
-			}).handleUsageCommand();
-
-			const overview = display();
-			expect(overview).toContain("2 accts");
-			expect(overview.match(/shared@example\.test/g)).toHaveLength(2);
-			expect(overview).toContain("org-team");
-			expect(overview).toContain("org-personal");
-			expect(overview.match(/usage unavailable/g)).toHaveLength(2);
-			for (const text of ["%", "untouched", "no limits", "Tavily"]) expect(overview).not.toContain(text);
-
-			press("enter", "\r");
-			const details = display();
-			expect(details).toMatch(/shared@example\.test.*org-team.*usage unavailable/);
-			expect(details).toMatch(/shared@example\.test.*org-personal.*usage unavailable/);
-			expect(details).toContain("in use by this session: shared@example.test (org-personal)");
-			expect(details).not.toContain("%");
-			expect(details).not.toContain("Infinity");
-
-			press("escape", "\x1b");
-			expect(display()).toContain("2 accts");
-			press("escape", "\x1b");
-			expect(mounted()).toBeUndefined();
-		},
-	);
 });

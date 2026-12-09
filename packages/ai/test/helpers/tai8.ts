@@ -11,13 +11,20 @@ import type {
 	Usage,
 } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 
-/** Bundled `openai/gpt-4o-mini` forced onto the Chat Completions API. */
-export const gpt4oMini = {
-	...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
+/** `openai/gpt-4o-mini` on the Chat Completions API. */
+export const gpt4oMini: Model<"openai-completions"> = buildModel({
+	id: "gpt-4o-mini",
+	name: "GPT-4o mini",
 	api: "openai-completions",
-} satisfies Model<"openai-completions">;
+	provider: "openai",
+	baseUrl: "https://api.openai.com/v1",
+	reasoning: false,
+	input: ["text", "image"],
+	cost: { input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: 0 },
+	contextWindow: 128_000,
+	maxTokens: 16_384,
+});
 
 /** Spec form of {@link gpt4oMini} (unresolved compat), for rebuilding variants. */
 export const gpt4oMiniSpec: ModelSpec<"openai-completions"> = (() => {

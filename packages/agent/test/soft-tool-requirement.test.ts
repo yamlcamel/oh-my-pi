@@ -233,7 +233,7 @@ describe("agentLoop soft tool requirement", () => {
 			[{ content: ["Some prose. analysis to=functions.edit code 大发官网"] }, { content: ["clean retry"] }],
 			[],
 			() => queue.shift(),
-			{ mock: { provider: "openai-codex" }, model: createHarmonyMitigationModel() },
+			{ mock: { provider: "openai" }, model: createHarmonyMitigationModel() },
 		);
 		// The leaked attempt was retried with the SAME forced choice; the source advanced once.
 		expect(toolChoices).toEqual([

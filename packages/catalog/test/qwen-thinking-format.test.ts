@@ -42,31 +42,4 @@ describe("Qwen thinking format per host", () => {
 		const { compat } = resolveModelPolicy(qwen("fireworks", "https://api.fireworks.ai/inference/v1", "qwen3.7-plus"));
 		expect(compat).toMatchObject({ thinkingFormat: "openai", reasoningDisableMode: "lowest-effort" });
 	});
-
-	it("NVIDIA emits chat_template_kwargs.enable_thinking, never top-level enable_thinking, on the wire", async () => {
-		const model = getBundledModel<"openai-completions">("nvidia", "qwen/qwen3.5-397b-a17b");
-		expect(model).toMatchObject({ baseUrl: "https://integrate.api.nvidia.com/v1", reasoning: true });
-		expect(model.compatConfig?.thinkingFormat).toBeUndefined();
-		const body = await captureBody(model, { reasoning: "high" });
-		expect(body.enable_thinking).toBeUndefined();
-		expect(body.chat_template_kwargs).toEqual({ enable_thinking: true });
-	});
-
-	it("Venice emits reasoning_effort when on and its explicit disable flag when off", async () => {
-		const bundled = getBundledModel<"openai-completions">("venice", "qwen3-6-35b-a3b");
-		const venice = { include_venice_system_prompt: false };
-		const model = { ...bundled, compat: { ...bundled.compat, extraBody: { venice_parameters: venice } } };
-		expect(model.compat).toMatchObject({ thinkingFormat: "openai", reasoningDisableMode: "venice-disable-thinking" });
-		expect(model.thinking?.efforts).toEqual([Effort.Minimal, Effort.Low, Effort.Medium, Effort.High]);
-
-		const on = await captureBody(model, { reasoning: "high" });
-		const off = await captureBody(model, { disableReasoning: true });
-		for (const body of [on, off]) {
-			expect(body.enable_thinking).toBeUndefined();
-			expect(body.chat_template_kwargs).toBeUndefined();
-		}
-		expect(on).toMatchObject({ reasoning_effort: "high", venice_parameters: venice });
-		expect(off.reasoning_effort).toBeUndefined();
-		expect(off.venice_parameters).toEqual({ ...venice, disable_thinking: true });
-	});
 });

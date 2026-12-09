@@ -25,8 +25,8 @@ import {
 	useSnapcompactSessions,
 } from "./helpers/t-agent-session-6";
 
-const SONNET = pinnedModel("anthropic", "claude-sonnet-4-5");
-const HAIKU = pinnedModel("anthropic", "claude-haiku-5-5", 100_000);
+const SONNET = pinnedModel("github-copilot", "claude-sonnet-4.5");
+const HAIKU = pinnedModel("github-copilot", "claude-haiku-5.5", 100_000);
 const NO_REDUCTION = "snapcompact would not reduce context";
 const SNAPCOMPACT_ONLY = {
 	"compaction.methodOrder": ["snapcompact"],

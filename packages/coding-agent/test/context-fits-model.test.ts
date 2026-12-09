@@ -6,16 +6,16 @@
 import { describe, expect, it } from "bun:test";
 import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Model, ProviderSessionState } from "@oh-my-pi/pi-ai";
-import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
+import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { SessionMaintenance, type SessionMaintenanceHost } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 
-const active = getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.1-sol");
+const active = getBundledModel<"openai-responses">("github-copilot", "gpt-6.1-sol");
 // Same encoding, another model: it gets the turns re-encoded without their reasoning.
-const candidate: Model<"openai-codex-responses"> = {
-	...getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6-sol"),
+const candidate: Model<"openai-responses"> = {
+	...getBundledModel<"openai-responses">("github-copilot", "gpt-6-sol"),
 	contextWindow: 2_000,
 };
 const reasoningItem = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "e".repeat(16_000) };
@@ -47,7 +47,7 @@ function responsesTurn(producer: Model, text: string, timestamp: number): Assist
 	};
 }
 
-const codexTurn = (text: string, timestamp: number) => responsesTurn(active, text, timestamp);
+const activeTurn = (text: string, timestamp: number) => responsesTurn(active, text, timestamp);
 
 /** Maintenance over `messages`; `usageTokens` adds provider usage anchored to the active model's last request. */
 function maintenance(
@@ -79,7 +79,7 @@ function maintenance(
 
 const user = (content: string, timestamp = 0) => ({ role: "user" as const, content, timestamp });
 const smallActive = { ...active, contextWindow: 2_000 };
-const claude = { ...getBundledModel("anthropic", "claude-sonnet-4-5"), contextWindow: 2_000 };
+const claude = { ...getBundledModel("github-copilot", "claude-sonnet-4.5"), contextWindow: 2_000 };
 
 /** A session holding a remote compaction kept at the entry `beforeKept` returns. */
 function remoteCompacted(beforeKept: (sessionManager: SessionManager) => string): SessionManager {
@@ -95,7 +95,7 @@ function remoteCompacted(beforeKept: (sessionManager: SessionManager) => string)
 }
 
 const unreported: AssistantMessage = {
-	...codexTurn("Important conclusion.", 1),
+	...activeTurn("Important conclusion.", 1),
 	content: [
 		{ type: "thinking", thinking: "", thinkingSignature: JSON.stringify(reasoningItem) },
 		{ type: "text", text: "Important conclusion." },
@@ -105,17 +105,16 @@ delete unreported.usage.reasoningTokens;
 
 describe("SessionMaintenance.contextFitsModel", () => {
 	it("fits a candidate whose request drops the active model's replayed reasoning", () => {
-		const turn = codexTurn("Important conclusion.", 1);
-		expect(convertCodexResponsesMessages(candidate, { messages: [turn] }).some(i => i.type === "reasoning")).toBe(
-			false,
-		);
+		const turn = activeTurn("Important conclusion.", 1);
+		const input = buildParams(candidate, { messages: [turn] }, undefined, undefined).params.input ?? [];
+		expect(input.some(item => item.type === "reasoning")).toBe(false);
 		expect(maintenance([turn]).contextFitsModel(candidate)).toBe(true);
 		// Control: the producing model replays the 5,000 reasoning tokens, so the same window cannot hold them.
 		expect(maintenance([turn]).contextFitsModel(smallActive)).toBe(false);
 	});
 
 	it.each([
-		["reported reasoning tokens", codexTurn("Important conclusion.", 1)],
+		["reported reasoning tokens", activeTurn("Important conclusion.", 1)],
 		["no reported reasoning tokens, at its signature price", unreported],
 	])("moves provider usage off a replay with %s", (_label, turn) => {
 		// The active model's last prompt replayed the turn's ~5,000 reasoning tokens.
@@ -134,18 +133,18 @@ describe("SessionMaintenance.contextFitsModel", () => {
 
 	it("takes a failed turn off the candidate's floor at the candidate's own count", () => {
 		// 1,900 tokens of retained text (bytes/4) overflow the candidate's 1,800-token budget either way.
-		const failed = codexTurn("Partial answer.", 1);
+		const failed = activeTurn("Partial answer.", 1);
 		expect(maintenance([user("x".repeat(7_600)), failed]).contextFitsModel(candidate, failed)).toBe(false);
 	});
 
 	it("judges a candidate that cannot replay a remote compaction on the history behind it", () => {
 		const sessionManager = remoteCompacted(sm => {
 			sm.appendMessage(user("x".repeat(16_000)));
-			return sm.appendMessage(codexTurn("Compacted answer.", 1));
+			return sm.appendMessage(activeTurn("Compacted answer.", 1));
 		});
 		sessionManager.appendMessage(user("After compaction.", 2));
 		const live = sessionManager.buildSessionContext({ model: active }).messages;
-		// The codex candidate replays the payload; Claude reads the ~4,000-token history behind it.
+		// The Responses candidate replays the payload; Claude reads the ~4,000-token history behind it.
 		expect(maintenance(live, { sessionManager }).contextFitsModel(candidate)).toBe(true);
 		expect(maintenance(live, { sessionManager }).contextFitsModel(claude)).toBe(false);
 	});
@@ -166,9 +165,8 @@ describe("SessionMaintenance.contextFitsModel", () => {
 	});
 
 	it("counts the snapcompact archive behind a remote compaction as the text a reader of text in place of frames gets", () => {
-		// DeepSeek V4.1 Flash cannot replay the remote compaction, so it reads the older archive, as text
-		// (catalog `snapcompact-text-archive`).
-		const deepseek = { ...getBundledModel("opencode-go", "deepseek-v4.1-flash"), contextWindow: 60_000 };
+		// A text-only reader cannot replay the remote compaction, so it reads the older archive, as text.
+		const textReader = { ...claude, input: ["text" as const], contextWindow: 60_000 };
 		const sessionManager = SessionManager.inMemory();
 		const archivedId = sessionManager.appendMessage(user("Archived turn."));
 		// ~33,000 tokens of kept source behind one frame; the reader takes 60% of its threshold of it.
@@ -197,7 +195,7 @@ describe("SessionMaintenance.contextFitsModel", () => {
 			},
 		});
 		const live = sessionManager.buildSessionContext({ model: active }).messages;
-		expect(maintenance(live, { sessionManager }).contextFitsModel(deepseek)).toBe(false);
+		expect(maintenance(live, { sessionManager }).contextFitsModel(textReader)).toBe(false);
 		// Control: a reader of the frames fits the same window.
 		expect(maintenance(live, { sessionManager }).contextFitsModel({ ...claude, contextWindow: 60_000 })).toBe(true);
 	});

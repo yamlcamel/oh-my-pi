@@ -88,15 +88,6 @@ describe("omp models image support column", () => {
 		["compat.stripImageInput opt-out", "yes", { id: DEEPSEEK, compat: NO_STRIP }],
 		["API without the text-only guard", "yes", { id: "claude-sonnet-4-6", api: "anthropic-messages" }],
 		["declared text-only model", "no", { id: "text-only-model", input: ["text"] }],
-		// PI_OPENROUTER_RESPONSES=0 dispatches openrouter models through
-		// streamOpenAICompletions, so the Chat Completions guard applies.
-		["OpenRouter chat fallback", "no", { id: DEEPSEEK, api: "openrouter" }, "0"],
-		[
-			"OpenRouter chat fallback with strip opt-out",
-			"yes",
-			{ id: DEEPSEEK, api: "openrouter", compat: NO_STRIP },
-			"0",
-		],
 		// The default Responses transport ignores stripImageInput (openai-shared
 		// derives supportsImages from the declared input), so the column must too.
 		["OpenRouter Responses path", "yes", { id: DEEPSEEK, api: "openrouter" }],

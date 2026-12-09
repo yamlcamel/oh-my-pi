@@ -23,7 +23,7 @@ function http(server: string, extra?: Partial<MCPHttpServerConfig>): MCPHttpServ
 
 /** A loader whose discovery finds exactly `configs()` at user level. */
 function loading(configs: () => Record<string, MCPServerConfig>): MCPConfigLoader {
-	return async () => ({ configs: configs(), sources: {}, exaApiKeys: [] });
+	return async () => ({ configs: configs(), sources: {} });
 }
 
 describe("MCPManager runtime mounts", () => {

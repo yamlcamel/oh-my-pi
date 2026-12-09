@@ -37,7 +37,7 @@ test.each([
 test.each([
 	["a provider with stored credentials", "groq"],
 	// A usage provider can report through env or runtime keys with nothing stored.
-	["a provider with a usage endpoint but no stored credential", "anthropic"],
+	["a provider with a usage endpoint but no stored credential", "github-copilot"],
 	// Another process stored this credential after the snapshot was loaded.
 	["a credential missing from a stale snapshot", "xai"],
 ])("omp usage invalidate accepts %s", async (_name, provider) => {

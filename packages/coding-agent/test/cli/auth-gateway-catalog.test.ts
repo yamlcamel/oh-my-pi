@@ -58,8 +58,8 @@ describe("indexModelsByRequestId (auth-gateway catalog)", () => {
 		// Simulate a model reached via provider discovery but not compiled into
 		// the bundle (e.g. a post-release id). registerProvider merges it into
 		// getAll() exactly as runtime discovery does.
-		registry.registerProvider("anthropic", {
-			baseUrl: "https://api.anthropic.com",
+		registry.registerProvider("github-copilot", {
+			baseUrl: "https://api.githubcopilot.com",
 			api: "anthropic-messages",
 			apiKey: "test-key",
 			models: [
@@ -74,48 +74,48 @@ describe("indexModelsByRequestId (auth-gateway catalog)", () => {
 				},
 			],
 		});
-		expect(getBundledModels("anthropic").map(m => m.id)).not.toContain("claude-opus-5-repro");
+		expect(getBundledModels("github-copilot").map(m => m.id)).not.toContain("claude-opus-5-repro");
 
-		const index = indexModelsByRequestId(registry.getAll(), new Set(["anthropic"]));
+		const index = indexModelsByRequestId(registry.getAll(), new Set(["github-copilot"]));
 
 		// The gateway can now resolve it by qualified id and bare id — was
 		// "Unknown model" when the index was built from getBundledModels only.
-		expect(resolveGatewayModel("anthropic/claude-opus-5-repro", index)?.id).toBe("claude-opus-5-repro");
+		expect(resolveGatewayModel("github-copilot/claude-opus-5-repro", index)?.id).toBe("claude-opus-5-repro");
 		expect(resolveGatewayModel("claude-opus-5-repro", index)?.id).toBe("claude-opus-5-repro");
 	});
 
 	test("gateway registry ignores local models.yml credential and routing overrides", async () => {
 		using tempDir = TempDir.createSync("omp-auth-gateway-catalog-");
-		// anthropic: a plain credential/baseUrl override (a key leak); openai: a pi-native self-routing loop.
-		const modelsPath = await writeModelsYml(tempDir, { anthropic: false, openai: true });
+		// github-copilot: a plain credential/baseUrl override (a key leak); cursor: a pi-native self-routing loop.
+		const modelsPath = await writeModelsYml(tempDir, { "github-copilot": false, cursor: true });
 
 		// A normal client registry applies the overrides and installs config API keys into AuthStorage.
 		const clientAuthStorage = await createAuthStorage();
 		const clientRegistry = new ModelRegistry(clientAuthStorage, modelsPath);
-		expect(clientRegistry.find("anthropic", "claude-sonnet-4-5")?.baseUrl).toBe("http://127.0.0.1:18899");
-		expect(clientRegistry.getAll().find(model => model.provider === "openai")?.transport).toBe("pi-native");
-		expect(await clientAuthStorage.keys.get("anthropic")).toBe("gateway-token");
+		expect(clientRegistry.find("github-copilot", "claude-sonnet-4.5")?.baseUrl).toBe("http://127.0.0.1:18899");
+		expect(clientRegistry.getAll().find(model => model.provider === "cursor")?.transport).toBe("pi-native");
+		expect(await clientAuthStorage.keys.get("github-copilot")).toBe("gateway-token");
 
 		// The gateway registry ignores models.yml: bundled routing wins, no config key or self-route survives.
 		const gatewayAuthStorage = await createAuthStorage();
 		const gatewayRegistry = new ModelRegistry(gatewayAuthStorage, modelsPath, {
 			ignoreLocalModelConfig: true,
 		});
-		const gatewayModel = gatewayRegistry.find("anthropic", "claude-sonnet-4-5");
-		const bundledModel = getBundledModels("anthropic").find(model => model.id === "claude-sonnet-4-5");
-		if (!gatewayModel || !bundledModel) throw new Error("expected bundled Anthropic model");
+		const gatewayModel = gatewayRegistry.find("github-copilot", "claude-sonnet-4.5");
+		const bundledModel = getBundledModels("github-copilot").find(model => model.id === "claude-sonnet-4.5");
+		if (!gatewayModel || !bundledModel) throw new Error("expected bundled Claude model");
 
 		expect(gatewayModel.baseUrl).toBe(bundledModel.baseUrl);
 		expect(gatewayModel.transport).toBeUndefined();
-		expect(await gatewayAuthStorage.keys.get("anthropic")).not.toBe("gateway-token");
-		expect(gatewayRegistry.getAll().find(model => model.provider === "openai")?.transport).toBeUndefined();
-		const gatewayIndex = indexModelsByRequestId(gatewayRegistry.getAll(), new Set(["anthropic"]));
+		expect(await gatewayAuthStorage.keys.get("github-copilot")).not.toBe("gateway-token");
+		expect(gatewayRegistry.getAll().find(model => model.provider === "cursor")?.transport).toBeUndefined();
+		const gatewayIndex = indexModelsByRequestId(gatewayRegistry.getAll(), new Set(["github-copilot"]));
 		expect(resolveGatewayModel(gatewayModel.id, gatewayIndex)).toBe(gatewayModel);
 	});
 
 	test("a pi-native provider override lists models only through the gateway", async () => {
 		using tempDir = TempDir.createSync("omp-pi-native-discovery-");
-		const modelsPath = await writeModelsYml(tempDir, { google: true });
+		const modelsPath = await writeModelsYml(tempDir, { cursor: true });
 		const requests: string[] = [];
 		const registry = new ModelRegistry(await createAuthStorage(), modelsPath, {
 			fetch: async input => {
@@ -124,91 +124,58 @@ describe("indexModelsByRequestId (auth-gateway catalog)", () => {
 			},
 		});
 
-		await registry.refreshProvider("google", "online");
+		await registry.refreshProvider("cursor", "online");
 
 		// The roster comes from the gateway's catalog route (a provider-shaped listing would leak the token
 		// elsewhere); a gateway without the route keeps the bundled roster.
 		expect(requests).toEqual(["http://127.0.0.1:18899/v1/pi/models"]);
-		expect(registry.find("google", "gemini-2.5-flash")?.transport).toBe("pi-native");
+		expect(registry.find("cursor", "gemini-2.5-flash")?.transport).toBe("pi-native");
 	});
 
 	test("a pi-native provider keeps its gateway roster when reloaded from the model cache", async () => {
 		using tempDir = TempDir.createSync("omp-pi-native-cache-");
-		const modelsPath = await writeModelsYml(tempDir, { google: true });
-		const bundled = getBundledModels("google").find(model => model.id === "gemini-2.5-flash");
-		if (!bundled) throw new Error("bundled google catalog lacks gemini-2.5-flash");
+		const modelsPath = await writeModelsYml(tempDir, { cursor: true });
+		const bundled = getBundledModels("cursor").find(model => model.id === "gemini-2.5-flash");
+		if (!bundled) throw new Error("bundled cursor catalog lacks gemini-2.5-flash");
 		const body = JSON.stringify({ models: [toPiNativeModelSpec(bundled)] });
 		const fetch = async () => new Response(body, { headers: { "content-type": "application/json" } });
 
 		const registry = new ModelRegistry(await createAuthStorage(), modelsPath, { fetch });
-		await registry.refreshProvider("google", "online");
-		expect(registry.find("google", "gemini-2.5-flash")?.transport).toBe("pi-native");
+		await registry.refreshProvider("cursor", "online");
+		expect(registry.find("cursor", "gemini-2.5-flash")?.transport).toBe("pi-native");
 
 		// A fresh registry over the populated cache must not filter the gateway roster
 		// as an additive models.dev cache and then prune the bundled fallback.
 		const reloaded = new ModelRegistry(await createAuthStorage(), modelsPath, { fetch });
-		expect(reloaded.find("google", "gemini-2.5-flash")?.transport).toBe("pi-native");
+		expect(reloaded.find("cursor", "gemini-2.5-flash")?.transport).toBe("pi-native");
 	});
 
 	test("scopes the catalog to providers with credentials", async () => {
 		using tempDir = TempDir.createSync("omp-auth-gateway-catalog-");
 		const registry = new ModelRegistry(await createAuthStorage(), tempDir.join("models.yml"));
 		const all = registry.getAll();
-		const anthropicModel = all.find(m => m.provider === "anthropic");
-		const foreignModel = all.find(m => m.provider !== "anthropic");
-		if (!anthropicModel || !foreignModel) throw new Error("expected mixed-provider bundled catalog");
+		const copilotModel = all.find(m => m.provider === "github-copilot");
+		const foreignModel = all.find(m => m.provider !== "github-copilot");
+		if (!copilotModel || !foreignModel) throw new Error("expected mixed-provider bundled catalog");
 
-		const index = indexModelsByRequestId(all, new Set(["anthropic"]));
+		const index = indexModelsByRequestId(all, new Set(["github-copilot"]));
 
-		expect(resolveGatewayModel(`anthropic/${anthropicModel.id}`, index)).toBeDefined();
+		expect(resolveGatewayModel(`github-copilot/${copilotModel.id}`, index)).toBeDefined();
 		expect(resolveGatewayModel(`${foreignModel.provider}/${foreignModel.id}`, index)).toBeUndefined();
 	});
 
 	test("drops providers disabled in settings from the served catalog", async () => {
-		const { routable, index } = await gatewayIndex(["anthropic", "openrouter"], {
-			disabledProviders: ["openrouter"],
+		const { routable, index } = await gatewayIndex(["github-copilot", "cursor"], {
+			disabledProviders: ["cursor"],
 		});
 
-		expect([...routable].sort()).toEqual(["anthropic"]);
-		expect(index.models.some(model => model.provider === "openrouter")).toBe(false);
-		expect(index.models.some(model => model.provider === "anthropic")).toBe(true);
-	});
-
-	test("serves judge-kind models alongside chat and keeps unrouted kinds out", async () => {
-		using tempDir = TempDir.createSync("omp-auth-gateway-catalog-");
-		const registry = new ModelRegistry(await createAuthStorage(), tempDir.join("models.yml"));
-		const routable = gatewayRoutableModels(registry);
-		// `getAll()` alone is chat-only, which is what left `/v1/systemone` with
-		// "Unknown model: jev-latest" for a credentialed TypeSafe account.
-		expect(registry.getAll().some(model => model.provider === "typesafe")).toBe(false);
-
-		const index = indexModelsByRequestId(routable, new Set(["typesafe", "local"]));
-
-		expect(resolveGatewayModel("typesafe/jev-latest", index)?.api).toBe("typesafe");
-		expect(resolveGatewayModel("jev-latest", index)?.provider).toBe("typesafe");
-		// Tiny on-device models have no gateway route and are not advertised.
-		expect(index.models.some(model => modelKind(model) === "tiny")).toBe(false);
+		expect([...routable].sort()).toEqual(["github-copilot"]);
+		expect(index.models.some(model => model.provider === "cursor")).toBe(false);
+		expect(index.models.some(model => model.provider === "github-copilot")).toBe(true);
 	});
 });
 
 describe("resolveGatewayModel", () => {
-	test("routes an OpenRouter variant selector the catalog does not list to its base model", async () => {
-		const { index } = await gatewayIndex(["openrouter", "anthropic"]);
-		const base = index.models.find(model => model.provider === "openrouter" && !model.id.includes(":"));
-		const anthropic = index.models.find(model => model.provider === "anthropic");
-		if (!base || !anthropic) throw new Error("expected bundled openrouter and anthropic models");
-
-		// Previously "Unknown model: openrouter/<id>:floor" — the suffix must survive to the wire id.
-		expect(resolveGatewayModel(`openrouter/${base.id}:floor`, index)).toMatchObject({
-			provider: "openrouter",
-			id: `${base.id}:floor`,
-			api: base.api,
-		});
-		// Route suffixes are an OpenRouter concept; other providers stay exact-match.
-		expect(resolveGatewayModel(`anthropic/${anthropic.id}:floor`, index)).toBeUndefined();
-		expect(resolveGatewayModel("openrouter/no-such-vendor/no-such-model:floor", index)).toBeUndefined();
-	});
-
 	/** A served chat model, built through the catalog rules like discovery output. */
 	function servedModel(provider: string, id: string, api: Api): Model<Api> {
 		return buildModel({
@@ -225,8 +192,8 @@ describe("resolveGatewayModel", () => {
 		});
 	}
 
-	// `cursor`, `snowflake` and `venice` are unranked by the built-in provider order; `anthropic` is native.
-	const anthropic = servedModel("anthropic", "claude-x", "anthropic-messages");
+	// `cursor`, `snowflake` and `venice` are unranked by the built-in provider order; `github-copilot` is ranked.
+	const anthropic = servedModel("github-copilot", "claude-x", "anthropic-messages");
 	const cursor = servedModel("cursor", "claude-x", "cursor-agent");
 	const snowflake = servedModel("snowflake", "claude-x", "anthropic-messages");
 	const venice = servedModel("venice", "claude-x", "openai-completions");
@@ -258,11 +225,11 @@ describe("resolveGatewayModel", () => {
 	});
 
 	test("a refused provider/id never resolves to another provider's bare id spelled the same way", () => {
-		const aggregated = servedModel("openrouter", "anthropic/claude-x", "openai-completions");
-		const index = indexModelsByRequestId([anthropic, aggregated], new Set(["anthropic", "openrouter"]));
-		expect(resolveGatewayModel("anthropic/claude-x", index)).toBe(anthropic);
+		const aggregated = servedModel("venice", "github-copilot/claude-x", "openai-completions");
+		const index = indexModelsByRequestId([anthropic, aggregated], new Set(["github-copilot", "venice"]));
+		expect(resolveGatewayModel("github-copilot/claude-x", index)).toBe(anthropic);
 		expect(
-			resolveGatewayModel("anthropic/claude-x", index, { accepts: model => model !== anthropic }),
+			resolveGatewayModel("github-copilot/claude-x", index, { accepts: model => model !== anthropic }),
 		).toBeUndefined();
 	});
 

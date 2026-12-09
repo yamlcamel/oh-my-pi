@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
 	buildDelegationContextAppend,
-	buildLiveSessionPayload,
 	buildSessionClose,
 	buildSessionContextAppend,
 	CONTEXT_CHUNK_BYTES,
@@ -49,14 +48,6 @@ describe("Frameless Bidi server events", () => {
 });
 
 describe("Frameless Bidi client payloads", () => {
-	test("builds the exact live call session JSON", () => {
-		const payload = buildLiveSessionPayload("Be concise.", "marin");
-
-		expect(JSON.stringify(payload)).toBe(
-			'{"model":"gpt-live-1.1-codex","instructions":"Be concise.","audio":{"output":{"voice":"marin"}},"delegation":{"type":"client"}}',
-		);
-	});
-
 	test("builds the exact delegation context JSON", () => {
 		const message = buildDelegationContextAppend("delegation-7", "The tests now pass.", "commentary");
 

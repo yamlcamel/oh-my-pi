@@ -1,4 +1,3 @@
-import { $env } from "@oh-my-pi/pi-utils";
 import type { Api, ImageContent, Model, TextContent } from "../types";
 
 export const NON_VISION_IMAGE_PLACEHOLDER = "[image omitted: model does not support vision]";
@@ -36,7 +35,7 @@ export function joinTextWithImagePlaceholder(text: string, omittedImages: boolea
  * misconfigured provider descriptors or user model entries (e.g. text-only
  * DashScope Qwen SKUs, DeepSeek models) whose endpoints reject `image_url`.
  */
-export function isOpenAICompletionsVisionSupported(model: Model<"openai-completions" | "openrouter">): boolean {
+export function isOpenAICompletionsVisionSupported(model: Model<"openai-completions">): boolean {
 	if (!model.input.includes("image")) return false;
 	if (model.compat.stripImageInput) return false;
 	return true;
@@ -62,7 +61,6 @@ export function sendsImageInputOnWire(model: Model<Api>): boolean {
 }
 
 /** True for the transports that encode through the Chat Completions guard. */
-function isGuardedCompletionsTransport(model: Model<Api>): model is Model<"openai-completions" | "openrouter"> {
-	if (model.api === "openai-completions") return true;
-	return model.api === "openrouter" && $env.PI_OPENROUTER_RESPONSES === "0";
+function isGuardedCompletionsTransport(model: Model<Api>): model is Model<"openai-completions"> {
+	return model.api === "openai-completions";
 }

@@ -45,7 +45,6 @@ describe("ModelsConfigSchema compat overrides", () => {
 		providerWith(at === "provider" ? { api, compat, models: [{ id: "m" }] } : { models: [{ id: "m", api, compat }] });
 
 	test.each<[string, string, "provider" | "model"]>([
-		["supportsThinkingBindingControls", "bedrock-converse-stream", "model"],
 		["statefulResponses", "openai-responses", "provider"],
 		["supportsConfigurationUpdate", "openai-responses", "provider"],
 		["stripImageInput", "openai-completions", "model"],
@@ -70,7 +69,7 @@ describe("ModelsConfigSchema model fields", () => {
 	test("checks snapcompactShape variants and frame-size bounds in models and modelOverrides", () => {
 		const config = (snapcompactShape: unknown) =>
 			providerWith({
-				models: [{ id: "gemini-3.5-flash", api: "google-generative-ai", snapcompactShape }],
+				models: [{ id: "gemini-3.5-flash", api: "openai-completions", snapcompactShape }],
 				modelOverrides: { "gemini-3.5-pro": { snapcompactShape } },
 			});
 		expect(ModelsConfigSchema(config({ variant: "11on16-bw" }))).not.toBeInstanceOf(OmpErrors);
@@ -97,7 +96,6 @@ describe("model kind must match its api", () => {
 		const accepted: [string, string, string][] = [
 			["img", "openai-images", "image"],
 			["gpt-image-2", "openai-responses", "image"],
-			["gemini-3-pro-image", "google-generative-ai", "image"],
 			["qwen-small", "openai-completions", "tiny"],
 		];
 		for (const [id, api, kind] of accepted) validate({ models: [{ id, api, kind }] as Models })();
@@ -217,7 +215,7 @@ describe("models.yml input modality the catalog cannot express (#16342)", () => 
 });
 
 describe("models.yml values older files may carry", () => {
-	test("an unknown endpoint type or reasoningDisableMode maps to the closest value, or is ignored when none is close", () => {
+	test("an unknown reasoningDisableMode maps to the closest value, or is ignored when none is close", () => {
 		const file = path.join(TempDir.createSync("models-config-lenient-").path(), "models.yml");
 		fs.writeFileSync(
 			file,
@@ -227,27 +225,21 @@ describe("models.yml values older files may carry", () => {
 						baseUrl,
 						apiKey: "K",
 						api: "openai-completions",
-						type: "aphrodite",
 						compat: { reasoningDisableMode: "none", whenThinking: { reasoningDisableMode: "none-effort" } },
 						models: [{ id: "m", compat: { reasoningDisableMode: "off" } }],
 					},
-					q: { baseUrl, apiKey: "K", api: "openai-completions", type: "tgi", models: [{ id: "m" }] },
 				},
 			}),
 		);
 		const result = ModelsConfigFile.relocate(file).tryLoad();
 		if (result.status !== "ok") throw new Error(`expected the file to load: ${JSON.stringify(result)}`);
 		const p = result.value?.providers?.p;
-		expect(p?.type).toBe("vllm");
 		expect(p?.compat?.reasoningDisableMode).toBe("none-effort");
 		expect(p?.compat?.whenThinking?.reasoningDisableMode).toBe("none-effort");
 		expect(p?.models?.[0]?.compat?.reasoningDisableMode).toBeUndefined();
-		expect(result.value?.providers?.q?.type).toBeUndefined();
 		expect(result.warnings).toEqual([
-			expect.stringContaining('type "aphrodite" is not a known value — using "vllm"'),
 			expect.stringContaining('reasoningDisableMode "none" is not a known value — using "none-effort"'),
 			expect.stringContaining('reasoningDisableMode "off" is not supported'),
-			expect.stringContaining('type "tgi" is not supported'),
 		]);
 	});
 });

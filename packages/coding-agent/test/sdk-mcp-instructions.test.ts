@@ -118,7 +118,7 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 			modelRegistry,
 			sessionManager: SessionManager.inMemory(),
 			settings: Settings.isolated(options.hasUI ? {} : { "mcp.startupTimeoutMs": 0 }),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			enableMCP: true,
 			...options,
 		});
@@ -285,7 +285,7 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 	// it, or every reorder rewrites the provider prompt cache.
 	it("renders server instructions in name order regardless of connection order", async () => {
 		const renderSection = async (connectOrder: string[]): Promise<string> => {
-			const manager = new MCPManager(tempDir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
+			const manager = new MCPManager(tempDir, async () => ({ configs: {}, sources: {} }));
 			let section = "";
 			try {
 				for (const name of connectOrder) await manager.connectServers({ [name]: server() }, {}, undefined, 0);
@@ -307,7 +307,7 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 	// Regression for #16882: ACP sessions run with `enableMCP: false` and keep client
 	// servers in a host-owned manager whose instructions reach the prompt via the host source.
 	it("renders instructions from a host-owned manager when the session has no MCP of its own", async () => {
-		const manager = new MCPManager(tempDir, async () => ({ configs: {}, sources: {}, exaApiKeys: [] }));
+		const manager = new MCPManager(tempDir, async () => ({ configs: {}, sources: {} }));
 		try {
 			await withSession({ settings: Settings.isolated({}), enableMCP: false }, async session => {
 				session.setMcpServerInstructionsSource(() => manager.getServerInstructions());

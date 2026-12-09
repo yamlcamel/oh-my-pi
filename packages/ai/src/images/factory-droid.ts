@@ -7,22 +7,62 @@ import { factoryDroidImageRoute } from "../providers/factory-droid";
 import { googleStreamChunkError } from "../providers/google-shared";
 import type { GenerateContentResponse } from "../providers/google-types";
 import geminiSystemTemplate from "./factory-droid-gemini-system.md" with { type: "text" };
-import { type GeminiImageResponse, geminiImageResult } from "./google-generative-ai";
 import {
 	decodeImageResponse,
 	errorMessage,
 	ImageApiError,
 	modelHeaders,
 	parseImageApiResponse,
+	usageFromWire,
 	validateImageInput,
 } from "./shared";
-import type { ImageGenerationOptions, ImageGenerationRequest, ImageGenerationResult } from "./types";
+import type { GeneratedImage, ImageGenerationOptions, ImageGenerationRequest, ImageGenerationResult } from "./types";
 
 /** Reference images Factory's JSON edits contract accepts per request. */
 export const FACTORY_DROID_MAX_EDIT_IMAGES = 16;
 /** Decoded bytes the CLI accepts per reference image. */
 export const FACTORY_DROID_MAX_REFERENCE_BYTES = 5 * 1024 * 1024;
 const FACTORY_DROID_EDIT_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+interface GeminiPart {
+	text?: string;
+	inlineData?: { data?: string; mimeType?: string };
+}
+
+/** One `generateContent` response, or one chunk of its SSE stream. */
+interface GeminiImageResponse {
+	candidates?: Array<{ content?: { parts?: GeminiPart[] }; finishReason?: string }>;
+	usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
+}
+
+/**
+ * Collect images, text and usage from a response or its stream chunks: parts
+ * within a response are separate paragraphs, chunks continue the same text,
+ * and the last usage report stands.
+ */
+function geminiImageResult(responses: Iterable<GeminiImageResponse>): ImageGenerationResult {
+	const images: GeneratedImage[] = [];
+	let text = "";
+	let wireUsage: GeminiImageResponse["usageMetadata"];
+	for (const response of responses) {
+		const textParts: string[] = [];
+		for (const part of response.candidates?.flatMap(candidate => candidate.content?.parts ?? []) ?? []) {
+			if (part.text) textParts.push(part.text);
+			if (part.inlineData?.data && part.inlineData.mimeType) {
+				images.push({ data: part.inlineData.data, mimeType: part.inlineData.mimeType });
+			}
+		}
+		text += textParts.join("\n");
+		wireUsage = response.usageMetadata ?? wireUsage;
+	}
+	text = text.trim();
+	const usage = usageFromWire(
+		wireUsage
+			? { input_tokens: wireUsage.promptTokenCount, output_tokens: wireUsage.candidatesTokenCount }
+			: undefined,
+	);
+	return { images, ...(text ? { text } : {}), usage };
+}
 
 type GeminiImageChunk = GeminiImageResponse &
 	Pick<GenerateContentResponse, "error"> & { promptFeedback?: { blockReason?: string } };

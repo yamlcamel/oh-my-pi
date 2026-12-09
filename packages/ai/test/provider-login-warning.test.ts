@@ -5,7 +5,7 @@ import type { OAuthPrompt } from "@oh-my-pi/pi-ai/registry/oauth/types";
 import * as compatAuth from "@oh-my-pi/pi-catalog/compat/auth";
 import { withAuthStorage } from "./helpers/uai9";
 
-const provider = "openai-codex";
+const provider = "github-copilot";
 const warning = "This login may put the account at risk.";
 
 it.each([

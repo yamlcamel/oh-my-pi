@@ -207,7 +207,6 @@ export function createMcpManagerStub(overrides?: McpManagerOverrides): MCPManage
 		tools: [],
 		errors: new Map<string, string>(),
 		connectedServers: [],
-		exaApiKeys: [],
 	});
 	const stub = {
 		prepareConfig: vi.fn(async config => config),

@@ -16,7 +16,6 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { cfgRetryBaseDelayMs, cfgRetryEnabled, cfgRetryMaxRetries } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
-import { getTestModel } from "./helpers/model-fixtures";
 import { assistantMsg, userMsg } from "./utilities";
 
 let tempDir: TempDir;
@@ -30,6 +29,11 @@ function bundled(provider: GeneratedProvider, id: string): Model {
 	const model = getBundledModel(provider, id);
 	if (!model) throw new Error(`Expected bundled model ${provider}/${id}`);
 	return model;
+}
+
+/** `model` with provider-native remote compaction switched on. */
+function native(model: Model): Model {
+	return { ...model, remoteCompaction: { ...model.remoteCompaction, enabled: true } };
 }
 
 function withCompactionModel(base: Model, compactionModel: Model): Model {
@@ -110,17 +114,17 @@ afterEach(async () => {
 
 /**
  * Regression: a `modelRoles.default` on another provider must not route compaction away from the
- * active chat's model (e.g. an Anthropic chat through the OpenAI remote-compaction endpoint).
+ * active chat's model (e.g. a Claude chat through another provider's remote-compaction endpoint).
  */
 describe("compaction prefers the current session model over modelRoles.default", () => {
-	it("uses the active Anthropic chat model and its prompt cache key when modelRoles.default is OpenAI", async () => {
-		const current = bundled("anthropic", "claude-sonnet-4-5");
-		const defaultRole = bundled("openai", "gpt-5");
+	it("uses the active chat model and its prompt cache key when modelRoles.default is on another provider", async () => {
+		const current = bundled("github-copilot", "claude-sonnet-4.5");
+		const defaultRole = bundled("cursor", "gpt-5.5");
 		// Both providers are authenticated, so order alone drives the choice.
 		await createSession(
 			current,
 			makeSettings(SOFT, { default: defaultRole }),
-			{ anthropic: "anthropic-token", openai: "openai-token" },
+			{ "github-copilot": "copilot-token", cursor: "cursor-token" },
 			"inherited-parent-cache",
 		);
 		const { attempts, spy } = stubCompact(() => "ok");
@@ -131,32 +135,14 @@ describe("compaction prefers the current session model over modelRoles.default",
 		expect(spy.mock.calls[0]?.[5]?.promptCacheKey).toBe("inherited-parent-cache");
 	});
 
-	it("falls back when the authenticated Bedrock candidate cannot resolve AWS credentials", async () => {
-		const current = bundled("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1");
-		const fallback = bundled("anthropic", "claude-sonnet-4-5");
-		await createSession(current, makeSettings(SOFT, { smol: fallback }), {
-			[current.provider]: "bedrock-credentials",
-			anthropic: "anthropic-token",
-		});
-		const { attempts } = stubCompact(model => {
-			if (key(model) === key(current)) {
-				return new AIError.AwsCredentialsError("opaque provider setup failure", "resolution");
-			}
-			return key(model) === key(fallback) ? "fallback summary" : unexpected(model);
-		});
-
-		expect((await session!.compact()).summary).toBe("fallback summary");
-		expect(attempts).toEqual([key(current), key(fallback)]);
-	});
-
 	it("keeps offline compaction fallbacks on the active provider", async () => {
-		const sameProvider = bundled("anthropic", "claude-opus-4-6");
-		const otherProvider = bundled("openai", "gpt-5");
-		const current = withCompactionModel(bundled("anthropic", "claude-sonnet-4-5"), otherProvider);
+		const sameProvider = bundled("github-copilot", "claude-opus-4.6");
+		const otherProvider = bundled("cursor", "gpt-5.5");
+		const current = withCompactionModel(bundled("github-copilot", "claude-sonnet-4.5"), otherProvider);
 		await createSession(
 			current,
 			makeSettings({ ...SOFT, "models.offline": true }, { smol: sameProvider, default: otherProvider }),
-			{ anthropic: "anthropic-token", openai: "openai-token" },
+			{ "github-copilot": "copilot-token", cursor: "cursor-token" },
 		);
 		const { attempts } = stubCompact(model =>
 			model.id === current.id ? new AIError.AwsCredentialsError("credential failure", "resolution") : "fallback",
@@ -167,9 +153,9 @@ describe("compaction prefers the current session model over modelRoles.default",
 	});
 
 	it("uses compactionModel only for the summary call and leaves the active model unchanged", async () => {
-		const compactionModel = bundled("openai", "gpt-5");
-		const current = withCompactionModel(bundled("anthropic", "claude-sonnet-4-5"), compactionModel);
-		await createSession(current, makeSettings(SOFT), { anthropic: "anthropic-token", openai: "openai-token" });
+		const compactionModel = bundled("cursor", "gpt-5.5");
+		const current = withCompactionModel(bundled("github-copilot", "claude-sonnet-4.5"), compactionModel);
+		await createSession(current, makeSettings(SOFT), { "github-copilot": "copilot-token", cursor: "cursor-token" });
 		const { attempts } = stubCompact(() => "ok");
 
 		await session!.compact();
@@ -179,9 +165,12 @@ describe("compaction prefers the current session model over modelRoles.default",
 	});
 
 	it("/compact remote skips a non-remote-capable compactionModel and uses the active remote-capable model", async () => {
-		// Without filtering, the Anthropic compactionModel would run a silent local summary.
-		const current = withCompactionModel(bundled("openai", "gpt-5"), bundled("anthropic", "claude-sonnet-4-5"));
-		await createSession(current, makeSettings({}), { openai: "openai-token", anthropic: "anthropic-token" });
+		// Without filtering, the non-remote compactionModel would run a silent local summary.
+		const current = withCompactionModel(
+			native(bundled("github-copilot", "gpt-5")),
+			bundled("cursor", "claude-4.5-sonnet"),
+		);
+		await createSession(current, makeSettings({}), { "github-copilot": "copilot-token", cursor: "cursor-token" });
 		const { attempts } = stubCompact(() => "ok");
 
 		await session!.compact(undefined, { mode: "remote" });
@@ -191,12 +180,9 @@ describe("compaction prefers the current session model over modelRoles.default",
 });
 
 describe("compaction candidate fallback after native and auth failures", () => {
-	/** Codex session with remote compaction enabled and an Anthropic fallback (authenticated only when `withFallback`). */
-	async function createCodexSession(withFallback: boolean) {
-		const bundledCurrent = getTestModel(
-			"openai-codex",
-			model => model.api === "openai-codex-responses" && model.input.includes("text"),
-		);
+	/** Responses session with remote compaction enabled and a cross-provider fallback (authenticated only when `withFallback`). */
+	async function createRemoteSession(withFallback: boolean) {
+		const bundledCurrent = bundled("github-copilot", "gpt-5.6-sol");
 		const current: Model = {
 			...bundledCurrent,
 			remoteCompaction: {
@@ -205,16 +191,13 @@ describe("compaction candidate fallback after native and auth failures", () => {
 				endpoint: "https://compact.example/v1/responses/compact",
 			},
 		};
-		const fallback = getTestModel(
-			"anthropic",
-			model => model.api === "anthropic-messages" && model.input.includes("text"),
-		);
+		const fallback = bundled("cursor", "claude-4.5-sonnet");
 		await createSession(
 			current,
 			makeSettings({ "compaction.methodOrder": ["remote", "soft"] }, withFallback ? { smol: fallback } : {}),
 			withFallback
-				? { [current.provider]: "codex-token", [fallback.provider]: "anthropic-token" }
-				: { [current.provider]: "codex-token" },
+				? { [current.provider]: "copilot-token", [fallback.provider]: "cursor-token" }
+				: { [current.provider]: "copilot-token" },
 		);
 		return { current, fallback };
 	}
@@ -225,33 +208,16 @@ describe("compaction candidate fallback after native and auth failures", () => {
 			remoteStreamingV2Enabled: true,
 		});
 
-	/** OpenAI session whose smol role is a second native-capable OpenAI model and slow role an Anthropic one. */
+	/** Session whose smol role is a second native-capable model on its provider and slow role another provider's. */
 	async function createNativeSession(options: { sameProviderNativeEnabled?: boolean; softFallback?: boolean } = {}) {
-		const current = getTestModel(
-			"openai",
-			model =>
-				model.api === "openai-responses" &&
-				model.input.includes("text") &&
-				(model.contextWindow ?? 0) > 0 &&
-				isNative(model),
-		);
-		const sameBase = getTestModel(
-			"openai",
-			model =>
-				model.id !== current.id &&
-				model.api === "openai-responses" &&
-				(model.requestModelId ?? model.id) !== (current.requestModelId ?? current.id) &&
-				model.input.includes("text") &&
-				isNative(model),
-		);
+		const current = native(bundled("github-copilot", "gpt-5.6-sol"));
+		const sameBase = native(bundled("github-copilot", "gpt-6.2-sol"));
+		if (!isNative(current) || !isNative(sameBase)) throw new Error("Expected native-capable fixtures");
 		const same =
 			options.sameProviderNativeEnabled === false
 				? { ...sameBase, remoteCompaction: { ...sameBase.remoteCompaction, enabled: false } }
 				: sameBase;
-		const cross = getTestModel(
-			"anthropic",
-			model => model.api === "anthropic-messages" && model.input.includes("text"),
-		);
+		const cross = bundled("cursor", "claude-4.5-sonnet");
 		const settings = makeSettings(
 			{
 				"compaction.autoContinue": false,
@@ -260,7 +226,10 @@ describe("compaction candidate fallback after native and auth failures", () => {
 			},
 			{ smol: same, slow: cross },
 		);
-		const created = await createSession(current, settings, { openai: "openai-token", anthropic: "anthropic-token" });
+		const created = await createSession(current, settings, {
+			"github-copilot": "copilot-token",
+			cursor: "cursor-token",
+		});
 		vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([current, same, cross]);
 		const apiKeySpy = vi.spyOn(modelRegistry, "getApiKey").mockResolvedValue("test-key");
 
@@ -407,7 +376,7 @@ describe("compaction candidate fallback after native and auth failures", () => {
 			name: "server auth_unavailable",
 			status: 503,
 			statusText: "Service Unavailable",
-			body: { error: { type: "auth_unavailable", message: "no auth available for codex" } },
+			body: { error: { type: "auth_unavailable", message: "no auth available for this provider" } },
 			leak: /auth_unavailable/i,
 		},
 		{
@@ -452,14 +421,14 @@ describe("compaction candidate fallback after native and auth failures", () => {
 				};
 			});
 		vi.spyOn(modelRegistry, "getApiKey").mockImplementation(async model => {
-			if (key(model) === key(current)) return "codex-token";
-			return fallback && key(model) === key(fallback) ? "anthropic-token" : undefined;
+			if (key(model) === key(current)) return "copilot-token";
+			return fallback && key(model) === key(fallback) ? "cursor-token" : undefined;
 		});
 		return { compactSpy, fetchMock };
 	}
 
 	it.each(REJECTIONS)("falls back across providers after a $name from server compaction", async rejection => {
-		const { current, fallback } = await createCodexSession(true);
+		const { current, fallback } = await createRemoteSession(true);
 		const { compactSpy, fetchMock } = stubRejectedRemote(rejection, current, fallback);
 
 		expect((await session!.compact()).summary).toBe("fallback summary");
@@ -470,7 +439,7 @@ describe("compaction candidate fallback after native and auth failures", () => {
 	it.each(REJECTIONS)(
 		"fails fast with a credentials hint after a $name without an authenticated fallback",
 		async rejection => {
-			const { current } = await createCodexSession(false);
+			const { current } = await createRemoteSession(false);
 			const { fetchMock } = stubRejectedRemote(rejection, current);
 
 			const error: unknown = await session!.compact().catch((err: unknown) => err);
@@ -515,7 +484,7 @@ describe("automatic soft-compaction summary recovery", () => {
 	}
 
 	async function runRecovery(recoverOnFourthRequest: boolean, autoContinue = false) {
-		const current = getTestModel("anthropic");
+		const current = bundled("github-copilot", "claude-sonnet-4.5");
 		await createSession(
 			current,
 			makeSettings({ ...SOFT, "compaction.autoContinue": autoContinue, "compaction.midTurnEnabled": false }),

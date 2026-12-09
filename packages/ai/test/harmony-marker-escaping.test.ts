@@ -1,13 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { convertCodexResponsesMessages } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { ResponseInput } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
 import { buildResponsesInput } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import type { AssistantMessage, Message, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { createOpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai/utils";
-import { createCodexModel } from "./helpers";
 import { assistantMessage, testModel, toolResultMessage } from "./helpers/uai2";
 
-// Literal Harmony analysis-channel marker. openai-codex/gpt-oss reject any request whose input carries this
+// Literal Harmony analysis-channel marker. gpt-oss endpoints reject any request whose input carries this
 // reserved control-token spelling as data (invalid_prompt / "Request blocked"), permanently poisoning the session.
 const MARKER = "<|channel|>analysis";
 const ESCAPED = "<\\|channel\\|>analysis";
@@ -18,11 +16,10 @@ const responsesModel = (provider: string, id: string, spec: Partial<ModelSpec<"o
 	testModel("openai-responses", provider, id, spec);
 const gptOss = responsesModel("openai", "gpt-oss-120b", { baseUrl: "https://api.openai.com/v1" });
 const claude = responsesModel("openrouter", "claude-sonnet-4", { baseUrl: "https://openrouter.ai/api/v1" });
-const codex = () => createCodexModel("gpt-oss-120b");
-const codexTurn = (content: AssistantMessage["content"], extra: Partial<AssistantMessage> = {}) =>
+const gptOssTurn = (content: AssistantMessage["content"], extra: Partial<AssistantMessage> = {}) =>
 	assistantMessage(content, {
-		api: "openai-codex-responses",
-		provider: "openai-codex",
+		api: "openai-responses",
+		provider: "openai",
 		model: "gpt-oss-120b",
 		stopReason: "stop",
 		...extra,
@@ -31,7 +28,7 @@ const codexTurn = (content: AssistantMessage["content"], extra: Partial<Assistan
 function poisonedHistory(): Message[] {
 	return [
 		{ role: "user", timestamp: 0, content: `please summarize ${MARKER} marker` },
-		codexTurn([{ type: "toolCall", id: "call_1", name: "grep", arguments: { pattern: "channel" } }]),
+		gptOssTurn([{ type: "toolCall", id: "call_1", name: "grep", arguments: { pattern: "channel" } }]),
 		toolResultMessage("call_1", `omp://toolconv/harmony.md: ${MARKER}\nmore docs`, { toolName: "grep" }),
 	];
 }
@@ -62,16 +59,18 @@ function collectWireText(items: ResponseInput): string {
 	return parts.join("\n");
 }
 
+function responsesInput(model: Model<"openai-responses">, messages: Message[]): ResponseInput {
+	return buildResponsesInput({
+		model,
+		context: { messages },
+		strictResponsesPairing: false,
+		supportsImageDetailOriginal: false,
+		nativeHistory: { replay: true, filterReasoning: false },
+	});
+}
+
 function responsesWire(model: Model<"openai-responses">, messages: Message[]): string {
-	return collectWireText(
-		buildResponsesInput({
-			model,
-			context: { messages },
-			strictResponsesPairing: false,
-			supportsImageDetailOriginal: false,
-			nativeHistory: { replay: true, filterReasoning: false },
-		}),
-	);
+	return collectWireText(responsesInput(model, messages));
 }
 
 function expectEscaped(wire: string): void {
@@ -80,9 +79,9 @@ function expectEscaped(wire: string): void {
 }
 
 describe("Harmony control-token escaping at the request boundary", () => {
-	it("escapes markers in codex user text and tool results without mutating persisted history", () => {
+	it("escapes markers in user text and tool results without mutating persisted history", () => {
 		const messages = poisonedHistory();
-		expectEscaped(collectWireText(convertCodexResponsesMessages(codex(), { messages })));
+		expectEscaped(responsesWire(gptOss, messages));
 		expect(messages).toEqual(poisonedHistory());
 	});
 
@@ -122,17 +121,21 @@ describe("Harmony control-token escaping at the request boundary", () => {
 		expectEscaped(responsesWire(gptOss, [replayedUser(items)]));
 	});
 
-	it("escapes model-authored tool-call arguments in replayed codex assistant history", () => {
+	it("escapes model-authored tool-call arguments in replayed assistant history", () => {
 		// The model wrote an article *about* Harmony: its stored function_call arguments legitimately carry the marker.
 		const storedArguments = JSON.stringify({ path: "post.md", content: `intro ${MARKER} outro` });
-		const assistant = codexTurn([{ type: "toolCall", id: "call_w", name: "write", arguments: { path: "post.md" } }], {
-			providerPayload: createOpenAIResponsesHistoryPayload("openai-codex", [
-				{ type: "function_call", call_id: "call_w", name: "write", arguments: storedArguments },
-			]),
-		});
-		const items = convertCodexResponsesMessages(codex(), {
-			messages: [assistant, toolResultMessage("call_w", "wrote post.md", { toolName: "write" })],
-		});
+		const assistant = gptOssTurn(
+			[{ type: "toolCall", id: "call_w", name: "write", arguments: { path: "post.md" } }],
+			{
+				providerPayload: createOpenAIResponsesHistoryPayload("openai", [
+					{ type: "function_call", call_id: "call_w", name: "write", arguments: storedArguments },
+				]),
+			},
+		);
+		const items = responsesInput(gptOss, [
+			assistant,
+			toolResultMessage("call_w", "wrote post.md", { toolName: "write" }),
+		]);
 		expect(collectWireText(items)).not.toContain(MARKER);
 		// Arguments stay a valid JSON document that decodes to the inert spelling.
 		const argumentsOnWire = items.findLast(item => item.type === "function_call")?.arguments ?? "";
@@ -147,7 +150,7 @@ describe("Harmony control-token escaping at the request boundary", () => {
 			{ type: "toolCall", id: "call_2", name: "write", arguments: { content: `body ${MARKER}` } },
 		];
 		const result = toolResultMessage("call_2", "ok", { toolName: "write" });
-		const wire = collectWireText(convertCodexResponsesMessages(codex(), { messages: [codexTurn(content), result] }));
+		const wire = responsesWire(gptOss, [gptOssTurn(content), result]);
 		expectEscaped(wire);
 		expect(wire).toContain(ESCAPED_JSON);
 

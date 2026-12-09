@@ -1,8 +1,7 @@
 // A snapcompact archive rendered under GPT keeps its `¶think:` reasoning, which Claude refuses to replay
 // (`reasoning_extraction`): a switch, resume, or side request bringing Claude to it must send its no-reasoning view.
-// A model without image input must get the archive's kept text in place of frames, as must one whose catalog rule says
-// it reads that text better (DeepSeek V4.1 Flash), and a model that reads another frame shape best the archive
-// re-rendered in its own. The original stays intact.
+// A model without image input must get the archive's kept text in place of frames, and a model that reads another
+// frame shape best the archive re-rendered in its own. The original stays intact.
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage, Message, Model } from "@oh-my-pi/pi-ai";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -23,19 +22,12 @@ const OMITTED = "middle history omitted above";
 // source still carries GPT's reasoning. The fact only that summary holds must survive the swap.
 const EXTENSION_FACT = "deployment is paused";
 const EXTENSION_SUMMARY = `Earlier work, summarized by an extension: ${EXTENSION_FACT}.`;
-const gpt = getBundledModel("openai", "gpt-5.4")!;
-const claude = getBundledModel("anthropic", "claude-opus-5-5")!;
-const deepseek = getBundledModel("fireworks", "deepseek-v4-flash")!; // No image input.
-// Takes image input, but reads an archive's text better than its frames (catalog `snapcompact-text-archive`).
-const deepseekFlash = getBundledModel("opencode-go", "deepseek-v4.1-flash")!;
-const gemini = getBundledModel("google", "gemini-3.5-flash")!;
+const gpt = getBundledModel("github-copilot", "gpt-5.4-nano")!;
+const claude = getBundledModel("github-copilot", "claude-opus-5.5")!;
+const textOnly = getBundledModel("github-copilot", "grok-code-fast-1")!; // No image input.
+const gemini = getBundledModel("github-copilot", "gemini-3.8-flash")!;
 const textOnlyClaude: Model = { ...claude, input: ["text"] };
-const textOnlyFlash: Model = { ...deepseekFlash, input: ["text"] };
-const IMAGE = {
-	type: "image",
-	mimeType: "image/png",
-	data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
-} as const;
+const textOnlyGemini: Model = { ...gemini, input: ["text"] };
 
 interface Reader extends Pick<harness.TestSession, "session" | "mock" | "sessionManager"> {
 	original: snapcompact.CompactionResult;
@@ -52,7 +44,7 @@ interface Expected {
 const VARIANT: Expected = { contains: ["HISTORY", PLAIN_LEGEND], absent: NO_REASONING, frames: "variant" };
 const EXTENSION_VARIANT: Expected = { contains: [EXTENSION_FACT], absent: NO_REASONING, frames: "variant" };
 const TEXT_ONLY_EXTENSION: Expected = { ...EXTENSION_VARIANT, frames: "none" };
-// DeepSeek may read reasoning: the archive keeps it.
+// A text-only reader may read reasoning: the archive keeps it.
 const TEXT_WITH_REASONING: Expected = { contains: ["HISTORY", REASONING], absent: [FRAME_LEGEND], frames: "none" };
 
 function gptReply(content: AssistantMessage["content"]): AssistantMessage {
@@ -131,8 +123,7 @@ function startSession(
 	settings?: Record<string, unknown>,
 ): harness.TestSession {
 	const registry = harness.createTestRegistry();
-	for (const provider of ["openai", "fireworks", "opencode-go", "google"])
-		registry.authStorage.keys.setRuntime(provider, "test-key");
+	registry.authStorage.keys.setRuntime("github-copilot", "test-key");
 	const mock = { handler: { content: ["ok"] } };
 	return harness.createTestSession({ model, sessionManager, registry, mock, settings, agent: { convertToLlm } });
 }
@@ -189,7 +180,7 @@ describe("snapcompact archive read by another model", () => {
 
 	it.each([
 		["Claude the no-reasoning variant", undefined, claude, VARIANT],
-		["a model without image input the archive's text", undefined, deepseek, TEXT_WITH_REASONING],
+		["a model without image input the archive's text", undefined, textOnly, TEXT_WITH_REASONING],
 		["Claude no reasoning under an extension's summary", EXTENSION_SUMMARY, claude, EXTENSION_VARIANT],
 		["a text-only Claude the same, as text", EXTENSION_SUMMARY, textOnlyClaude, TEXT_ONLY_EXTENSION],
 	] as const)("sends %s after a switch, then GPT the original", async (_, summary, model, expected) => {
@@ -321,7 +312,7 @@ describe("snapcompact archive read by another model", () => {
 	it("keeps reasoning from an alias that newly points at Claude after a side request warmed it under GPT", async () => {
 		const reader = await setup(gpt);
 		const alias: Model = {
-			...getBundledModel("openrouter", "anthropic/claude-opus-4.6")!,
+			...claude,
 			id: "alias",
 			snapcompactShape: { variant: "8on22-bw", frameSize: 1024 },
 		};
@@ -373,39 +364,15 @@ describe("snapcompact archive read by another model", () => {
 	);
 
 	it("keeps both ends of an archive's text that would crowd a small window, and all of it in a large one", async () => {
-		const reader = await setup({ ...deepseek, contextWindow: 20_000 });
+		const reader = await setup({ ...textOnly, contextWindow: 20_000 });
 
 		const { text } = await turn(reader, undefined, { contains: ["turn 0:", "reply 39:", OMITTED], frames: "none" });
 		// The archive takes at most its share of the window (0.6 of the compaction threshold).
 		expect(reader.session.agent.tokenizer.countTokens(text)).toBeLessThan(20_000 * 0.6);
 		expect(text.length).toBeLessThan(reader.archive.text!.length);
 
-		await turn(reader, deepseek, { contains: [imagedReply(reader.archive)], absent: [OMITTED], frames: "none" });
+		await turn(reader, textOnly, { contains: [imagedReply(reader.archive)], absent: [OMITTED], frames: "none" });
 	});
-
-	it.each([
-		// Already in the shape DeepSeek would read: text still wins over keeping the frames.
-		["GPT", gpt, true],
-		// Drawn at Claude's 1932px, not the shape DeepSeek would read: text still wins over a re-render.
-		["Claude Opus 5.5", claude, false],
-	] as const)(
-		"sends DeepSeek V4.1 Flash the archive's text in place of its frames after %s, and the user's image as an image",
-		async (_, archiveModel, sameShape) => {
-			const edge = snapcompact.resolveShape(deepseekFlash).frameSize;
-			expect(snapcompact.resolveShape(archiveModel).frameSize === edge).toBe(sameShape);
-			const reader = await setup(archiveModel, undefined, undefined, archiveModel);
-
-			await reader.session.setModel(deepseekFlash);
-			await reader.session.prompt("What is in this image?", { images: [IMAGE] });
-			const sent = reader.mock.calls.at(-1)?.context.messages ?? [];
-			const { text, images } = requestContent(sent);
-			// The image the user attached, in the user's own turn; no archive frames beside it.
-			expect(images).toHaveLength(1);
-			expect(requestContent(sent.slice(-1)).images).toEqual(images);
-			expectText(text, [...TEXT_WITH_REASONING.contains!, imagedReply(reader.archive)], TEXT_WITH_REASONING.absent);
-			expectOriginalIntact(reader);
-		},
-	);
 
 	// Written before `Archive.text` (or by an extension): its middle exists only as frames, or not at all.
 	const framesOnly = (archive: snapcompact.Archive) => delete archive.text;
@@ -414,12 +381,12 @@ describe("snapcompact archive read by another model", () => {
 		archive.frames = [];
 		archive.textHead = "edge line of archived history\n".repeat(4_000);
 	};
-	const smallFlash: Model = { ...deepseekFlash, contextWindow: 20_000 };
+	const smallGemini: Model = { ...textOnlyGemini, contextWindow: 20_000 };
 	it.each([
-		["its frames to the image profile, then text to the text-only one", framesOnly, [deepseekFlash, textOnlyFlash]],
-		["text to the text-only profile, then its frames to the image one", framesOnly, [textOnlyFlash, deepseekFlash]],
-		["text within a small window's share when it has no frames either", edgesOnly, [smallFlash]],
-	] as const)("sends DeepSeek V4.1 Flash an archive with no kept source text: %s", async (_, legacy, models) => {
+		["its frames to the image profile, then text to the text-only one", framesOnly, [gemini, textOnlyGemini]],
+		["text to the text-only profile, then its frames to the image one", framesOnly, [textOnlyGemini, gemini]],
+		["text within a small window's share when it has no frames either", edgesOnly, [smallGemini]],
+	] as const)("sends a reader an archive with no kept source text: %s", async (_, legacy, models) => {
 		const sessionManager = SessionManager.inMemory();
 		const { archive } = await seedArchive(sessionManager);
 		const entry = sessionManager.getBranch().findLast(entry => entry.type === "compaction");
@@ -443,84 +410,4 @@ describe("snapcompact archive read by another model", () => {
 			}
 		}
 	});
-
-	it("judges DeepSeek V4.1 Flash's first pass after a resume against the archive text it reads", async () => {
-		const sessionManager = SessionManager.inMemory();
-		await seedArchive(sessionManager);
-		sessionManager.appendMessage({ role: "user", content: "A newer task. ".repeat(100), timestamp: Date.now() });
-		sessionManager.appendMessage(gptReply([{ type: "text", text: "New task done." }]));
-		sessionManager.appendMessage({ role: "user", content: "Current turn.", timestamp: Date.now() });
-		// No model call yet, so the live summary still carries GPT's frames.
-		const { session } = startSession(sessionManager, deepseekFlash, {
-			"compaction.keepRecentTokens": 1,
-			"compaction.thresholdTokens": 60_000,
-		});
-
-		await session.compact(undefined, { mode: "snapcompact" });
-		expect(sessionManager.getBranch().filter(entry => entry.type === "compaction")).toHaveLength(2);
-	});
-
-	it.each([
-		// One frame in front of ~33,000 tokens of kept source: the text DeepSeek reads costs more than the frame.
-		{ side: "compacts first once", frameCount: 1, lines: 6_000, atRequest: { attempts: 1, compactions: 2 } },
-		// Four frames in front of ~1,100 tokens: the text costs less than the frames.
-		{ side: "does not compact first until", frameCount: 4, lines: 200, atRequest: { attempts: 0, compactions: 1 } },
-	])(
-		"$side the archive text DeepSeek V4.1 Flash reads after a resume crosses the trigger",
-		async ({ frameCount, lines, atRequest }) => {
-			const sessionManager = SessionManager.inMemory();
-			const keptId = sessionManager.appendMessage({ role: "user", content: "Kept turn.", timestamp: Date.now() });
-			const text = "archived history line\n".repeat(lines);
-			const frame = { data: "ZmFrZQ==", mimeType: "image/png", cols: 4, rows: 2, chars: 8 };
-			sessionManager.appendCompaction("Archived onto frames.", undefined, keptId, 40_000, {
-				method: "snapcompact",
-				preserveData: {
-					snapcompact: {
-						frames: Array.from({ length: frameCount }, () => frame),
-						text,
-						textHead: text.slice(0, 100),
-						textTail: text.slice(-100),
-						totalChars: 200 + 8 * frameCount,
-						truncatedChars: 0,
-					},
-				},
-			});
-			sessionManager.appendMessage(gptReply([{ type: "text", text: "Kept reply." }]));
-			const { session, agent, mock } = startSession(sessionManager, deepseekFlash, {
-				"compaction.enabled": true,
-				"compaction.thresholdTokens": 40_000,
-				"compaction.methodOrder": ["snapcompact"],
-				"compaction.autoContinue": false,
-				"compaction.asyncEnabled": false,
-				"compaction.keepRecentTokens": 1,
-				"contextPromotion.enabled": false,
-			});
-			// No model call yet, so the live summary still carries the frames.
-			const framed = agent.tokenizer.countMessages(session.messages);
-			const read = agent.tokenizer.countMessages(
-				await session.convertMessagesToLlm(session.messages, undefined, deepseekFlash),
-			);
-			// A prompt that crosses the trigger counted one way and not the other.
-			expect(Math.abs(read - framed)).toBeGreaterThan(4_000);
-			expect(read > framed).toBe(atRequest.attempts === 1);
-			const sentence = "the quick brown fox jumps over the lazy dog. ";
-			const promptTokens = 40_000 - Math.round((framed + read) / 2);
-			const prompt = sentence.repeat(Math.ceil(promptTokens / agent.tokenizer.countTokens(sentence)));
-			let attempts = 0;
-			session.subscribe(event => {
-				if (event.type === "auto_compaction_start") attempts++;
-			});
-			let seen: { attempts: number; compactions: number } | undefined;
-			mock.push(() => {
-				seen = {
-					attempts,
-					compactions: sessionManager.getBranch().filter(entry => entry.type === "compaction").length,
-				};
-				return { content: ["ok"] };
-			});
-
-			await session.prompt(prompt);
-			expect(seen).toEqual(atRequest);
-		},
-	);
 });

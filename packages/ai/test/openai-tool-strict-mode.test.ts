@@ -51,8 +51,20 @@ const contextWith = (tools: Tool[] = [testTool]): Context => ({
 	tools,
 });
 
-const bundled = <A extends Api>(provider: string, id: string, api: A) =>
-	({ ...getBundledModel(provider, id), api }) as Model<A>;
+function completionsModel(id: string, provider: string, baseUrl: string): Model<"openai-completions"> {
+	return buildModel({
+		id,
+		name: id,
+		api: "openai-completions",
+		provider,
+		baseUrl,
+		reasoning: false,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 128_000,
+		maxTokens: 8192,
+	});
+}
 const withCompat = <A extends Api>(base: Model<A>, compat: ModelSpec<A>["compat"]) =>
 	buildModel({ ...base, compat } as ModelSpec<A>);
 function responsesModel(id: string, provider: string, baseUrl: string, reasoning = false): Model<"openai-responses"> {
@@ -70,10 +82,14 @@ function responsesModel(id: string, provider: string, baseUrl: string, reasoning
 	});
 }
 
-const gpt4oMini = bundled("openai", "gpt-4o-mini", "openai-completions");
-const gpt5Mini = bundled("openai", "gpt-5-mini", "openai-responses");
-const openRouterSonnet = bundled("openrouter", "anthropic/claude-sonnet-4.6", "openai-completions");
-const openRouterDeepseek = bundled("openrouter", "deepseek/deepseek-v4-flash-0731", "openai-completions");
+const gpt4oMini = completionsModel("gpt-4o-mini", "openai", "https://api.openai.com/v1");
+const gpt5Mini = responsesModel("gpt-5-mini", "openai", "https://api.openai.com/v1", true);
+const openRouterSonnet = completionsModel("anthropic/claude-sonnet-4.6", "openrouter", "https://openrouter.ai/api/v1");
+const openRouterDeepseek = completionsModel(
+	"deepseek/deepseek-v4-flash-0731",
+	"openrouter",
+	"https://openrouter.ai/api/v1",
+);
 
 /** Per-tool wire `strict` value: Chat Completions nests it under `function`. */
 function strictFlags(api: Api, body: Body): unknown[] {
@@ -137,14 +153,13 @@ describe("OpenAI tool strict mode", () => {
 			[looseYieldTool],
 			[undefined],
 		],
-		// #4527: buildModel-resolved compat keeps explicit false; provider-id-only Azure keeps strict on.
+		// #4527: buildModel-resolved compat keeps explicit false.
 		[
 			"responses buildModel-resolved compat",
 			responsesModel("deepseek-chat", "deepseek", "https://api.deepseek.com/v1"),
 			[looseYieldTool],
 			[false],
 		],
-		["responses on provider-id-only Azure", responsesModel("codex-mini", "azure", "", true), undefined, [true]],
 	])("sends the right strict flags for %s", async (_name, model, tools, expected) => {
 		expect(strictFlags(model.api as Api, await payloadFor(model, tools))).toEqual(expected);
 	});
@@ -155,12 +170,6 @@ describe("OpenAI tool strict mode", () => {
 		expect(parameters).toMatchObject({
 			properties: { result: { anyOf: [{ properties: { data: { additionalProperties: true } } }] } },
 		});
-	});
-
-	it("omits stream_options usage requests for Cerebras chat completions", async () => {
-		expect(
-			(await payloadFor(getBundledModel("cerebras", "gpt-oss-120b") as Model<Api>)).stream_options,
-		).toBeUndefined();
 	});
 
 	it("surfaces captured JSON error bodies when the SDK reports no body", async () => {
@@ -253,24 +262,6 @@ describe("OpenAI tool strict mode", () => {
 			[[true], [undefined], [undefined]],
 		],
 		[
-			"falls back after an opaque provider error and remembers it",
-			openRouterDeepseek,
-			undefined,
-			() => jsonResponse(400, { error: { message: "Provider returned error", type: "invalid_request_error" } }),
-			2,
-			undefined,
-			[[true], [undefined], [undefined]],
-		],
-		[
-			"falls back after an opaque OpenRouter Responses error and remembers it",
-			responsesModel("deepseek/deepseek-v4-flash-0731", "openrouter", "https://openrouter.ai/api/v1", true),
-			undefined,
-			() => jsonResponse(400, { error: { message: "Provider returned error", code: 400 } }),
-			2,
-			undefined,
-			[[true], [undefined], [undefined]],
-		],
-		[
 			"keeps OpenRouter Anthropic strict tools for unrelated invalid requests",
 			openRouterSonnet,
 			undefined,
@@ -283,22 +274,6 @@ describe("OpenAI tool strict mode", () => {
 			1,
 			"Some other validation error",
 			[[true]],
-		],
-		[
-			"keeps strict OpenRouter tools when an opaque envelope includes an unrelated upstream error",
-			openRouterDeepseek,
-			undefined,
-			() =>
-				jsonResponse(400, {
-					error: {
-						message: "Provider returned error",
-						code: 400,
-						metadata: { raw: "Input tokens exceed the model context window." },
-					},
-				}),
-			2,
-			"Provider returned error",
-			[[true], [true]],
 		],
 	])("%s", async (_name, model, tools, rejection, requests, failure, expectedFlags) => {
 		const api = model.api as Api;

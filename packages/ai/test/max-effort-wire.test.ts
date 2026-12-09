@@ -1,10 +1,8 @@
 import { expect, it } from "bun:test";
 import { streamAnthropic } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { transformRequestBody } from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
-import { createCodexModel } from "./helpers";
 import { bodyFetch } from "./helpers/tai12";
 import { testModel, userMessage } from "./helpers/uai7";
 import { capturePayload } from "./helpers/uai8";
@@ -43,12 +41,6 @@ it("sends reasoning.effort:max on Responses", async () => {
 	const { fetch, bodies } = bodyFetch(() => new Response("{}", { status: 400 }));
 	await streamOpenAIResponses(model, context, { ...options, fetch }).result();
 	expect(bodies[0]?.reasoning).toMatchObject({ effort: "max" });
-});
-
-it("sends reasoning.effort:max through the Codex request transformer", async () => {
-	const model = createCodexModel("codex-max-wire", { thinking });
-	const transformed = await transformRequestBody({ model: model.id, input: [] }, model, { reasoningEffort: "max" });
-	expect(transformed.reasoning?.effort).toBe("max");
 });
 
 it("sends output_config.effort:max on Anthropic adaptive thinking", async () => {

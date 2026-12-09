@@ -36,7 +36,6 @@ Unified LLM API with automatic model discovery, provider configuration, token an
    - [Environment Variables](#environment-variables-nodejs-only)
    - [Checking Environment Variables](#checking-environment-variables)
 - [OAuth Providers](#oauth-providers)
-   - [Vertex AI (ADC)](#vertex-ai-adc)
    - [CLI Login](#cli-login)
    - [Programmatic OAuth](#programmatic-oauth)
    - [Login Flow Example](#login-flow-example)
@@ -46,45 +45,10 @@ Unified LLM API with automatic model discovery, provider configuration, token an
 
 ## Supported Providers
 
-- **OpenAI**
-- **OpenAI Codex** (ChatGPT Plus/Pro subscription, requires OAuth, see below)
-- **Anthropic**
-- **Google**
-- **Vertex AI** (Gemini via Vertex AI)
-- **Mistral**
-- **Groq**
-- **Cerebras**
-- **Together**
-- **Moonshot** (requires `MOONSHOT_API_KEY`)
-- **Qianfan** (requires `QIANFAN_API_KEY`)
-- **NVIDIA** (requires `NVIDIA_API_KEY`)
-- **NanoGPT** (requires `NANO_GPT_API_KEY`)
-- **Novita** (requires `NOVITA_API_KEY`)
-- **DeepInfra** (requires `DEEPINFRA_API_KEY`)
-- **Hugging Face Inference**
-- **xAI**
-- **Venice** (requires `VENICE_API_KEY`)
-- **Wafer Serverless** (requires `WAFER_SERVERLESS_API_KEY`; pay-as-you-go)
-- **OpenRouter**
-- **Kilo Gateway** (supports OAuth `/login kilo` or `KILO_API_KEY`)
-- **LiteLLM** (requires `LITELLM_API_KEY`)
-- **zAI** (requires `ZAI_API_KEY`)
-- **Umans AI** (supports `/login umans` or `UMANS_AI_CODING_PLAN_API_KEY`)
-- **MiniMax** (requires `MINIMAX_API_KEY` or `MINIMAX_CN_API_KEY`)
-- **MiniMax Token Plan** (requires `MINIMAX_CODE_API_KEY` or `MINIMAX_CODE_CN_API_KEY`)
-- **Xiaomi MiMo** (requires `XIAOMI_API_KEY`)
-- **ZenMux** (requires `ZENMUX_API_KEY`)
-- **Qwen Portal** (supports `QWEN_OAUTH_TOKEN` or `QWEN_PORTAL_API_KEY`)
-- **QwenCloud Token Plan** (supports `/login alibaba-token-plan`, `ALIBABA_TOKEN_PLAN_API_KEY`, or `BAILIAN_TOKEN_PLAN_API_KEY`; interactive login first selects a region — International (Singapore, default), China (Beijing) for 百炼 Token Plan keys, or a custom base URL — since region keys are non-interchangeable, then optionally stores a `home.qwencloud.com` Cookie request header for best-effort 5-hour and 7-day quota reporting)
-  To enable quota reporting, sign in to the Token Plan dashboard, copy the `Cookie` request-header value from a `home.qwencloud.com` request in browser developer tools, and paste it at the second login prompt. Press Enter to skip; the Cookie is sensitive and session-lived, so rerun login when it expires.
-- **Cloudflare AI Gateway** (supports `/login cloudflare-ai-gateway`, or `CLOUDFLARE_AI_GATEWAY_API_KEY` with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_GATEWAY_ID`)
-- **Snowflake Cortex** (browser `/login snowflake`, or `SNOWFLAKE_ACCOUNT` + `SNOWFLAKE_PAT`; account-billed Cortex REST API)
-- **Ollama** (local OpenAI-compatible runtime; optional `OLLAMA_API_KEY`)
-- **Ollama Cloud** (hosted native Ollama API; requires `OLLAMA_CLOUD_API_KEY`)
-- **llama.cpp** (local OpenAI and Anthropic compatible inference server)
-- **vLLM** (OpenAI-compatible server; `VLLM_API_KEY` for secured deployments)
-- **GitHub Copilot** (requires OAuth, see below)
-- **Any OpenAI-compatible API**: LM Studio, custom proxies, etc.
+- **GitHub Copilot** (OAuth via `/login github-copilot`, or `COPILOT_GITHUB_TOKEN`)
+- **Cursor** (OAuth via `/login cursor`, or `CURSOR_ACCESS_TOKEN` / `CURSOR_API_KEY`)
+- **Factory Droid** (OAuth via `/login factory-droid`)
+- **Custom providers**: any endpoint speaking `openai-completions`, `openai-responses`, or `anthropic-messages` (see [Custom Models](#custom-models))
 
 ## Installation
 
@@ -98,7 +62,7 @@ npm install @oh-my-pi/pi-ai
 import { getModel, stream, complete, Context, Tool, type } from "@oh-my-pi/pi-ai";
 
 // Fully typed with auto-complete support for both providers and models
-const model = getModel("openai", "gpt-4o-mini");
+const model = getModel("github-copilot", "gpt-4o");
 
 // Define tools with omptype schemas for type safety and validation
 const tools: Tool[] = [
@@ -338,7 +302,6 @@ for await (const event of s) {
 - Arrays may be incomplete
 - Nested objects may be partially populated
 - At minimum, `arguments` will be an empty object `{}`, never `undefined`
-- The Google provider does not support function call streaming. Instead, you will receive a single `toolcall_delta` event with the full arguments.
 
 ### Validating Tool Arguments
 
@@ -403,7 +366,7 @@ Models with vision capabilities can process images. You can check if a model sup
 import * as fs from "node:fs";
 import { getModel, complete } from "@oh-my-pi/pi-ai";
 
-const model = getModel("openai", "gpt-4o-mini");
+const model = getModel("github-copilot", "gpt-4o");
 
 // Check if model supports images
 if (model.input.includes("image")) {
@@ -443,13 +406,9 @@ Many models support thinking/reasoning capabilities where they can show their in
 import { getModel, streamSimple, completeSimple } from "@oh-my-pi/pi-ai";
 
 // Many models across providers support thinking/reasoning
-const model = getModel("anthropic", "claude-sonnet-4-20250514");
-// or getModel('openai', 'gpt-5-mini');
-// or getModel('google', 'gemini-2.5-flash');
-// or getModel('xai', 'grok-code-fast-1');
-// or getModel('groq', 'openai/gpt-oss-20b');
-// or getModel('cerebras', 'gpt-oss-120b');
-// or getModel('openrouter', 'z-ai/glm-4.5v');
+const model = getModel("github-copilot", "claude-sonnet-4.5");
+// or getModel('github-copilot', 'gpt-5.1');
+// or getModel('github-copilot', 'gemini-2.5-pro');
 
 // Check if model supports reasoning
 if (model.reasoning) {
@@ -485,26 +444,17 @@ For fine-grained control, use the provider-specific options:
 import { getModel, complete } from "@oh-my-pi/pi-ai";
 
 // OpenAI Reasoning (o1, o3, gpt-5)
-const openaiModel = getModel("openai", "gpt-5-mini");
+const openaiModel = getModel("github-copilot", "gpt-5.1");
 await complete(openaiModel, context, {
 	reasoningEffort: "medium",
 	reasoningSummary: "detailed", // OpenAI Responses API only
 });
 
 // Anthropic Thinking (Claude Sonnet 4)
-const anthropicModel = getModel("anthropic", "claude-sonnet-4-20250514");
+const anthropicModel = getModel("github-copilot", "claude-sonnet-4.5");
 await complete(anthropicModel, context, {
 	thinkingEnabled: true,
 	thinkingBudgetTokens: 8192, // Optional token limit
-});
-
-// Google Gemini Thinking
-const googleModel = getModel("google", "gemini-2.5-flash");
-await complete(googleModel, context, {
-	thinking: {
-		enabled: true,
-		budgetTokens: 8192, // -1 for dynamic, 0 to disable
-	},
 });
 ```
 
@@ -573,7 +523,7 @@ The abort signal allows you to cancel in-progress requests. Aborted requests hav
 ```typescript
 import { getModel, stream } from "@oh-my-pi/pi-ai";
 
-const model = getModel("openai", "gpt-4o-mini");
+const model = getModel("github-copilot", "gpt-4o");
 
 // Abort after 2 seconds
 const signal = AbortSignal.timeout(2000);
@@ -637,7 +587,7 @@ All providers accept the base `StreamOptions` (in addition to provider-specific 
 - `headers`: Extra request headers merged on top of model-defined headers
 - `sessionId`: Provider-specific session identifier (prompt caching/routing)
 - `signal`: Abort in-flight requests
-- `onPayload`: Callback invoked with the provider request payload just before sending. Return a replacement payload object (sync or async) to send it instead of the original; return `undefined` to keep the original. The replacement is applied by every provider that fires the hook — all of them except `devin-agent`, whose payload is a protobuf object and does not fire the hook yet.
+- `onPayload`: Callback invoked with the provider request payload just before sending. Return a replacement payload object (sync or async) to send it instead of the original; return `undefined` to keep the original. The replacement is applied by every provider that fires the hook.
 
 Example:
 
@@ -653,21 +603,22 @@ const response = await complete(model, context, {
 
 ## APIs, Models, and Providers
 
-The library implements 4 API interfaces, each with its own streaming function and options:
+The library implements these API interfaces:
 
 - **`anthropic-messages`**: Anthropic's Messages API (`streamAnthropic`, `AnthropicOptions`)
-- **`google-generative-ai`**: Google's Generative AI API (`streamGoogle`, `GoogleOptions`)
 - **`openai-completions`**: OpenAI's Chat Completions API (`streamOpenAICompletions`, `OpenAICompletionsOptions`)
 - **`openai-responses`**: OpenAI's Responses API (`streamOpenAIResponses`, `OpenAIResponsesOptions`)
+- **`cursor-agent`**: Cursor's agent protocol
+- **`factory-droid-agent`**: Factory Droid's agent protocol
 
 ### Providers and Models
 
 A **provider** offers models through a specific API. For example:
 
-- **Anthropic** models use the `anthropic-messages` API
-- **Google** models use the `google-generative-ai` API
-- **OpenAI** models use the `openai-responses` API
-- **Mistral, xAI, Cerebras, Groq, etc.** models use the `openai-completions` API (OpenAI-compatible)
+- **GitHub Copilot** models use `openai-responses`, `openai-completions`, or `anthropic-messages`, depending on the model
+- **Cursor** models use the `cursor-agent` API
+- **Factory Droid** models use the `factory-droid-agent` API
+- **Custom providers** use any of the three generic APIs
 
 ### Querying Providers and Models
 
@@ -676,20 +627,20 @@ import { getProviders, getModels, getModel } from "@oh-my-pi/pi-ai";
 
 // Get all available providers
 const providers = getProviders();
-console.log(providers); // ['openai', 'anthropic', 'google', 'xai', 'groq', ...]
+console.log(providers); // ['cursor', 'github-copilot', ...]
 
 // Get all models from a provider (fully typed)
-const anthropicModels = getModels("anthropic");
-for (const model of anthropicModels) {
+const copilotModels = getModels("github-copilot");
+for (const model of copilotModels) {
 	console.log(`${model.id}: ${model.name}`);
-	console.log(`  API: ${model.api}`); // 'anthropic-messages'
+	console.log(`  API: ${model.api}`);
 	console.log(`  Context: ${model.contextWindow} tokens`);
 	console.log(`  Vision: ${model.input.includes("image")}`);
 	console.log(`  Reasoning: ${model.reasoning}`);
 }
 
 // Get a specific model (both provider and model ID are auto-completed in IDEs)
-const model = getModel("openai", "gpt-4o-mini");
+const model = getModel("github-copilot", "gpt-4o");
 console.log(`Using ${model.name} via ${model.api} API`);
 ```
 
@@ -697,63 +648,27 @@ console.log(`Using ${model.name} via ${model.api} API`);
 
 You can create custom models for local inference servers or custom endpoints.
 
-For local Ollama, `OLLAMA_API_KEY` is optional and mainly needed for authenticated/self-hosted gateways. `ollama` remains the local OpenAI-compatible runtime integration.
-
 ```typescript
 import { Model, stream } from "@oh-my-pi/pi-ai";
 
-// Example: local Ollama using the OpenAI-compatible API
-const ollamaModel: Model<"openai-completions"> = {
+// Example: local OpenAI-compatible inference server
+const localModel: Model<"openai-completions"> = {
 	id: "llama-3.1-8b",
-	name: "Llama 3.1 8B (Ollama)",
+	name: "Llama 3.1 8B (local server)",
 	api: "openai-completions",
-	provider: "ollama",
-	baseUrl: "http://localhost:11434/v1",
+	provider: "my-local-server",
+	baseUrl: "http://localhost:8000/v1",
 	reasoning: false,
 	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 128000,
 	maxTokens: 32000,
-};
-
-const localResponse = await stream(ollamaModel, context, {
-	apiKey: process.env.OLLAMA_API_KEY, // Optional; local Ollama usually runs without auth
-});
-
-// Example: Ollama Cloud using the native /api/chat transport
-const ollamaCloudModel: Model<"ollama-chat"> = {
-	id: "gpt-oss:120b",
-	name: "GPT OSS 120B (Ollama Cloud)",
-	api: "ollama-chat",
-	provider: "ollama-cloud",
-	baseUrl: "https://ollama.com",
-	reasoning: true,
-	input: ["text", "image"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 262144,
-	maxTokens: 8192,
-};
-
-const cloudResponse = await stream(ollamaCloudModel, context, {
-	apiKey: process.env.OLLAMA_CLOUD_API_KEY,
-});
-
-// Example: LiteLLM proxy with explicit compat settings
-const litellmModel: Model<"openai-completions"> = {
-	id: "gpt-4o",
-	name: "GPT-4o (via LiteLLM)",
-	api: "openai-completions",
-	provider: "litellm",
-	baseUrl: "http://localhost:4000/v1",
-	reasoning: false,
-	input: ["text", "image"],
-	cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 128000,
-	maxTokens: 16384,
 	compat: {
-		supportsStore: false, // LiteLLM doesn't support the store field
+		supportsStore: false, // Server doesn't accept the store field
 	},
 };
+
+const localResponse = await stream(localModel, context);
 
 // Example: Custom endpoint with headers (bypassing Cloudflare bot detection)
 const proxyModel: Model<"anthropic-messages"> = {
@@ -776,7 +691,7 @@ const proxyModel: Model<"anthropic-messages"> = {
 
 ### OpenAI Compatibility Settings
 
-The `openai-completions` API is implemented by many providers with minor differences. By default, the library auto-detects compatibility settings based on `baseUrl` for known providers (Cerebras, xAI, Mistral, Chutes, etc.). For custom proxies or unknown endpoints, you can override these settings via the `compat` field:
+The `openai-completions` API is implemented by many providers with minor differences. By default, the library auto-detects compatibility settings based on `baseUrl` for known hosts. For custom proxies or unknown endpoints, you can override these settings via the `compat` field:
 
 ```typescript
 interface OpenAICompat {
@@ -790,7 +705,7 @@ interface OpenAICompat {
 
 If `compat` is not set, the library falls back to URL-based detection. If `compat` is partially set, unspecified fields use the detected defaults. This is useful for:
 
-- **LiteLLM proxies**: May not support `store` field
+- **OpenAI-compatible gateways**: May not support `store` field
 - **Custom inference servers**: May use non-standard field names
 - **Self-hosted endpoints**: May have different feature support
 
@@ -799,8 +714,8 @@ If `compat` is not set, the library falls back to URL-based detection. If `compa
 Models are typed by their API, ensuring type-safe options:
 
 ```typescript
-// TypeScript knows this is an Anthropic model
-const claude = getModel("anthropic", "claude-sonnet-4-20250514");
+// TypeScript knows this is an anthropic-messages model
+const claude = getModel("github-copilot", "claude-sonnet-4.5");
 
 // So these options are type-checked for AnthropicOptions
 await stream(claude, context, {
@@ -829,7 +744,7 @@ When messages from one provider are sent to a different provider, the library au
 import { getModel, complete, Context } from "@oh-my-pi/pi-ai";
 
 // Start with Claude
-const claude = getModel("anthropic", "claude-sonnet-4-20250514");
+const claude = getModel("github-copilot", "claude-sonnet-4.5");
 const context: Context = {
 	messages: [],
 };
@@ -841,13 +756,13 @@ const claudeResponse = await complete(claude, context, {
 context.messages.push(claudeResponse);
 
 // Switch to GPT-5 - it will see Claude's thinking as <thinking> tagged text
-const gpt5 = getModel("openai", "gpt-5-mini");
+const gpt5 = getModel("github-copilot", "gpt-5.1");
 context.messages.push({ role: "user", content: "Is that calculation correct?" });
 const gptResponse = await complete(gpt5, context);
 context.messages.push(gptResponse);
 
 // Switch to Gemini
-const gemini = getModel("google", "gemini-2.5-flash");
+const gemini = getModel("github-copilot", "gemini-2.5-pro");
 context.messages.push({ role: "user", content: "What was the original question?" });
 const geminiResponse = await complete(gemini, context);
 ```
@@ -881,7 +796,7 @@ const context: Context = {
 	messages: [{ role: "user", content: "What is TypeScript?" }],
 };
 
-const model = getModel("openai", "gpt-4o-mini");
+const model = getModel("github-copilot", "gpt-4o");
 const response = await complete(model, context);
 context.messages.push(response);
 
@@ -897,7 +812,7 @@ const restored: Context = JSON.parse(localStorage.getItem("conversation")!);
 restored.messages.push({ role: "user", content: "Tell me more about its type system" });
 
 // Continue with any model
-const newModel = getModel("anthropic", "claude-haiku-4-5-20251001");
+const newModel = getModel("github-copilot", "claude-haiku-4.5");
 const continuation = await complete(newModel, restored);
 ```
 
@@ -911,7 +826,7 @@ The library supports browser environments. You must pass the API key explicitly 
 import { getModel, complete } from "@oh-my-pi/pi-ai";
 
 // API key must be passed explicitly in browser
-const model = getModel("anthropic", "claude-haiku-4-5-20251001");
+const model = getModel("github-copilot", "claude-haiku-4.5");
 
 const response = await complete(
 	model,
@@ -930,87 +845,27 @@ const response = await complete(
 
 In Node.js environments, you can set environment variables to avoid passing API keys:
 
-| Provider              | Environment Variable(s)                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| OpenAI                | `OPENAI_API_KEY`                                                                                                    |
-| Anthropic             | `ANTHROPIC_API_KEY` or `ANTHROPIC_OAUTH_TOKEN` (or `ANTHROPIC_FOUNDRY_API_KEY` when `CLAUDE_CODE_USE_FOUNDRY=true`) |
-| Google                | `GEMINI_API_KEY`                                                                                                    |
-| Vertex AI             | `GOOGLE_CLOUD_PROJECT` (or `GCLOUD_PROJECT`) + `GOOGLE_CLOUD_LOCATION` + ADC                                        |
-| Mistral               | `MISTRAL_API_KEY`                                                                                                   |
-| Groq                  | `GROQ_API_KEY`                                                                                                      |
-| Cerebras              | `CEREBRAS_API_KEY`                                                                                                  |
-| Together              | `TOGETHER_API_KEY`                                                                                                  |
-| Qianfan               | `QIANFAN_API_KEY`                                                                                                   |
-| Hugging Face          | `HUGGINGFACE_HUB_TOKEN` or `HF_TOKEN`                                                                               |
-| Synthetic             | `SYNTHETIC_API_KEY`                                                                                                 |
-| NVIDIA                | `NVIDIA_API_KEY`                                                                                                    |
-| NanoGPT               | `NANO_GPT_API_KEY`                                                                                                  |
-| Novita                | `NOVITA_API_KEY`                                                                                                    |
-| DeepInfra             | `DEEPINFRA_API_KEY`                                                                                                 |
-| Venice                | `VENICE_API_KEY`                                                                                                    |
-| Moonshot              | `MOONSHOT_API_KEY`                                                                                                  |
-| xAI                   | `XAI_API_KEY`                                                                                                       |
-| OpenRouter            | `OPENROUTER_API_KEY`                                                                                                |
-| LiteLLM               | `LITELLM_API_KEY`                                                                                                   |
-| Ollama                | `OLLAMA_API_KEY` (optional for local deployments)                                                                   |
-| Ollama Cloud          | `OLLAMA_CLOUD_API_KEY`                                                                                              |
-| Qwen Portal           | `QWEN_OAUTH_TOKEN` or `QWEN_PORTAL_API_KEY`                                                                         |
-| QwenCloud Token Plan  | `ALIBABA_TOKEN_PLAN_API_KEY` or `BAILIAN_TOKEN_PLAN_API_KEY`                                                        |
-| zAI                   | `ZAI_API_KEY`                                                                                                       |
-| Umans AI              | `UMANS_AI_CODING_PLAN_API_KEY`                                                                                      |
-| MiniMax               | `MINIMAX_API_KEY` (international) or `MINIMAX_CN_API_KEY` (China)                                                   |
-| MiniMax Code          | `MINIMAX_CODE_API_KEY` (international) or `MINIMAX_CODE_CN_API_KEY` (China)                                         |
-| Xiaomi MiMo           | `XIAOMI_API_KEY`                                                                                                    |
-| ZenMux                | `ZENMUX_API_KEY`                                                                                                    |
-| vLLM                  | `VLLM_API_KEY`                                                                                                      |
-| Cloudflare AI Gateway | `CLOUDFLARE_AI_GATEWAY_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_GATEWAY_ID`                                 |
-| Snowflake Cortex      | `SNOWFLAKE_PAT` + `SNOWFLAKE_ACCOUNT`                                                                               |
-| GitHub Copilot        | `COPILOT_GITHUB_TOKEN` or `GH_TOKEN` or `GITHUB_TOKEN`                                                              |
-
-`/login cloudflare-ai-gateway` collects and stores the gateway token, account ID, and gateway ID. For environment configuration, set all three Cloudflare values above. OMP derives provider endpoints from the account and gateway IDs.
-
-For Anthropic Foundry routing, set `CLAUDE_CODE_USE_FOUNDRY=true` plus:
-`FOUNDRY_BASE_URL`, `ANTHROPIC_FOUNDRY_API_KEY`, optional `ANTHROPIC_CUSTOM_HEADERS`,
-and optional mTLS material (`CLAUDE_CODE_CLIENT_CERT`, `CLAUDE_CODE_CLIENT_KEY`).
+| Provider       | Environment Variable(s)                      |
+| -------------- | -------------------------------------------- |
+| GitHub Copilot | `COPILOT_GITHUB_TOKEN`                       |
+| Cursor         | `CURSOR_ACCESS_TOKEN` or `CURSOR_API_KEY`    |
 
 `NODE_EXTRA_CA_CERTS` (PEM file path or inline PEM, mirroring Node's contract)
-is honoured on every provider fetch — OpenAI-compatible, Codex, Ollama, Azure
-Responses, Google, and Anthropic alike — for corporate relays or private CA
-bundles. Bun's `fetch` does not consume the env var natively, so omp injects
-the bundle into `RequestInit.tls.ca` and seeds the system root store
-alongside it.
+is honoured on every provider fetch for private CA bundles. Bun's `fetch` does
+not consume the env var natively, so omp injects the bundle into
+`RequestInit.tls.ca` and seeds the system root store alongside it.
 
-Provider endpoint defaults for the current OpenAI-compatible integrations:
-
-- Together: `https://api.together.xyz/v1`
-- Moonshot: `https://api.moonshot.ai/v1`
-- Qianfan: `https://qianfan.baidubce.com/v2`
-- NVIDIA: `https://integrate.api.nvidia.com/v1`
-- NanoGPT: `https://nano-gpt.com/api/v1`
-- Novita: `https://api.novita.ai/openai/v1`
-- DeepInfra: `https://api.deepinfra.com/v1/openai`
-- Hugging Face Inference: `https://router.huggingface.co/v1`
-- Venice: `https://api.venice.ai/api/v1`
-- Xiaomi MiMo: `https://api.xiaomimimo.com/anthropic`
-- ZenMux (OpenAI): `https://zenmux.ai/api/v1`
-- ZenMux (Anthropic models): `https://zenmux.ai/api/anthropic`
-- Umans AI: `https://api.code.umans.ai`
-- vLLM: `http://127.0.0.1:8000/v1`
-- Ollama: local OpenAI-compatible runtime (`http://127.0.0.1:11434/v1`)
-- Ollama Cloud: native Ollama API host (`https://ollama.com/api`, configured here as base URL `https://ollama.com`)
-- LiteLLM: `http://localhost:4000/v1`
-- Cloudflare AI Gateway: native Anthropic, OpenAI, and Workers AI routes under `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`
-- Qwen Portal: `https://portal.qwen.ai/v1`
+When set, the library automatically uses these keys:
   When set, the library automatically uses these keys:
 
 ```typescript
-// Uses OPENAI_API_KEY from environment
-const model = getModel("openai", "gpt-4o-mini");
+// Uses COPILOT_GITHUB_TOKEN from environment
+const model = getModel("github-copilot", "gpt-4o");
 const response = await complete(model, context);
 
 // Or override with explicit key
 const response = await complete(model, context, {
-	apiKey: "sk-different-key",
+	apiKey: "different-token",
 });
 ```
 
@@ -1020,68 +875,16 @@ const response = await complete(model, context, {
 import { getEnvApiKey } from "@oh-my-pi/pi-ai";
 
 // Check if an API key is set in environment variables
-const key = getEnvApiKey("openai"); // checks OPENAI_API_KEY
+const key = getEnvApiKey("github-copilot"); // checks COPILOT_GITHUB_TOKEN
 ```
 
 ## OAuth Providers
 
-Several providers support OAuth authentication (some also support static API keys):
+These providers support OAuth authentication:
 
-- **Anthropic** (Claude Pro/Max subscription)
-- **OpenAI Codex** (ChatGPT Plus/Pro subscription, access to GPT-5.x Codex models)
 - **GitHub Copilot** (Copilot subscription)
-- **Qwen Portal** (Qwen OAuth token or API key)
-- **Snowflake Cortex** (Snowflake account OAuth with PKCE and refresh, subject to the account's local-application integration)
-
-### Snowflake Cortex
-
-`/login snowflake` prompts for an account identifier (for example, `myorg-myaccount`), an HTTPS Snowflake account URL, or a Snowsight account link. It opens Snowflake's built-in `SNOWFLAKE$LOCAL_APPLICATION` OAuth flow using PKCE and a `127.0.0.1` callback (port 54551, with an ephemeral-port fallback). The stored account selects the inference endpoint; OAuth credentials cannot be sent to a different account through a custom model endpoint.
-
-The default inference role must hold either `SNOWFLAKE.CORTEX_USER` or the narrower, REST-only `SNOWFLAKE.CORTEX_REST_API_USER` (recommended for least privilege). `CORTEX_REST_API_USER` cannot be granted to a user directly; grant it to a custom role, and revoke `CORTEX_USER` from users who already hold it so the narrower control applies. The Cortex REST API is not available in China-region (`.snowflakecomputing.cn`) accounts. An administrator can check local-app availability with `SHOW SECURITY INTEGRATIONS LIKE 'SNOWFLAKE$LOCAL_APPLICATION'` and enable the integration or refresh issuance if necessary. When Snowflake issues a refresh token, omp refreshes the access token automatically. Without one, login remains valid until expiry; then sign in again or use the PAT environment alternative.
-
-For PAT authentication, set both `SNOWFLAKE_ACCOUNT` and `SNOWFLAKE_PAT`. Prefer a short-lived PAT restricted to a dedicated inference role and the required user-scoped network allowlist; do not disable network-policy enforcement. See [Snowflake PAT setup](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens) and [local-application OAuth](https://docs.snowflake.com/en/user-guide/oauth-local-applications).
-
-Claude models use `/api/v2/cortex/v1/messages`; OpenAI models use `/api/v2/cortex/v1/chat/completions`. Both reuse omp's streaming transports and local tool execution. The 15 bundled models are a documented roster, not an account entitlement check: availability still depends on Cortex REST API enablement, role grants, model allowlists, and region. If authentication succeeds but Cortex returns `003001` ("This account is not allowed to access this endpoint"), Snowflake has not enabled Cortex REST for the account. [Self-service trial accounts disable AI features until a credit card is added](https://docs.snowflake.com/en/user-guide/admin-trial-account#label-trial-account-ai-features) (adding one does not end the trial); REST access can remain disabled even after AI SQL functions work, in which case Snowflake support must enable it. Cross-region inference requires an account administrator's explicit decision. `omp models snowflake --json` lists available models only after credentials are configured.
-
-This provider uses the [public, account-billed Cortex REST API](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-rest-api). CoCo-subscription coverage is unverified. Catalog prices are per-million-token estimates from [Consumption Table 6(b)](https://www.snowflake.com/legal-files/CreditConsumptionTable.pdf) at [$2 per AI Credit](https://docs.snowflake.com/en/user-guide/snowflake-cortex/pricing) for on-demand global routing, not your contract price. Output is capped at the REST API's documented 16,384-token maximum; context windows are conservative AI_COMPLETE limits, not verified REST maxima. Cortex compatibility rules limit explicit cache retention to five minutes. Paste an account identifier or current Snowsight link; legacy `app.snowflake.com/<region>/<locator>` links are rejected because they don't map uniformly to an account host.
-
-### Vertex AI (ADC)
-
-Vertex AI models use Application Default Credentials (ADC):
-
-- **Local development**: Run `gcloud auth application-default login`
-- **CI/Production**: Set `GOOGLE_APPLICATION_CREDENTIALS` to point to a service account JSON key file
-
-Also set `GOOGLE_CLOUD_PROJECT` (or `GCLOUD_PROJECT`) and `GOOGLE_CLOUD_LOCATION`. You can also pass `project`/`location` in the call options.
-
-Example:
-
-```bash
-# Local (uses your user credentials)
-gcloud auth application-default login
-export GOOGLE_CLOUD_PROJECT="my-project"
-export GOOGLE_CLOUD_LOCATION="us-central1"
-
-# CI/Production (service account key file)
-export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account.json"
-```
-
-```typescript
-import { getModel, complete } from "@oh-my-pi/pi-ai";
-
-(async () => {
-	const model = getModel("google-vertex", "gemini-2.5-flash");
-	const response = await complete(model, {
-		messages: [{ role: "user", content: "Hello from Vertex AI" }],
-	});
-
-	for (const block of response.content) {
-		if (block.type === "text") console.log(block.text);
-	}
-})().catch(console.error);
-```
-
-Official docs: [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials)
+- **Cursor** (Cursor account)
+- **Factory Droid** (Factory account)
 
 ### CLI Login
 
@@ -1089,19 +892,16 @@ Authenticate via the [`omp`](https://omp.sh) coding-agent CLI, which drives this
 
 ```bash
 omp auth-broker login              # interactive provider selection
-omp auth-broker login anthropic    # login to a specific provider
-omp auth-broker login vllm         # store vLLM API key (or placeholder for local no-auth)
+omp auth-broker login github-copilot  # login to a specific provider
 omp auth-broker list               # list supported providers
 omp auth-broker logout             # interactive — pick a stored credential to remove
 ```
 
-Credentials are saved to `agent.db` in the agent directory. `/login qianfan` opens the Qianfan console and stores the pasted API key.
+Credentials are saved to `agent.db` in the agent directory.
 
 If SQLite reports corruption during startup, the damaged database and remaining journal sidecars are preserved beside it as private `agent.db.corrupt-<timestamp>-<id>*` backups before a fresh database is created. The log records the backup path. This restores startup, not unreadable credentials: log in again; retain the backups for manual data recovery. Lock contention and other non-corruption errors never reset the database.
 
-`login` supports OAuth providers (Anthropic, OpenAI Codex, GitHub Copilot) and API-key onboarding flows.
-
-For the current API-key onboarding flows, the library covers Together, Moonshot, Qianfan, NVIDIA, NanoGPT, Novita, DeepInfra, Hugging Face, Venice, Xiaomi, vLLM, LiteLLM, Cloudflare AI Gateway, Qwen Portal, and Ollama Cloud. Ollama remains the local runtime integration; set `OLLAMA_API_KEY` only when your local or self-hosted deployment enforces bearer auth.
+`login` supports the OAuth providers listed above.
 
 ### Programmatic OAuth
 
@@ -1115,7 +915,7 @@ import {
 	type OAuthCredentials,
 } from "@oh-my-pi/pi-ai";
 
-const provider = getProviderDefinition("openai-codex");
+const provider = getProviderDefinition("cursor");
 const credentials = await provider?.login?.({
 	onAuth: ({ url }) => console.log(url),
 });
@@ -1186,8 +986,6 @@ paths pass `refreshReason: "auth-recovery"` explicitly; expiry sentinels and
 usage polling do not imply that reason.
 
 ### Provider Notes
-
-**OpenAI Codex**: Requires a ChatGPT Plus or Pro subscription. Provides access to GPT-5.x Codex models with extended context windows and reasoning capabilities. The library automatically handles session-based prompt caching when `sessionId` is provided in stream options.
 
 **GitHub Copilot**: If you get "The requested model is not supported" error, enable the model manually in VS Code: open Copilot Chat, click the model selector, select the model (warning icon), and click "Enable".
 

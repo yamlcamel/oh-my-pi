@@ -21,8 +21,8 @@ describe("disabledProviders takes effect live", () => {
 	function startSession(disabledProviders: string[], scopedModels: Model<Api>[]) {
 		const settings = Settings.isolated();
 		cfgDisabledProviders.set(settings, disabledProviders);
-		fx.auth.keys.setRuntime("anthropic", "test-key");
-		fx.auth.keys.setRuntime("openai", "test-key");
+		fx.auth.keys.setRuntime("github-copilot", "test-key");
+		fx.auth.keys.setRuntime("cursor", "test-key");
 		const modelRegistry = new ModelRegistry(fx.auth, fx.dir.join("models.yml"), { settings });
 		const agent = new Agent({
 			initialState: {
@@ -45,36 +45,19 @@ describe("disabledProviders takes effect live", () => {
 
 	it("drops a provider disabled mid-session from the model list and the Ctrl+P cycle", async () => {
 		const [sonnet, gpt, opus] = [
-			getBundledModel("anthropic", "claude-sonnet-4-5")!,
-			getBundledModel("openai", "gpt-5")!,
-			getBundledModel("anthropic", "claude-opus-4-5")!,
+			getBundledModel("github-copilot", "claude-sonnet-4.5")!,
+			getBundledModel("cursor", "gpt-5.2")!,
+			getBundledModel("github-copilot", "claude-opus-4.5")!,
 		];
 		const { session: live, settings } = startSession([], [sonnet, gpt, opus]);
-		const hasOpenAI = () => live.getAvailableModels().some(model => model.provider === "openai");
-		expect(hasOpenAI()).toBe(true);
+		const hasCursor = () => live.getAvailableModels().some(model => model.provider === "cursor");
+		expect(hasCursor()).toBe(true);
 
-		cfgDisabledProviders.set(settings, ["openai"]);
+		cfgDisabledProviders.set(settings, ["cursor"]);
 
 		expect(live.scopedModels.map(entry => entry.model.id)).toEqual([sonnet.id, opus.id]);
-		expect(hasOpenAI()).toBe(false);
+		expect(hasCursor()).toBe(false);
 		expect((await live.cycleModel())?.model.id).toBe(opus.id);
 		expect((await live.cycleModel())?.model.id).toBe(sonnet.id);
-	});
-
-	it("re-seeds implicit discovery for a provider re-enabled mid-session", async () => {
-		const { settings, modelRegistry } = startSession(
-			["lm-studio"],
-			[getBundledModel("anthropic", "claude-sonnet-4-5")!],
-		);
-		expect(modelRegistry.getDiscoverableProviders()).not.toContain("lm-studio");
-		// Only a catalog rebuild re-seeds implicit discovery; await the one the session's
-		// settings listener starts (the rebuild is async and exposes no other signal).
-		const reapply = vi.spyOn(modelRegistry, "reapplyModelPolicies");
-
-		cfgDisabledProviders.set(settings, []);
-		await Promise.resolve();
-		await reapply.mock.results[0]?.value;
-
-		expect(modelRegistry.getDiscoverableProviders()).toContain("lm-studio");
 	});
 });

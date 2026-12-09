@@ -20,7 +20,7 @@ It explicitly excludes context-overflow recovery via auto-compaction. Overflow i
 Retry and compaction are checked from the same `agent_end` path, but they are intentionally separated:
 
 1. `agent_end` inspects the last assistant message.
-2. Terminal-stop recovery, request-body timeout recovery, Fireworks Fast fallback, and `TurnRecovery.isRetryableError(...)` run before the ordinary bottom-of-turn compaction check. Active goal-mode maintenance may check compaction earlier.
+2. Terminal-stop recovery, request-body timeout recovery, and `TurnRecovery.isRetryableError(...)` run before the ordinary bottom-of-turn compaction check. Active goal-mode maintenance may check compaction earlier.
 3. If retry is initiated, compaction checks are skipped for that turn.
 4. Context-overflow errors are excluded from retry classification by `AIError.isContextOverflow(...)`.
 5. Overflow therefore reaches `SessionMaintenance.checkCompaction(...)` instead of the standard retry.
@@ -68,7 +68,7 @@ The normalized classifier recognizes the transient categories above from structu
 
 Beyond `isRetryableError(...)`, empty generic aborts may enter the same retry engine when no user, dispose, or streaming-edit-guard abort is in progress. An interrupted turn whose tool calls already have matching results can also be continued safely: the failed assistant/tool-result sequence is preserved so completed side effects are not replayed. Resolved stream stalls and HTTP/2 stream resets (`NGHTTP2_INTERNAL_ERROR`, `NGHTTP2_REFUSED_STREAM`, `HTTP2StreamReset`) use the same preserve-and-continue path. Cursor idle-stall recovery continues after every emitted tool call has a result; the Connect stream is already closed by the idle abort. An HTTP/2 RST is the same: the stream is already dead. A text-only turn (no tool calls) that fails mid-stream after its reply text rendered cannot be replayed without duplicating that text, so it keeps the partial turn and continues with a developer reminder (`stream-stall-continue.md`) to resume where it stopped, up to 3 attempts per prompt while auto-retry is enabled (`TurnRecovery.handleCommittedTextStreamStall`).
 
-Non-retryable hard errors may consult a configured fallback chain when switching models is the recovery; without a successful switch they do not back off and retry the same failing model. `retry.fallbackOn` narrows which errors consult a chain: `usage-limit` keeps every other error on the current model (retryable ones back off and retry until the budget runs out, hard errors surface), and `except-usage-limit` keeps usage limits off the chain. Fireworks Fast-to-base degradation is an intrinsic one-shot safety net and can run even when `retry.enabled` is false.
+Non-retryable hard errors may consult a configured fallback chain when switching models is the recovery; without a successful switch they do not back off and retry the same failing model. `retry.fallbackOn` narrows which errors consult a chain: `usage-limit` keeps every other error on the current model (retryable ones back off and retry until the budget runs out, hard errors surface), and `except-usage-limit` keeps usage limits off the chain.
 
 Malformed-function failures that cannot replay their committed text preserve the turn and append a corrective developer reminder, capped at three continuations per prompt. These terminal-stop continuations are separate from the standard retry lifecycle.
 
@@ -80,14 +80,14 @@ Retry state is owned by `TurnRecovery`:
 
 Flow (`#handleRetryableError`):
 
-1. Read the `retry` settings group and stop when retry is disabled (except the intrinsic one-shot Fireworks Fast-to-base fallback).
+1. Read the `retry` settings group and stop when retry is disabled.
 2. Increment the retry attempt and create the shared retry lifecycle promise on the first attempt.
 3. Calculate whether the current model's retry budget is exhausted.
 4. Classify the error, parse retry timing, and compute capped jittered backoff: `min(retry.baseDelayMs * 2^(attempt-1), 8000ms) * (75–100% jitter)`. Stale OpenAI Responses replay errors reset the provider session and use delay `0`.
-5. For usage limits, apply a successful credential switch or banked Claude/Codex reset immediately when the corresponding reset policy permits it; otherwise wait for the earlier of the provider hint and the next temporarily blocked sibling credential.
+5. For usage limits, apply a successful credential switch immediately; otherwise wait for the earlier of the provider hint and the next temporarily blocked sibling credential.
 6. A `reasoning_extraction` classifier refusal of a request that replayed other models' reasoning as text (`demotedReasoningBlocks > 0`), on a model whose catalog sets `classifier-cot-extraction`, with retry budget left, is retried once on the same model with delay `0` and that reasoning omitted (`omitDemotedReasoning`), before any fallback chain. The session keeps omitting it on such models for its main and side requests; the decision is not saved, so a reloaded session relearns it from its next such refusal. A refusal that outlives the strip continues with the next step.
 7. When allowed, consult configured model fallback chains. `retry.fallbackOn` decides whether this error class may (`any`, `usage-limit`, `except-usage-limit`). A switch uses delay `0`; classifier refusals and account-policy denials otherwise only continue when a credential or model switch succeeds. Thinking-loop redirects stay on the same model; a temporarily blocked sibling credential within the wait cap is preferred over model fallback.
-8. If the current model's retry budget is exhausted, stop unless a model switch or confirmed credential reset permits continuation. A fallback model receives a fresh retry budget; credential recovery keeps the cumulative count. Known thinking-only stream-close routes have a one-retry cap rather than the full configured budget.
+8. If the current model's retry budget is exhausted, stop unless a model switch or credential switch permits continuation. A fallback model receives a fresh retry budget; credential recovery keeps the cumulative count. Known thinking-only stream-close routes have a one-retry cap rather than the full configured budget.
 9. If the final delay exceeds `retry.maxDelayMs` and no credential/model switch happened, emit final failure without sleeping, except an authoritative usage-reset wait explicitly allowed by `retry.waitForUsageReset`.
 10. Record the recoverable error, emit `auto_retry_start`, and remove the failed assistant from active context unless preserving a resolved interrupted tool turn or proven-unexecuted tool-call/result pairs.
 11. Sleep with abort support, then schedule `agent.continue()` through the post-prompt task scheduler for the same prompt generation.
@@ -280,7 +280,7 @@ Error messages omit local HTTP request diagnostics. The agent buffers these live
 
 Retry stops and will not auto-continue when any of these occur:
 
-- `retry.enabled` is false (except intrinsic Fireworks Fast-to-base degradation and independent terminal-stop handling)
+- `retry.enabled` is false (except independent terminal-stop handling)
 - error is not retry-classified and no eligible hard-error model switch succeeds
 - error is context overflow (delegated to compaction path)
 - max retries are exceeded and no fallback model is available

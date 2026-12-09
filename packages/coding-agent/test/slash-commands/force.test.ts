@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { seedModels } from "@oh-my-pi/pi-catalog/compat/providers";
 import { buildNamedToolChoice } from "@oh-my-pi/pi-coding-agent/utils/tool-choice";
 import { tuiSlash } from "../helpers/codingagen-29";
 
@@ -41,13 +40,13 @@ describe("/force slash command", () => {
 		expect(h.composer.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 
-	const spec = (api: "ollama-chat" | "openrouter", id: string, compat?: { supportsToolChoice: boolean }) =>
+	const spec = (api: "openai-completions" | "openrouter", id: string, compat?: { supportsToolChoice: boolean }) =>
 		buildModel({
 			id,
 			name: "Test model",
 			api,
-			provider: api === "openrouter" ? "openrouter" : "ollama",
-			baseUrl: api === "openrouter" ? "https://openrouter.ai/api/v1" : "http://127.0.0.1:11434",
+			provider: api === "openrouter" ? "openrouter" : "local-server",
+			baseUrl: api === "openrouter" ? "https://openrouter.ai/api/v1" : "http://127.0.0.1:8080/v1",
 			reasoning: false,
 			input: ["text"],
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -57,18 +56,15 @@ describe("/force slash command", () => {
 		});
 
 	it.each([
-		["a local Ollama model", spec("ollama-chat", "ggml-org/gemma-3-1b-it/GGUF"), { type: "function", name: "write" }],
+		["a local model", spec("openai-completions", "ggml-org/gemma-3-1b-it/GGUF"), { type: "function", name: "write" }],
 		// OpenRouter became its own api; /force used to refuse every OpenRouter model.
 		["an OpenRouter model", spec("openrouter", "openai/gpt-5"), { type: "function", name: "write" }],
 		// supportsToolChoice: false drops tool_choice on the wire, so a named choice would claim a force that never lands.
 		[
-			"an OpenRouter model that drops tool_choice",
-			spec("openrouter", "amazon/nova-lite-v1", { supportsToolChoice: false }),
+			"a local model that drops tool_choice",
+			spec("openai-completions", "amazon/nova-lite-v1", { supportsToolChoice: false }),
 			undefined,
 		],
-		// api.meta.ai rejects every tool_choice except "auto".
-		["a meta host", buildModel(seedModels<"openai-responses">("meta")[0]!), undefined],
-		["a muse-code host", buildModel(seedModels<"openai-responses">("muse-code")[0]!), undefined],
 	] as const)("builds the named choice for %s", (_case, model, expected) => {
 		expect(buildNamedToolChoice("write", model)).toEqual(expected);
 	});

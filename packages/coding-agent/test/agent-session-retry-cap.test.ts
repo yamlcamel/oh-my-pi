@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
@@ -7,7 +6,6 @@ import { Agent, type AgentOptions, type AgentTool } from "@oh-my-pi/pi-agent-cor
 import type {
 	ApiKey,
 	AssistantMessage,
-	AuthStorageOptions,
 	Context,
 	SimpleStreamOptions,
 	TextContent,
@@ -20,7 +18,6 @@ import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createMockModel, type MockModel, type MockResponse, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
 import * as aiStream from "@oh-my-pi/pi-ai/stream";
-import { opencodeGoUsageProvider } from "@oh-my-pi/pi-ai/usage/opencode-go";
 import { kCursorExecResolved, kStreamingPartialJson } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import type { Model } from "@oh-my-pi/pi-catalog/types";
@@ -29,7 +26,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AgentSessionConfig } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
-import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
@@ -46,13 +43,9 @@ import {
 } from "./helpers/retry-fallback-harness";
 
 const RETRY_CAP_MOCK_API_SOURCE = "agent-session-retry-cap-test";
-const GPT5 = "openai/gpt-5";
-const GPT55 = "openai/gpt-5.5";
-const CODEX = "openai-codex/gpt-5.6-sol";
-const GEMINI = "google/gemini-3.7-flash";
-const GO_FLASH = "opencode-go/deepseek-v4-flash";
-const GO_PRO = "opencode-go/deepseek-v4-pro";
-const DAY = 24 * 3_600_000;
+const GPT5 = "cursor/gpt-5.2";
+const GPT55 = "github-copilot/gpt-5.2";
+const CURSOR_GPT = "cursor/gpt-5.6-sol";
 
 const RATE_LIMIT_ERROR =
 	'429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}}';
@@ -194,7 +187,6 @@ describe("AgentSession retry delay cap", () => {
 	let authStorage: AuthStorage;
 	let modelRegistry: ModelRegistry;
 	let session: AgentSession | undefined;
-	const storages: AuthStorage[] = [];
 
 	beforeAll(async () => {
 		tempDir = TempDir.createSync("pi-retry-cap-");
@@ -207,23 +199,11 @@ describe("AgentSession retry delay cap", () => {
 		// A live env var now overrides a stored static api_key; these tests rotate stored
 		// credentials, so neutralize env resolution (ignores every provider's ambient env key).
 		vi.spyOn(envApiKey, "getEnvApiKey").mockReturnValue(undefined);
-		for (const provider of ["anthropic", "openai-codex", "opencode-go"]) {
+		for (const provider of ["github-copilot", "cursor"]) {
 			await authStorage.credentials.remove(provider);
-		}
-		for (const provider of [
-			"anthropic",
-			"openai",
-			"openai-codex",
-			"opencode-go",
-			"openrouter",
-			"github-copilot",
-			"zai",
-			"cc-switch-zhipu-glm",
-			"cursor",
-		]) {
 			authStorage.keys.removeRuntime(provider);
 		}
-		authStorage.keys.setRuntime("anthropic", "anthropic-test-key");
+		authStorage.keys.setRuntime("github-copilot", "github-copilot-test-key");
 		modelRegistry.clearSuppressedSelectors();
 	});
 
@@ -232,7 +212,6 @@ describe("AgentSession retry delay cap", () => {
 			await session.dispose();
 			session = undefined;
 		}
-		for (const storage of storages.splice(0)) storage.close();
 		unregisterCustomApis(RETRY_CAP_MOCK_API_SOURCE);
 		vi.restoreAllMocks();
 	});
@@ -318,82 +297,12 @@ describe("AgentSession retry delay cap", () => {
 		return result;
 	}
 
-	async function isolatedStorage(
-		options: AuthStorageOptions,
-		store = new SqliteAuthCredentialStore(new Database(":memory:")),
-	): Promise<AuthStorage> {
-		const storage = new AuthStorage(store, options);
-		storages.push(storage);
-		await storage.credentials.reload();
-		return storage;
-	}
-
-	interface UsageWindow {
-		limited?: boolean;
-		resetInMs: number;
-	}
-	interface UsageReport {
-		/** Default: an unexhausted window resetting in 5 minutes. */
-		rolling?: UsageWindow;
-		weekly: UsageWindow;
-	}
-	interface PriorBlock {
-		retryAfterMs: number;
-		providerTimed?: true;
-		/** Read the block back through a fresh storage over the same database, as after a restart. */
-		restart?: true;
-	}
-
-	/**
-	 * OpenCode Go credentials whose usage endpoint reports `report(authorization)`, so tests drive
-	 * report-derived unblock deadlines without network access. A past reset models an exhausted window
-	 * with no future reset (a permanent cap). `prior` is a block a sibling session already stored.
-	 */
-	async function opencodeUsage(
-		report: (authorization: string | null) => UsageReport,
-		keys: readonly string[] = ["opencode-go-usage-key"],
-		prior?: PriorBlock,
-	): Promise<{ storage: AuthStorage; registry: ModelRegistry }> {
-		const startMs = Date.now();
-		const window = ({ limited, resetInMs }: UsageWindow) => ({
-			status: limited ? "rate-limited" : "ok",
-			percent: limited ? 100 : 12,
-			resetsAt: new Date(startMs + resetInMs).toISOString(),
-		});
-		const options: AuthStorageOptions = {
-			usageProviderResolver: provider => (provider === "opencode-go" ? opencodeGoUsageProvider : undefined),
-			usageFetch: (async (_url: string, init?: RequestInit) => {
-				const { rolling = { resetInMs: 300_000 }, weekly } = report(
-					new Headers(init?.headers).get("authorization"),
-				);
-				return Response.json({
-					usage: { rolling: window(rolling), weekly: window(weekly), monthly: window({ resetInMs: 30 * DAY }) },
-				});
-			}) as unknown as typeof fetch,
-		};
-		const store = new SqliteAuthCredentialStore(new Database(":memory:"));
-		let storage = await isolatedStorage(options, store);
-		await storage.credentials.set("opencode-go", apiKeys(keys));
-		if (prior) {
-			// Binding the credential to the sibling session, as a real prior turn would have.
-			await storage.keys.get("opencode-go", "sibling-session");
-			const { retryAfterMs, providerTimed } = prior;
-			await storage.limits.markReached("opencode-go", "sibling-session", { retryAfterMs, providerTimed });
-			if (prior.restart) storage = await isolatedStorage(options, store);
-		}
-		return { storage, registry: new ModelRegistry(storage, path.join(tempDir.path(), "models.yml")) };
-	}
-
 	interface ReportCase {
 		model?: string | (() => Model);
-		usage?: UsageReport;
-		prior?: PriorBlock;
 	}
 
-	async function caseSetup({ model, usage, prior }: ReportCase): Promise<RetrySetup> {
-		if (!usage) return { model: typeof model === "function" ? model() : model };
-		const { registry } = await opencodeUsage(() => usage, undefined, prior);
-		return { model: GO_FLASH, registry, pool: true };
+	function caseSetup({ model }: ReportCase): RetrySetup {
+		return { model: typeof model === "function" ? model() : model };
 	}
 
 	interface FailFastCase extends ReportCase {
@@ -439,18 +348,9 @@ describe("AgentSession retry delay cap", () => {
 			finalError: "402 Insufficient balance, please top up your account",
 			lastError: "Insufficient balance",
 		},
-		{
-			// A report is authoritative only when EVERY exhausted window carries a future reset.
-			name: "a co-exhausted usage window with no future reset despite a timed one",
-			usage: { rolling: { limited: true, resetInMs: 7_200_000 }, weekly: { limited: true, resetInMs: -3_600_000 } },
-			error: () => QUOTA_ERROR,
-			settings: WAIT_FOR_RESET,
-			finalError: ["exceeds retry.maxDelayMs"],
-			lastError: "quota exceeded",
-		},
 	])("fails fast on $name", async row => {
 		const { session, model, requested, events, waits } = await run({
-			...(await caseSetup(row)),
+			...caseSetup(row),
 			replies: [{ throw: row.error() }],
 			settings: row.settings,
 		});
@@ -482,33 +382,7 @@ describe("AgentSession retry delay cap", () => {
 		maxWait?: number;
 	}
 
-	const codingPlan = (baseUrlSuffix: string) => (): Model => {
-		const model = bundled("zhipu-coding-plan/glm-5.3-flashx");
-		return { ...model, provider: "cc-switch-zhipu-glm", baseUrl: `${model.baseUrl}${baseUrlSuffix}` };
-	};
-	const codingPlanError = () => `429 已达到 5 小时的使用上限，您的限额将在 ${wallStamp(4_900_000)} 重置. (type=1308)`;
-
 	it.each<SleepCase>([
-		{
-			// Z.AI's English code-1308: a timezone-naive Beijing reset plus a shorter retry-after-ms.
-			name: "past retry.maxDelayMs until a Z.AI usage-limit reset when retry.waitForUsageReset is set",
-			model: "zai/glm-5.3",
-			error: () =>
-				`429 code 1308, Usage limit reached for 5 hour. Your limit will reset at ${wallStamp(7_200_000)} retry-after-ms=5000`,
-			delay: [7_000_000, 7_200_000],
-		},
-		{
-			name: "until the Coding Plan endpoint reset for a custom provider",
-			model: codingPlan(""),
-			error: codingPlanError,
-			delay: [4_890_000, 4_900_000],
-		},
-		{
-			name: "until the Coding Plan endpoint reset for a custom provider with a trailing-slash base URL",
-			model: codingPlan("/"),
-			error: codingPlanError,
-			delay: [4_890_000, 4_900_000],
-		},
 		{
 			// A naive stamp conflicting with the relative hint sleeps the relative signal only; the retry is the probe.
 			name: "the relative hint when a naive reset stamp conflicts with it",
@@ -580,61 +454,9 @@ describe("AgentSession retry delay cap", () => {
 			settings: { "retry.baseDelayMs": 5, "retry.maxDelayMs": 5_000 },
 			delay: [0, 5_000],
 		},
-		{
-			// The weekly window outlasts the 60s error hint: waking on the hint would retry a blocked credential.
-			name: "until the report-derived unblock deadline when it outlasts the error hint",
-			usage: { weekly: { limited: true, resetInMs: 7_200_000 } },
-			error: () => "429 Weekly usage limit reached. type=GoUsageLimitError retry-after-ms=60000",
-			delay: [7_100_000, 7_200_000],
-		},
-		{
-			name: "on a report-derived reset with no error-text hint",
-			usage: { weekly: { limited: true, resetInMs: 7_200_000 } },
-			error: () => QUOTA_ERROR,
-			delay: [7_100_000, 7_200_000],
-		},
-		{
-			// A complete report window resetting sooner than the 30-minute heuristic replaces it.
-			name: "on a shorter authoritative report reset with no error-text hint",
-			usage: { weekly: { limited: true, resetInMs: 300_000 } },
-			error: () => QUOTA_ERROR,
-			delay: [290_000, 300_000],
-		},
-		{
-			// The stored block merges every mark for the shared credential (longest wins).
-			name: "a sibling session's longer stored block over a short report reset",
-			usage: { weekly: { limited: true, resetInMs: 300_000 } },
-			prior: { retryAfterMs: 7_200_000, providerTimed: true },
-			error: () => QUOTA_ERROR,
-			delay: [7_100_000, 7_200_000],
-		},
-		{
-			// A provider-timed prior block shorter than the 30-minute heuristic must survive the merge too.
-			name: "a pre-existing block shorter than the heuristic over a short report reset",
-			usage: { weekly: { limited: true, resetInMs: 300_000 } },
-			prior: { retryAfterMs: 1_200_000, providerTimed: true },
-			error: () => QUOTA_ERROR,
-			delay: [1_150_000, 1_200_000],
-		},
-		{
-			// A prior heuristic-only guess has no provider authority.
-			name: "the report reset over a heuristic-only prior block",
-			usage: { weekly: { limited: true, resetInMs: 300_000 } },
-			prior: { retryAfterMs: 1_800_000 },
-			error: () => QUOTA_ERROR,
-			delay: [290_000, 300_000],
-		},
-		{
-			// Persisted blocks carry no provenance, so a persisted guess must not read as provider timing.
-			name: "the report reset over a persisted heuristic prior block after a restart",
-			usage: { weekly: { limited: true, resetInMs: 300_000 } },
-			prior: { retryAfterMs: 1_800_000, restart: true },
-			error: () => QUOTA_ERROR,
-			delay: [290_000, 300_000],
-		},
 	])("sleeps $name, then recovers", async row => {
 		const { session, model, requested, events, waits } = await run({
-			...(await caseSetup(row)),
+			...caseSetup(row),
 			replies: [{ throw: row.error() }, { content: ["recovered"] }],
 			settings: row.settings ?? WAIT_FOR_RESET,
 		});
@@ -652,65 +474,6 @@ describe("AgentSession retry delay cap", () => {
 		expect(events("auto_retry_end")).toEqual([expect.objectContaining({ success: true })]);
 		expect(lastAssistant(session).stopReason).toBe("stop");
 		expect(session.isRetrying).toBe(false);
-	});
-
-	it.each([
-		{ name: "waits for an in-cap reset", maxDelayMs: 3_000_000, outcome: "wait" },
-		{ name: "reports the actual over-cap reset and configured cap", maxDelayMs: 1_500_000, outcome: "fail" },
-		{ name: "waits for an over-cap reset when opted in", maxDelayMs: 1_500_000, outcome: "opt-in" },
-		{
-			name: "tries the usage-limit model fallback before failing an over-cap reset",
-			maxDelayMs: 1_500_000,
-			outcome: "fallback",
-		},
-	])("Gemini quota $name", async ({ maxDelayMs, outcome }) => {
-		authStorage.keys.setRuntime("openai", "openai-test-key");
-		const quotaError = `Google API error (429): ${JSON.stringify({
-			error: {
-				code: 429,
-				status: "RESOURCE_EXHAUSTED",
-				message: "Resets in 2s.",
-				details: [
-					{
-						"@type": "type.googleapis.com/google.rpc.ErrorInfo",
-						reason: "RATE_LIMIT_EXCEEDED",
-						domain: "generativelanguage.googleapis.com",
-						metadata: { quotaResetDelay: "30m" },
-					},
-				],
-			},
-		})}`;
-		const { session, requested, times, events } = await run({
-			model: GEMINI,
-			replies: [{ throw: quotaError }, { content: ["Recovered"] }],
-			settings: {
-				"retry.maxDelayMs": maxDelayMs,
-				"retry.maxRetries": 1,
-				"retry.waitForUsageReset": outcome === "opt-in",
-				"retry.modelFallback": outcome === "fallback",
-				"retry.fallbackOn": "usage-limit",
-				"retry.fallbackChains": { [GEMINI]: [MINI] },
-			},
-		});
-
-		if (outcome === "fail") {
-			expect(requested).toEqual([GEMINI]);
-			expect(events("auto_retry_start")).toHaveLength(0);
-			expect(events("auto_retry_end")).toEqual([
-				expect.objectContaining({
-					success: false,
-					finalError: `Provider requested 1800000ms wait, exceeds retry.maxDelayMs (${maxDelayMs}ms). Original error: ${quotaError}`,
-				}),
-			]);
-			return;
-		}
-		expect(requested).toEqual([GEMINI, outcome === "fallback" ? MINI : GEMINI]);
-		expect(events("auto_retry_start")).toEqual([
-			expect.objectContaining({ delayMs: outcome === "fallback" ? 0 : 1_800_000 }),
-		]);
-		if (outcome !== "fallback") expect(times[1] - times[0]).toBeGreaterThanOrEqual(1_800_000);
-		expect(events("auto_retry_end")).toEqual([expect.objectContaining({ success: true })]);
-		expect(lastAssistant(session).content).toContainEqual({ type: "text", text: "Recovered" });
 	});
 
 	it("continues a quota-blocked turn after sleep passes the wall deadline but not the uptime deadline", async () => {
@@ -746,186 +509,14 @@ describe("AgentSession retry delay cap", () => {
 		expect(session.isRetrying).toBe(false);
 	});
 
-	it("keeps a fallback chain off its primary until the reported usage reset", async () => {
-		// Returning on the 30-minute heuristic would hit a still-exhausted primary and switch models twice.
-		const startMs = Date.now();
-		const { storage, registry } = await opencodeUsage(() => ({ weekly: { limited: true, resetInMs: 7_200_000 } }));
-		storage.keys.setRuntime("anthropic", "anthropic-test-key");
-		let now = startMs;
-		const { session, requested } = retrySession({
-			model: GO_FLASH,
-			registry,
-			pool: true,
-			clock: false,
-			settings: {
-				"retry.baseDelayMs": 5,
-				"retry.fallbackChains": { [GO_FLASH]: [SONNET] },
-				"retry.fallbackRevertPolicy": "cooldown-expiry",
-			},
-			replies: ({ model }) =>
-				sel(model) === GO_FLASH && now < startMs + 7_200_000
-					? { throw: QUOTA_ERROR }
-					: { content: [`ok:${sel(model)}`] },
-		});
-		vi.spyOn(Date, "now").mockImplementation(() => now);
-
-		await turn(session, "Primary hits its usage limit");
-		expect(requested).toEqual([GO_FLASH, SONNET]);
-		// Past the 30-minute heuristic, still inside the reported window.
-		now = startMs + 31 * 60_000;
-		await turn(session, "Primary is still exhausted");
-		expect(requested).toEqual([GO_FLASH, SONNET, SONNET]);
-		now = startMs + 7_260_000;
-		await turn(session, "Primary has reset");
-		expect(requested).toEqual([GO_FLASH, SONNET, SONNET, GO_FLASH]);
-		expect(session.model).toMatchObject({ provider: "opencode-go", id: "deepseek-v4-flash" });
-	});
-
-	it("keeps the short fallback cooldown when a sibling account is still free", async () => {
-		// Once the retry budget is spent, account A's usage limit walks the fallback chain even though
-		// `markReached` switched to a free account B; A's two-day window says nothing about B.
-		const startMs = Date.now();
-		let now = startMs;
-		let exhaustedKey: string | undefined;
-		const { storage, registry } = await opencodeUsage(
-			authorization => ({
-				weekly: {
-					limited: exhaustedKey !== undefined && authorization === `Bearer ${exhaustedKey}`,
-					resetInMs: 2 * DAY,
-				},
-			}),
-			["opencode-go-key-a", "opencode-go-key-b"],
-		);
-		storage.keys.setRuntime("anthropic", "anthropic-test-key");
-		const primaryKeys: string[] = [];
-		const { session, requested } = retrySession({
-			model: GO_FLASH,
-			registry,
-			pool: true,
-			clock: false,
-			settings: {
-				"retry.baseDelayMs": 5,
-				"retry.maxRetries": 1,
-				"retry.fallbackChains": { [GO_FLASH]: [SONNET] },
-				"retry.fallbackRevertPolicy": "cooldown-expiry",
-			},
-			replies: async ({ model, options }) => {
-				if (sel(model) !== GO_FLASH) return { content: [`ok:${sel(model)}`] };
-				const key = keyOf(options);
-				primaryKeys.push(key);
-				if (primaryKeys.length === 1) {
-					// A socket drop after streamed reasoning retries the same model, spending the retry on A.
-					return {
-						content: [{ type: "thinking", thinking: "Partial reasoning." }],
-						stopReason: "error",
-						errorMessage: "The socket connection was closed unexpectedly",
-					};
-				}
-				if (key !== primaryKeys[0]) return { content: [`ok:${sel(model)}`] };
-				// A's usage report now shows its weekly window spent.
-				exhaustedKey = key;
-				await storage.usage.invalidate("opencode-go");
-				return { throw: QUOTA_ERROR };
-			},
-		});
-		vi.spyOn(Date, "now").mockImplementation(() => now);
-
-		await turn(session, "Transient failure, then account A hits its usage limit");
-		expect(requested).toEqual([GO_FLASH, GO_FLASH, SONNET]);
-		expect(primaryKeys[1]).toBe(primaryKeys[0]);
-		// Past the 30-minute heuristic, still inside A's two-day window.
-		now = startMs + 31 * 60_000;
-		await turn(session, "Account B can serve the primary");
-		expect(requested).toEqual([GO_FLASH, GO_FLASH, SONNET, GO_FLASH]);
-		expect(primaryKeys.at(-1)).not.toBe(primaryKeys[0]);
-		expect(lastAssistant(session).content).toContainEqual({ type: "text", text: `ok:${GO_FLASH}` });
-	});
-
-	it("switches a long OpenCode Go usage limit to an earlier cross-provider fallback", async () => {
-		authStorage.keys.setRuntime("opencode-go", "opencode-go-test-key");
-		authStorage.keys.setRuntime("openai", "openai-test-key");
-		const refusal: MockResponse = {
-			content: [{ type: "thinking", thinking: "Classifier refusal." }],
-			errorMessage: "Refusal (cyber): Declined.",
-			stopDetails: { type: "refusal", category: "cyber", explanation: "Declined." },
-			stopReason: "error",
-		};
-		const { session, requested, events, waits } = await run({
-			replies: [
-				{ throw: "503 service unavailable: overloaded_error retry-after-ms=60000" },
-				refusal,
-				refusal,
-				{ throw: "429 Weekly usage limit reached. Resets in 55min. type=GoUsageLimitError retry-after-ms=3242000" },
-				{ content: ["recovered on cross-provider fallback"] },
-			],
-			settings: {
-				"retry.maxDelayMs": 300_000,
-				"retry.maxRetries": 3,
-				"retry.modelFallback": true,
-				"retry.fallbackChains": { default: [GO_PRO, GPT55, GO_FLASH] },
-			},
-		});
-
-		expect(requested).toEqual([SONNET, GO_PRO, GPT55, GO_FLASH, GPT55]);
-		expect(events("retry_fallback_applied")).toContainEqual(
-			applied(GO_FLASH, GPT55, "default", "429 Weekly usage limit reached"),
-		);
-		expect(Math.max(0, ...waits())).toBeLessThan(300_000);
-		expect(lastAssistant(session).content).toContainEqual({
-			type: "text",
-			text: "recovered on cross-provider fallback",
-		});
-	});
-
-	it.each([
-		{ maxRetries: 2, nextModel: GO_FLASH },
-		{ maxRetries: 0, nextModel: GPT55 },
-	])(
-		"recovers from a usage limit on $nextModel with $maxRetries same-model retries",
-		async ({ maxRetries, nextModel }) => {
-			await authStorage.credentials.set("opencode-go", apiKeys(["opencode-go-key-1", "opencode-go-key-2"]));
-			authStorage.keys.setRuntime("openai", "openai-test-key");
-			await modelRegistry.getApiKeyForProvider("opencode-go", "other-session");
-			const blocked = await authStorage.limits.markReached("opencode-go", "other-session", { retryAfterMs: 2_000 });
-			expect(blocked.switched).toBe(true);
-			const markSpy = vi.spyOn(authStorage.limits, "markReached");
-
-			const { session, requested, events, waits } = await run({
-				model: GO_FLASH,
-				pool: true,
-				replies: [
-					{ throw: "429 Weekly usage limit reached. type=GoUsageLimitError retry-after-ms=3242000" },
-					{ content: ["recovered"] },
-				],
-				settings: {
-					"retry.maxDelayMs": 300_000,
-					"retry.maxRetries": maxRetries,
-					"retry.modelFallback": true,
-					"retry.fallbackChains": { default: [GPT55] },
-				},
-			});
-
-			expect(markSpy).toHaveBeenCalledTimes(1);
-			expect(await markSpy.mock.results[0]?.value).toMatchObject({ retryAtMs: expect.any(Number), switched: false });
-			expect(requested).toEqual([GO_FLASH, nextModel]);
-			if (maxRetries > 0) {
-				expect(events("retry_fallback_applied")).toEqual([]);
-				expect(waits().some(ms => ms >= 1_000 && ms <= 3_000)).toBe(true);
-			} else {
-				expect(events("retry_fallback_applied")).toHaveLength(1);
-			}
-			expect(lastAssistant(session).content).toContainEqual({ type: "text", text: "recovered" });
-		},
-	);
-
 	it("waits for the earliest sibling unblock instead of failing the delay cap", async () => {
 		// Regression: with every sibling momentarily blocked, a usage-limit 429 with a multi-hour retry-after
 		// adopted the full provider wait and tripped the fail-fast cap, though a sibling was usable seconds later.
-		authStorage.keys.removeRuntime("anthropic");
-		await authStorage.credentials.set("anthropic", apiKeys(["anthropic-key-1", "anthropic-key-2"]));
+		authStorage.keys.removeRuntime("github-copilot");
+		await authStorage.credentials.set("github-copilot", apiKeys(["copilot-key-1", "copilot-key-2"]));
 		// Another session holds one credential and parks it for 2s; the test session lands on the sibling.
-		await modelRegistry.getApiKeyForProvider("anthropic", "other-session");
-		const blocked = await authStorage.limits.markReached("anthropic", "other-session", { retryAfterMs: 2_000 });
+		await modelRegistry.getApiKeyForProvider("github-copilot", "other-session");
+		const blocked = await authStorage.limits.markReached("github-copilot", "other-session", { retryAfterMs: 2_000 });
 		expect(blocked.switched).toBe(true);
 
 		const { session, requested, events, waits } = await run({
@@ -1040,9 +631,9 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("rolls through four sibling credentials inside one AgentSession prompt before delay-cap retry", async () => {
-		authStorage.keys.removeRuntime("anthropic");
-		authStorage.keys.setRuntime("openai", "openai-fallback-key");
-		await authStorage.credentials.set("anthropic", apiKeys(["A", "B", "C", "D"].map(id => `anthropic-key-${id}`)));
+		authStorage.keys.removeRuntime("github-copilot");
+		authStorage.keys.setRuntime("cursor", "cursor-fallback-key");
+		await authStorage.credentials.set("github-copilot", apiKeys(["A", "B", "C", "D"].map(id => `copilot-key-${id}`)));
 		const keys: string[] = [];
 		const { session, requested, contexts, events } = await run({
 			pool: "retry-four-credential-session-3",
@@ -1068,7 +659,7 @@ describe("AgentSession retry delay cap", () => {
 		expect(new Set(keys).size).toBe(4);
 		expect(events("auto_retry_start")).toHaveLength(0);
 		expect(events("auto_retry_end")).toHaveLength(0);
-		expect(session.model).toMatchObject({ provider: "anthropic", id: "claude-sonnet-4-5" });
+		expect(session.model).toMatchObject({ provider: "github-copilot", id: "claude-sonnet-4.5" });
 		for (const context of contexts) {
 			expect(context.messages.filter(message => message.role === "user")).toHaveLength(1);
 		}
@@ -1085,9 +676,9 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it("switches same-provider credentials before model fallback on ChatGPT usage limits", async () => {
-		authStorage.keys.removeRuntime("anthropic");
-		authStorage.keys.setRuntime("openai", "openai-fallback-key");
-		await authStorage.credentials.set("anthropic", apiKeys(["anthropic-key-1", "anthropic-key-2"]));
+		authStorage.keys.removeRuntime("github-copilot");
+		authStorage.keys.setRuntime("cursor", "cursor-fallback-key");
+		await authStorage.credentials.set("github-copilot", apiKeys(["copilot-key-1", "copilot-key-2"]));
 		const keys: string[] = [];
 		const { session, requested } = await run({
 			pool: true,
@@ -1095,7 +686,7 @@ describe("AgentSession retry delay cap", () => {
 				...CAP,
 				"retry.maxRetries": 1,
 				"retry.modelFallback": true,
-				"retry.fallbackChains": { default: [GPT55] },
+				"retry.fallbackChains": { default: [GPT5] },
 			},
 			replies: ({ options }) => {
 				keys.push(keyOf(options));
@@ -1106,48 +697,18 @@ describe("AgentSession retry delay cap", () => {
 		});
 
 		expect(requested).toEqual([SONNET, SONNET]);
-		expect([...keys].sort()).toEqual(["anthropic-key-1", "anthropic-key-2"]);
+		expect([...keys].sort()).toEqual(["copilot-key-1", "copilot-key-2"]);
 		expect(lastAssistant(session)).toMatchObject({
 			stopReason: "stop",
 			content: [{ type: "text", text: "recovered after sibling account" }],
 		});
 	});
 
-	it("moves a Devin session off a login whose weekly quota is spent", async () => {
-		// No usage provider: the rotation must come from the refusal alone, with no GetUserStatus call.
-		const storage = await isolatedStorage({ usageProviderResolver: () => undefined });
-		await storage.credentials.set("devin", apiKeys(["devin-key-1", "devin-key-2"]));
-		const keys: string[] = [];
-		const { session } = await run({
-			model: "devin/swe-1-6",
-			registry: new ModelRegistry(storage, path.join(tempDir.path(), "models.yml")),
-			pool: true,
-			replies: ({ options }) => {
-				const key = keyOf(options);
-				keys.push(key);
-				// Whichever login the session starts on is the spent one: Devin refuses it every time.
-				// Devin's end-of-stream Connect trailer carries no HTTP status and no reset time.
-				return key === keys[0]
-					? {
-							throw: "Devin stream error failed_precondition: Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings/usage to purchase on-demand usage or turn on auto-reload.",
-						}
-					: { content: ["answered on the other login"] };
-			},
-		});
-
-		expect(lastAssistant(session)).toMatchObject({
-			stopReason: "stop",
-			content: [{ type: "text", text: "answered on the other login" }],
-		});
-		expect([...keys].sort()).toEqual(["devin-key-1", "devin-key-2"]);
-	});
-
-	it("tries every Codex account before the configured model fallback on cyber-policy denials", async () => {
-		authStorage.keys.setRuntime("openai", "openai-fallback-key");
-		await authStorage.credentials.set("openai-codex", apiKeys(["A", "B", "C", "D"].map(id => `codex-key-${id}`)));
+	it("tries every account before the configured model fallback on cyber-policy denials", async () => {
+		await authStorage.credentials.set("cursor", apiKeys(["A", "B", "C", "D"].map(id => `cursor-key-${id}`)));
 		const keys: string[] = [];
 		const { session, requested, events } = await run({
-			model: CODEX,
+			model: CURSOR_GPT,
 			pool: "cyber-policy-account-rotation",
 			simple: true,
 			settings: { "retry.maxRetries": 0, "retry.modelFallback": true, "retry.fallbackChains": { default: [GPT55] } },
@@ -1159,140 +720,25 @@ describe("AgentSession retry delay cap", () => {
 			},
 		});
 
-		expect(requested).toEqual([CODEX, CODEX, CODEX, CODEX]);
-		expect([...keys].sort()).toEqual(["codex-key-A", "codex-key-B", "codex-key-C", "codex-key-D"]);
+		expect(requested).toEqual([CURSOR_GPT, CURSOR_GPT, CURSOR_GPT, CURSOR_GPT]);
+		expect([...keys].sort()).toEqual(["cursor-key-A", "cursor-key-B", "cursor-key-C", "cursor-key-D"]);
 		expect(events("retry_fallback_applied")).toEqual([]);
-		expect(session.model).toMatchObject({ provider: "openai-codex", id: "gpt-5.6-sol" });
+		expect(session.model).toMatchObject({ provider: "cursor", id: "gpt-5.6-sol" });
 		expect(lastAssistant(session).content).toContainEqual({
 			type: "text",
 			text: "recovered on cyber-approved account",
 		});
 	});
 
-	it.each([false, true])(
-		"bounds alternating account-policy denials to one account walk (model fallback: %s)",
-		async modelFallback => {
-			const maxRetries = 2;
-			const keys = ["codex-policy-A", "codex-policy-B"];
-			await authStorage.credentials.set(
-				"openai-codex",
-				keys.map((access, index) => ({
-					type: "oauth" as const,
-					access,
-					refresh: `policy-refresh-${index}`,
-					expires: Date.now() + 3_600_000,
-					accountId: `policy-account-${index}`,
-				})),
-			);
-			authStorage.keys.setRuntime("openai", "openai-fallback-key");
-			// A selector repeatedly offering the same two accounts despite their denials: recovery must stay
-			// bounded independently of block expiry.
-			const rotateSpy = vi.spyOn(authStorage.limits, "rotate").mockResolvedValue({ switched: true });
-			const requestedKeys: string[] = [];
-			let sagaAttempts = 0;
-			const { session, requested, events } = await run({
-				model: CODEX,
-				pool: true,
-				simple: true,
-				agent: {
-					getApiKey: target =>
-						target.provider === "openai-codex" ? keys[requestedKeys.length % keys.length] : "openai-fallback-key",
-				},
-				settings: {
-					"retry.maxRetries": maxRetries,
-					"retry.baseDelayMs": 1,
-					"retry.modelFallback": modelFallback,
-					"retry.fallbackChains": { default: [GPT55] },
-				},
-				replies: ({ model, options }) => {
-					if (model.provider !== "openai-codex") return { content: ["recovered on fallback"] };
-					const key = keyOf(options);
-					requestedKeys.push(key);
-					// A hard cap makes the unfixed loop fail assertions rather than hang.
-					if (++sagaAttempts > maxRetries + keys.length + 1) {
-						return { content: ["unexpected retry past account bound"] };
-					}
-					return { stopReason: "error", errorMessage: key === keys[0] ? CYBER_POLICY_ERROR : MODEL_DENIAL };
-				},
-			});
-
-			expect(requestedKeys).toEqual(keys);
-			expect(rotateSpy).toHaveBeenCalledTimes(keys.length);
-			expect(session.isRetrying).toBe(false);
-			if (modelFallback) {
-				expect(requested.at(-1)).toBe(GPT55);
-				expect(lastAssistant(session).stopReason).toBe("stop");
-				expect(events("auto_retry_end")).toEqual([expect.objectContaining({ success: true })]);
-				return;
-			}
-			expect(lastAssistant(session)).toMatchObject({
-				stopReason: "error",
-				errorMessage: expect.stringContaining(MODEL_DENIAL),
-			});
-			expect(events("auto_retry_end")).toEqual([
-				expect.objectContaining({ success: false, finalError: MODEL_DENIAL }),
-			]);
-
-			// A later prompt gets its own account walk, not the spent saga's bound.
-			sagaAttempts = 0;
-			await turn(session, "Try a new turn");
-			expect(requestedKeys).toEqual([...keys, ...keys]);
-			expect(events("auto_retry_end")).toHaveLength(2);
-			expect(session.isRetrying).toBe(false);
-		},
-	);
-
-	it.each([0, 1])("explains a restricted OAuth pool denial with retry.maxRetries=%d", async maxRetries => {
-		const providerSessionId = `restricted-org-policy-${maxRetries}`;
-		const identity = "email:denied@example.test|org:denied-org";
-		await authStorage.credentials.set("anthropic", [
-			{
-				type: "oauth",
-				access: "denied-access",
-				refresh: "denied-refresh",
-				expires: Date.now() + 3_600_000,
-				email: "denied@example.test",
-				orgId: "denied-org",
-			},
-		]);
-		const lease = authStorage.sessions.restrict("anthropic", providerSessionId, [identity]);
-		try {
-			const providerError =
-				'403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}},"request_id":"req_org_policy_test"}';
-			const keys: string[] = [];
-			const { session } = await run({
-				pool: providerSessionId,
-				simple: true,
-				agent: { getApiKey: target => modelRegistry.getApiKey(target, providerSessionId) },
-				settings: { "retry.maxRetries": maxRetries, "retry.modelFallback": false },
-				replies: ({ options }) => {
-					keys.push(keyOf(options));
-					return { stopReason: "error", errorMessage: providerError };
-				},
-			});
-
-			expect(keys).toEqual(["denied-access"]);
-			expect(session.isRetrying).toBe(false);
-			const terminal = lastAssistant(session);
-			expect(terminal.stopReason).toBe("error");
-			expect(terminal.errorMessage).toContain(providerError);
-			expect(terminal.errorMessage).toContain("session OAuth account pool");
-			expect(terminal.errorMessage).toContain(`${identity} rejected by org policy`);
-			expect(terminal.errorMessage?.startsWith("Retry budget exhausted")).toBe(maxRetries === 0);
-		} finally {
-			authStorage.sessions.unrestrict("anthropic", providerSessionId, lease);
-		}
-	});
-
 	it("skips a short sibling wait after account-policy exhaustion", async () => {
 		const providerSessionId = "spent-policy-account-allowance";
 		const now = Date.now();
 		vi.spyOn(Date, "now").mockReturnValue(now);
-		await authStorage.credentials.set("openai-codex", apiKeys(["short-policy-A", "short-policy-B"]));
-		const rows = authStorage.credentials.list("openai-codex");
+		await authStorage.credentials.set("cursor", apiKeys(["short-policy-A", "short-policy-B"]));
+		const rows = authStorage.credentials.list("cursor");
 		const keys: string[] = [];
 		const { session, waits } = await run({
-			model: CODEX,
+			model: CURSOR_GPT,
 			pool: providerSessionId,
 			simple: true,
 			agent: { getApiKey: target => modelRegistry.getApiKey(target, providerSessionId) },
@@ -1304,10 +750,10 @@ describe("AgentSession retry delay cap", () => {
 				// must not wait to offer it again.
 				const firstRow = rows.find(row => row.credential.type === "api_key" && row.credential.key === keys[0]);
 				if (!firstRow) throw new Error("Expected first denied credential");
-				authStorage.blocks.delete(firstRow.id, "openai-codex:api_key", "account-policy");
+				authStorage.blocks.delete(firstRow.id, "cursor:api_key", "account-policy");
 				authStorage.blocks.upsert({
 					credentialId: firstRow.id,
-					providerKey: "openai-codex:api_key",
+					providerKey: "cursor:api_key",
 					blockScope: "account-policy",
 					blockedUntilMs: now + 2_000,
 				});
@@ -1321,61 +767,15 @@ describe("AgentSession retry delay cap", () => {
 		expect(lastAssistant(session).errorMessage).toContain(MODEL_DENIAL);
 	});
 
-	it("falls back instead of waiting on siblings that only lack the requested model", async () => {
-		// Two accounts refused this model and one entitled account spent for days: no account can serve the model
-		// before the spent one resets, so the short model-policy blocks must not pace another try at them.
-		const providerSessionId = "model-denied-siblings-usage-limit";
-		const deniedKeys = ["denied-model-A", "denied-model-B"];
-		const spentKey = "entitled-spent";
-		await authStorage.credentials.set("openai-codex", apiKeys([...deniedKeys, spentKey]));
-		authStorage.keys.setRuntime("openai", "openai-fallback-key");
-		const usageLimit = "Codex error event: The usage limit has been reached (code=usage_limit_reached)";
-		const keys: string[] = [];
-		const { session, requested, waits } = await run({
-			model: CODEX,
-			pool: providerSessionId,
-			simple: true,
-			agent: {
-				getApiKey: target =>
-					target.provider === "openai-codex"
-						? modelRegistry.getApiKey(target, providerSessionId)
-						: "openai-fallback-key",
-			},
-			settings: {
-				"retry.maxRetries": 10,
-				"retry.modelFallback": true,
-				"retry.fallbackChains": { default: [GPT55] },
-			},
-			replies: ({ model, options }) => {
-				if (model.provider !== "openai-codex") return { content: ["recovered on fallback"] };
-				const key = keyOf(options);
-				keys.push(key);
-				// A hard cap makes the unfixed loop fail assertions rather than hang.
-				if (keys.length > 3 * (deniedKeys.length + 1)) {
-					return { content: ["unexpected retry past the account walk"] };
-				}
-				return { stopReason: "error", errorMessage: key === spentKey ? usageLimit : MODEL_DENIAL };
-			},
-		});
-
-		expect(new Set(keys)).toEqual(new Set([...deniedKeys, spentKey]));
-		expect(keys).toHaveLength(deniedKeys.length + 1);
-		// Long sleeps arrive as one-second slices; bound their sum.
-		expect(waits().reduce((total, ms) => total + ms, 0)).toBeLessThan(30_000);
-		expect(requested.at(-1)).toBe(GPT55);
-		expect(lastAssistant(session).stopReason).toBe("stop");
-	});
-
-	it("tries sibling Codex accounts before advisor model fallback on cyber-policy denials", async () => {
+	it("tries sibling accounts before advisor model fallback on cyber-policy denials", async () => {
 		registerMockApi(RETRY_CAP_MOCK_API_SOURCE);
-		authStorage.keys.setRuntime("openai", "openai-fallback-key");
-		await authStorage.credentials.set("openai-codex", apiKeys(["A", "B", "C"].map(id => `advisor-codex-key-${id}`)));
+		await authStorage.credentials.set("cursor", apiKeys(["A", "B", "C"].map(id => `advisor-cursor-key-${id}`)));
 		const advisorKeys: string[] = [];
 		const advisorModels: string[] = [];
 		const advisorRecovered = Promise.withResolvers<void>();
 		const advisorMock = createMockModel({
 			id: "gpt-5.6-sol",
-			provider: "openai-codex",
+			provider: "cursor",
 			handler: (_context, options) => {
 				advisorKeys.push(keyOf(options));
 				if (new Set(advisorKeys).size < 3) return CYBER_POLICY_FAILURE;
@@ -1385,15 +785,15 @@ describe("AgentSession retry delay cap", () => {
 		});
 		const { session, events } = retrySession({
 			replies: [{ content: ["Primary complete"] }],
-			roles: { default: SONNET, advisor: CODEX },
+			roles: { default: SONNET, advisor: CURSOR_GPT },
 			settings: {
 				"advisor.syncBacklog": "1",
 				"retry.maxRetries": 0,
 				"retry.modelFallback": true,
-				"retry.fallbackChains": { [CODEX]: [GPT55] },
+				"retry.fallbackChains": { [CURSOR_GPT]: [GPT55] },
 			},
 			session: {
-				advisorConfigs: [{ name: "cyber-policy", model: CODEX }],
+				advisorConfigs: [{ name: "cyber-policy", model: CURSOR_GPT }],
 				advisorStreamFn: (target, context, options) => {
 					advisorModels.push(sel(target));
 					return aiStream.streamSimple(advisorMock, context, options);
@@ -1406,10 +806,10 @@ describe("AgentSession retry delay cap", () => {
 		await advisorRecovered.promise;
 		await session.waitForIdle();
 
-		expect(advisorModels).toEqual([CODEX, CODEX, CODEX]);
-		expect([...advisorKeys].sort()).toEqual(["advisor-codex-key-A", "advisor-codex-key-B", "advisor-codex-key-C"]);
+		expect(advisorModels).toEqual([CURSOR_GPT, CURSOR_GPT, CURSOR_GPT]);
+		expect([...advisorKeys].sort()).toEqual(["advisor-cursor-key-A", "advisor-cursor-key-B", "advisor-cursor-key-C"]);
 		expect(events("retry_fallback_applied")).toEqual([]);
-		expect(session.getAdvisorAgent()?.state.model).toMatchObject({ provider: "openai-codex", id: "gpt-5.6-sol" });
+		expect(session.getAdvisorAgent()?.state.model).toMatchObject({ provider: "cursor", id: "gpt-5.6-sol" });
 	});
 
 	it.each([
@@ -1719,11 +1119,6 @@ describe("AgentSession retry delay cap", () => {
 	});
 
 	it.each([
-		{
-			name: "OpenRouter stream closes",
-			model: "openrouter/~google/gemini-flash-latest",
-			errorMessage: "server_error: stream closed with reason: error",
-		},
 		{
 			name: "Copilot Grok Responses closes",
 			model: "github-copilot/grok-4.6",

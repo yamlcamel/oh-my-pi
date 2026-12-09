@@ -127,9 +127,9 @@ async function startRpcServer(): Promise<RpcServer> {
 			"--no-tools",
 			"--no-session",
 			"--provider",
-			"anthropic",
+			"github-copilot",
 			"--model",
-			"claude-sonnet-4-5",
+			"claude-sonnet-4.5",
 		],
 		{
 			cwd: temp.path(),
@@ -258,10 +258,7 @@ describe("RPC Pi-compatible primitives (live server)", () => {
 			succeeded("warming-off", "set_cache_warming", { mode: "off" }),
 		);
 
-		// set_slow_mode rejects a non-boolean before touching the persisted Claude setting.
-		expect(await request({ type: "get_state", id: "slow-state" })).toMatchObject({
-			data: { slowModeSupported: true, slowModeScope: "global" },
-		});
+		// set_slow_mode rejects a non-boolean before touching the persisted setting.
 		expect(await request({ type: "set_slow_mode", id: "slow-bad", enabled: "false" })).toEqual({
 			...failed("slow-bad", "set_slow_mode"),
 			error: "set_slow_mode requires boolean enabled",

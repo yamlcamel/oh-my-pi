@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, test, vi } from "bun:test";
 import type { AuthStorage } from "@oh-my-pi/pi-ai";
-import { OPENAI_HEADERS } from "@oh-my-pi/pi-catalog/wire/codex";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { LiveSessionController, type LiveSessionControllerOptions } from "@oh-my-pi/pi-coding-agent/live/controller";
 import { buildLiveSessionUpdate } from "@oh-my-pi/pi-coding-agent/live/protocol";
 import * as liveTransport from "@oh-my-pi/pi-coding-agent/live/transport";
 import {
-	buildLiveSidebandUrl,
 	type LiveEndpoint,
 	LiveTransport,
 	type LiveTransportOptions,
@@ -16,14 +14,11 @@ import {
 	resolveLiveEndpoint,
 } from "@oh-my-pi/pi-coding-agent/live/transport";
 
-/** Headers only Codex calls carry besides {@link OPENAI_HEADERS}; a custom endpoint must never see any. */
-const CODEX_ONLY_HEADERS = ["x-oai-attestation", "openai-alpha", "x-session-id"];
-
-/** Auth storage that fails the test if a custom-endpoint call asks for a Codex login. */
-const noCodexLogin = {
+/** Auth storage that fails the test if a custom-endpoint call asks for an OAuth login. */
+const noOAuthLogin = {
 	oauth: {
 		access: () => {
-			throw new Error("a custom live endpoint must not use Codex OAuth");
+			throw new Error("a custom live endpoint must not use OAuth");
 		},
 	},
 } as unknown as AuthStorage;
@@ -63,7 +58,7 @@ function realtimeServer() {
 
 function endpointTransport(endpoint: LiveEndpoint): LiveTransport {
 	return new LiveTransport({
-		authStorage: noCodexLogin,
+		authStorage: noOAuthLogin,
 		endpoint,
 		sessionId: "s1",
 		instructions: "Be brief.",
@@ -71,13 +66,6 @@ function endpointTransport(endpoint: LiveEndpoint): LiveTransport {
 		sdpOffer: "v=0 offer",
 		callbacks,
 	});
-}
-
-function expectNoCodexHeaders(request: Request): void {
-	for (const name of CODEX_ONLY_HEADERS) expect(request.headers.has(name)).toBe(false);
-	for (const key in OPENAI_HEADERS) {
-		expect(request.headers.has(OPENAI_HEADERS[key as keyof typeof OPENAI_HEADERS])).toBe(false);
-	}
 }
 
 afterEach(() => {
@@ -109,10 +97,6 @@ describe("live endpoint URLs", () => {
 		expect(parseLiveEndpointCallId("http://127.0.0.1:8080/v1/realtime/calls/call-9/?x=1")).toBe("call-9");
 		expect(parseLiveEndpointCallId(null)).toBeUndefined();
 		expect(parseLiveEndpointCallId("/")).toBeUndefined();
-	});
-
-	test("leaves the Codex sideband URL unchanged", () => {
-		expect(buildLiveSidebandUrl("rtc_1")).toBe("wss://api.openai.com/v1/live/rtc_1");
 	});
 });
 
@@ -152,7 +136,6 @@ describe("live transport on a custom endpoint", () => {
 			expect(new URL(upgrade.url).searchParams.get("call_id")).toBe("rtc_local");
 			for (const request of [call, upgrade]) {
 				expect(request.headers.get("authorization")).toBe(apiKey ? `Bearer ${apiKey}` : null);
-				expectNoCodexHeaders(request);
 			}
 			expect(JSON.parse(await local.firstMessage)).toEqual(buildLiveSessionUpdate("Be brief.", "marin"));
 		} finally {
@@ -184,30 +167,6 @@ describe("live transport on a custom endpoint", () => {
 	});
 });
 
-describe("live transport without an endpoint", () => {
-	test("still signals Codex with the openai-codex login", async () => {
-		const providers: string[] = [];
-		const authStorage = {
-			oauth: {
-				access: async (provider: string) => {
-					providers.push(provider);
-					return undefined;
-				},
-			},
-		} as unknown as AuthStorage;
-		const transport = new LiveTransport({
-			authStorage,
-			sessionId: "s1",
-			instructions: "Be brief.",
-			voice: "sol",
-			sdpOffer: "v=0 offer",
-			callbacks,
-		});
-		await expect(transport.connect()).rejects.toThrow("No Codex OAuth credential is available for a live call.");
-		expect(providers).toEqual(["openai-codex"]);
-	});
-});
-
 describe("live session offline mode", () => {
 	function controllerFor(settings: Settings): { controller: LiveSessionController; endpoints: unknown[] } {
 		const endpoints: unknown[] = [];
@@ -226,7 +185,7 @@ describe("live session offline mode", () => {
 			};
 		});
 		const session = {
-			modelRegistry: { authStorage: noCodexLogin },
+			modelRegistry: { authStorage: noOAuthLogin },
 			model: { provider: "anthropic" },
 			settings,
 			sessionId: "s1",
@@ -250,9 +209,9 @@ describe("live session offline mode", () => {
 		await controller.stop();
 	});
 
-	test("still requires the openai-codex provider without one", async () => {
+	test("still requires live.endpoint without one", async () => {
 		const { controller, endpoints } = controllerFor(Settings.isolated({ "models.offline": true }));
-		await expect(controller.start()).rejects.toThrow("openai-codex session provider or live.endpoint");
+		await expect(controller.start()).rejects.toThrow("Live audio requires the live.endpoint setting.");
 		expect(endpoints).toEqual([]);
 	});
 });

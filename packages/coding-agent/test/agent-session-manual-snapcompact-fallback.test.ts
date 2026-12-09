@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, Message, Model } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { CompactionMethod } from "@oh-my-pi/pi-coding-agent/session/compaction";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
@@ -40,19 +41,30 @@ function seeded(
 describe.each([
 	{
 		label: "text-only",
-		provider: "aimlapi",
-		id: "alibaba/qwen3-coder-480b-a35b-instruct",
-		reason: "alibaba/qwen3-coder-480b-a35b-instruct is text-only",
+		model: () => getBundledModel("github-copilot", "grok-code-fast-1")!,
+		reason: "grok-code-fast-1 is text-only",
 	},
 	{
 		label: "wire-stripped",
-		provider: "fireworks",
-		id: "deepseek-v4-flash",
-		reason: "deepseek-v4-flash's provider strips image input",
+		model: () =>
+			buildModel({
+				id: "stripped-vision",
+				name: "stripped-vision",
+				api: "openai-completions",
+				provider: "test",
+				baseUrl: "https://example.invalid/v1",
+				reasoning: false,
+				input: ["text", "image"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 128_000,
+				maxTokens: 8192,
+				compat: { stripImageInput: true },
+			}),
+		reason: "stripped-vision's provider strips image input",
 	},
-] as const)("AgentSession manual snapcompact $label fallback", ({ provider, id, reason }) => {
+] as const)("AgentSession manual snapcompact $label fallback", ({ model: buildFixture, reason }) => {
 	function setup(methodOrder: CompactionMethod[] = ["snapcompact", "soft"]) {
-		const model = getBundledModel(provider, id)!;
+		const model = buildFixture();
 		const created = seeded(model, { "compaction.methodOrder": methodOrder, "compaction.keepRecentTokens": 1 });
 		const notices: string[] = [];
 		created.session.subscribe(event => {
@@ -114,7 +126,7 @@ it("refuses to render when the active model changed after the preflight", async 
 	const resolveShapeAndScan = snapcompact.resolveShapeAndScan;
 	vi.spyOn(snapcompact, "resolveShapeAndScan").mockImplementation((...args) => {
 		// Lands while the preflight's font scan is in flight, before the yield ahead of the render.
-		queueMicrotask(() => agent.setModel(getBundledModel("openai-codex", "gpt-6.1-sol")!));
+		queueMicrotask(() => agent.setModel(getBundledModel("github-copilot", "gpt-6.1-sol")!));
 		return resolveShapeAndScan(...args);
 	});
 	const renderSpy = vi.spyOn(snapcompact, "compact");

@@ -1,14 +1,11 @@
 import type { Api, Model, ModelSpec, RemoteCompactionConfig, ThinkingConfig } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { isVertexExpressOpenAIUrl } from "@oh-my-pi/pi-catalog/hosts";
 import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
 import { PROVIDER_DESCRIPTORS } from "@oh-my-pi/pi-catalog/provider-models";
-import { openrouterDecisionsBaseUrl } from "@oh-my-pi/pi-catalog/provider-models/openai-compat";
 import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
 import { apiServesKind, modelKind, type ModelKind, runnerApiKind } from "@oh-my-pi/pi-catalog/types";
 import { isRecord } from "@oh-my-pi/pi-utils";
 import { createConfigHeaderResolver } from "./resolve-config-value";
-import { SPECIAL_MODEL_MANAGER_PROVIDER_IDS } from "./model-provider-discovery";
 import type { ModelOverride } from "./models-config-schema";
 /** Provider override config (baseUrl, headers, apiKey, compat, transport). */
 export interface ProviderOverride {
@@ -23,10 +20,6 @@ export interface ProviderOverride {
 	compat?: ModelSpec<Api>["compat"];
 	remoteCompaction?: RemoteCompactionConfig<Api>;
 	transport?: Model<Api>["transport"];
-	guardrailIdentifier?: Model<Api>["guardrailIdentifier"];
-	guardrailVersion?: Model<Api>["guardrailVersion"];
-	guardrailTrace?: Model<Api>["guardrailTrace"];
-	requestMetadata?: Model<Api>["requestMetadata"];
 }
 
 /**
@@ -38,8 +31,7 @@ export interface ProviderOverride {
  * (docs/models.md): every model under the provider rides the auth-gateway,
  * so the gateway `baseUrl` follows the transport regardless of the model's
  * own API — a model must never end up pi-native on a catalog upstream host
- * (#2555). An unscoped override names the OpenRouter `/api/v1` chat root, so
- * Decisions models move to its `/api/alpha` sibling on the same host.
+ * (#2555).
  */
 export function resolveProviderBaseUrl<TApi extends Api, TUrl extends string | undefined = string | undefined>(
 	modelApi: TApi,
@@ -49,9 +41,6 @@ export function resolveProviderBaseUrl<TApi extends Api, TUrl extends string | u
 	if (override?.baseUrl === undefined) return modelBaseUrl;
 	if (override.transport === "pi-native") return override.baseUrl;
 	if (override.baseUrlApis !== undefined && !override.baseUrlApis.includes(modelApi)) return modelBaseUrl;
-	if (override.baseUrlApis === undefined && modelApi === "openrouter-decisions") {
-		return openrouterDecisionsBaseUrl(override.baseUrl);
-	}
 	return override.baseUrl;
 }
 
@@ -61,8 +50,7 @@ export function resolveProviderBaseUrl<TApi extends Api, TUrl extends string | u
  *
  * `baseUrl` resolution priority:
  *   1. User-set `providerOverride.baseUrl` (explicit override in models.json)
- *   2. Discovered baseUrl (xiaomi `tp-` token-plan keys resolve to
- *      `token-plan-sgp.xiaomimimo.com` at discovery time)
+ *   2. Discovered baseUrl
  *   3. Existing bundled baseUrl (the host baked into `models.json`)
  *
  * `transport` resolution priority:
@@ -120,28 +108,10 @@ export function mergeDiscoveredModel<TApi extends Api>(
 
 /** Built-in providers whose KDL entry makes a successful runtime roster replace bundled chat models. */
 export const AUTHORITATIVE_RUNTIME_CATALOG_PROVIDERS = new Set<string>(
-	[...PROVIDER_DESCRIPTORS.map(descriptor => descriptor.providerId), ...SPECIAL_MODEL_MANAGER_PROVIDER_IDS].filter(
+	PROVIDER_DESCRIPTORS.map(descriptor => descriptor.providerId).filter(
 		providerId => providerEntry(providerId)?.dynamicModelsAuthoritative === true,
 	),
 );
-
-function isAuthoritativeProjectCatalogModel(model: Model<Api>): boolean {
-	return (
-		model.provider === "google-vertex" &&
-		model.api === "openai-completions" &&
-		isVertexExpressOpenAIUrl(model.baseUrl)
-	);
-}
-
-export function providersWithAuthoritativeProjectCatalog(models: readonly Model<Api>[]): Set<string> {
-	const providers = new Set<string>();
-	for (const model of models) {
-		if (isAuthoritativeProjectCatalogModel(model)) {
-			providers.add(model.provider);
-		}
-	}
-	return providers;
-}
 
 /** Removes a registry layer's provider models, optionally limited to one catalog kind. */
 export function dropProviderModels(

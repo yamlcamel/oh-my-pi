@@ -140,15 +140,6 @@ describe("OpenAI API-billed Responses web search", () => {
 		expect(seen.body?.tools).toEqual([tool]);
 	});
 
-	it("labels a LiteLLM search with the conversation session header", async () => {
-		const { params, seen } = setup(
-			{ output: [searchCall({ type: "search", query: "Bun latest release" }), answer("Found it.")] },
-			{ provider: "litellm" },
-		);
-		await searchOpenAIResponses({ ...params, sessionId: "session-1" });
-		expect(seen.headers?.get("x-litellm-session-id")).toBe("session-1");
-	});
-
 	it("counts search actions without counting page actions", async () => {
 		const url = "https://search.example.test/result";
 		const { params } = setup({

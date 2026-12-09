@@ -31,7 +31,7 @@ These flows only run when you enable a feature, grant consent, or invoke a tool 
 
 | Feature | Destination | Default | What is sent and how to control it |
 |---|---|---|---|
-| **Web search & URL fetch** (`web_search`, `read <url>`) | Configured search/fetch providers, or keyless third-party services (Parallel, Exa, Firecrawl, Keenable, Perplexity, Jina reader, search engines) | `providers.webKeyless: true`, `providers.fetch: auto` | Search queries or requested URLs. Set `providers.webKeyless: false` to use only services you configured, and `providers.fetch: local` to fetch pages directly without third-party reader APIs. |
+| **Web search & URL fetch** (`web_search`, `read <url>`) | The selected chat model's provider (hosted search); the requested URL and the requests its site handler makes | On when the tool is invoked | Search queries go to the chat model's provider as a hosted-search request. URL reads fetch the target directly; no third-party reader renders the page. |
 | **Auto-QA tool bug reports** (`report_issue`) | `https://qa.omp.sh/v1/grievances` | Asks once before recording or pushing | Only sends concise tool bug descriptions (home paths rewritten to `~`, usernames to `<user>`) + install ID **after** you answer Yes to the consent popup. Answering No turns it off (`dev.autoqaConsent: denied`). Disable outright with `dev.autoqa: false` or `PI_AUTO_QA=0`. |
 | **Session sharing** (`/share`, `omp share`) | `https://my.omp.sh/s` (`share.store: blob`) or a secret GitHub Gist (`share.store: gist`) | Opt-in (manual command only) | Uploads an end-to-end encrypted session snapshot; the decryption key stays in the URL `#fragment`. Honors `share.redactSecrets: true` when `secrets.enabled: true`. Set `share.serverUrl` to self-host. |
 | **Live collaboration** (`/collab`) | `wss://my.omp.sh` (`collab.relayUrl`) | Opt-in (`collab.autoStart: off`) | Session traffic is end-to-end AES-256-GCM encrypted; the relay sees only room control envelopes, never plaintext prompts or code. Set `collab.relayUrl` to self-host. |
@@ -106,9 +106,6 @@ marketplace:
   autoUpdate: off
 models:
   offline: true
-providers:
-  webKeyless: false
-  fetch: local
 dev:
   autoqa: false
 tools:
@@ -121,7 +118,7 @@ tools:
 
 You can verify omp's network behavior directly on your own machine:
 
-1. Check your effective settings with `omp config get startup.checkUpdate`, `omp config get providers.webKeyless`, and `omp config get secrets.enabled`.
+1. Check your effective settings with `omp config get startup.checkUpdate` and `omp config get secrets.enabled`.
 2. Route a test launch through a local inspecting proxy (`HTTPS_PROXY=http://127.0.0.1:8080 omp -p "hello"`) or monitor connections with your OS firewall (`lsof -i`, Little Snitch, or `tcpdump`).
 3. Inspect `~/.omp/agent/` to see what omp persists locally.
 

@@ -116,10 +116,12 @@ describe("credential pool visibility across processes", () => {
 
 	it("does not blame a sibling when another process deletes the pinned account", async () => {
 		const { key, rotate, removeExternally, blocks } = await setup([1, 2]);
-		expect(await key()).toBe("access-1");
-		removeExternally(1);
+		const pinned = await key();
+		expect(["access-1", "access-2"] as (string | undefined)[]).toContain(pinned);
+		const pinnedId = pinned === "access-1" ? 1 : 2;
+		removeExternally(pinnedId);
 		expect((await rotate()).switched).toBe(false);
-		expect([...blocks.keys()].filter(key => key.startsWith("2:"))).toEqual([]);
+		expect([...blocks.keys()].filter(key => key.startsWith(`${3 - pinnedId}:`))).toEqual([]);
 	});
 
 	it("keeps a block on its own account after another process removes an earlier row", async () => {

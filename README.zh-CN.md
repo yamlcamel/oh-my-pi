@@ -27,7 +27,7 @@
 
 目前能力最强的编程智能体。在真实使用中持续打磨——开箱即用，从里到外完全开放。
 
-**60+** 个模型提供商 · **31** 个内置工具 · **14** 种 LSP 操作 · **28** 种 DAP 操作 · **约 8 万**行 Rust 核心代码。
+**3** 个内置提供商，另可自定义 · **31** 个内置工具 · **14** 种 LSP 操作 · **28** 种 DAP 操作 · **约 8 万**行 Rust 核心代码。
 
 > [!NOTE]
 > Pull Request 目前**临时向所有人开放**，作为一次试行。此前我们要求 PR 必须先获得担保（vouch）才会被接受；在评估开放贡献效果期间，这一要求暂时取消。视结果而定，担保机制可能会恢复。
@@ -190,7 +190,7 @@ _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/irc.mp4)_
 
 给 “advisor” 角色配一个审阅模型，它会读取主智能体的每一轮操作，并在行内插入注释——一句提醒、一个顾虑，或一个硬性阻断。它拥有独立的上下文和模型，因此能发现执行者匆忙略过的问题。主智能体看到注释后会纠偏，或者告诉你为什么不这么做。
 
-![omp TUI：/advisor status 显示 advisor 运行在 openai-codex/gpt-5.5 上；主智能体把 catch 范围缩小到 ENOENT 而不是吞掉所有错误后，一张琥珀色的 “Advisor 1 note (concern)” 卡片提醒该修复已不符合用户字面上的验收标准。](https://cdn.stencil.so/omp/clips/advisor-poster.webp)
+![omp TUI：/advisor status 显示 advisor 正在运行；主智能体把 catch 范围缩小到 ENOENT 而不是吞掉所有错误后，一张琥珀色的 “Advisor 1 note (concern)” 卡片提醒该修复已不符合用户字面上的验收标准。](https://cdn.stencil.so/omp/clips/advisor-poster.webp)
 
 _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/advisor.mp4)_
 
@@ -204,9 +204,9 @@ _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/collab.mp4)_
 
 ### 08 · 读一篇 arXiv 上的 PDF？有何不可。
 
-web_search 串联了十九个按优先级排列的搜索提供商，并把找到的 URL 直接交给 read。arXiv PDF、GitHub 页面、Stack Overflow 帖子都会以结构化 Markdown 返回，锚点完整保留——与处理本地文件使用同一套工具。引用、跟进、摘录，永远不会丢失出处。
+web_search 通过会话模型的托管搜索进行检索，并把找到的 URL 直接交给 read。arXiv PDF、GitHub 页面、Stack Overflow 帖子都会以结构化 Markdown 返回，锚点完整保留——与处理本地文件使用同一套工具。引用、跟进、摘录，永远不会丢失出处。
 
-![omp TUI：web_search 针对推理时计算扩展返回 10 个按排名排列的 Perplexity 来源，智能体挑选了一篇 arXiv 论文，调用 read https://arxiv.org/pdf/2604.10739v1，并用真实数据总结论文的核心结论。](https://cdn.stencil.so/omp/clips/web-poster.webp)
+![omp TUI：web_search 针对推理时计算扩展返回 10 个按排名排列的来源，智能体挑选了一篇 arXiv 论文，调用 read https://arxiv.org/pdf/2604.10739v1，并用真实数据总结论文的核心结论。](https://cdn.stencil.so/omp/clips/web-poster.webp)
 
 _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/web.mp4)_
 
@@ -293,7 +293,7 @@ _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/codemod.mp4)_
 
 **网络**
 
-- `web_search` — 一次查询覆盖所有已配置的提供商，返回答案和引用。
+- `web_search` — 通过聊天模型的托管搜索查询网络，返回答案和引用。
 - `github` — GitHub CLI 操作——仓库、PR、issue、代码搜索、Actions 运行监视。
 
 **上下文与技能**
@@ -323,29 +323,15 @@ _[观看录屏 ↗](https://cdn.stencil.so/omp/clips/codemod.mp4)_
 
 - `/fresh` — 重置提供商的流状态（过期的提示缓存、卡住的流），不改变本地对话记录。参见 [Session operations](docs/session-operations-export-share-fork-resume.md#fresh)。
 
-## 六十多个提供商、上千个模型，_只需一次 /model_。
+## 你的提供商、全部模型，_只需一次 /model_。
 
 九种角色按用途分配模型。`default` 用于常规对话；`smol` 用于低成本地批量派发子智能体；`slow` 用于深度推理；`plan` 用于计划模式；`commit` 用于生成变更日志；此外还有 `vision`、`task`、`advisor` 和 `tiny`，各司其职。启动时可用 `--smol`、`--slow` 或 `--plan` 覆盖；用 `Ctrl+P` 在当前角色已配置的模型间循环切换。会话中可用 `/model` 斜杠命令切换当前模型。
 
-下文的认证标签：`oauth` 表示用你在该提供商的账号登录，`plan` 表示通过编程套餐订阅使用，`local` 表示连接本地服务器，密钥可选。
-
-### 前沿 API
-
-直连 API 和网关。可按角色混用不同提供商。
-
-Anthropic `oauth` · OpenAI · OpenAI Codex `oauth` · Google Gemini · Google Vertex · xAI · SuperGrok `oauth` · DeepSeek · Mistral · Groq · Cerebras · SambaNova · Fireworks · Together · Modular · Baseten · Chutes · DeepInfra · ArkaneCloud · Hugging Face · NVIDIA · Meta · Inception · Amazon Bedrock · Azure OpenAI · SiliconFlow · GMI Cloud · CoreWeave · Sakana AI · Command Code · Charm Hyper · StepFun · Helmcode · OpenRouter · Synthetic · Vercel AI Gateway · Cloudflare AI Gateway · Wafer Serverless · Scaleway · Otari · Refuseless · Verda
-
-### 编程套餐
+### 提供商
 
 走订阅额度。用 `/login` 登录后即可在会话中使用。
 
-Cursor `oauth` · GitHub Copilot `oauth` · GitLab Duo · Devin `oauth` · Kiro `oauth` · Kimi Code `plan` · Moonshot · MiniMax Coding Plan `plan` · MiniMax Coding Plan CN `plan` · Alibaba Coding Plan `plan` · Qwen Portal `oauth` · Z.AI / GLM Coding Plan `plan` · Zhipu Coding Plan `plan` · Xiaomi MiMo · Qianfan · Umans `plan` · NanoGPT · Novita · Venice · Kilo · ZenMux · OpenCode Go · OpenCode Zen
-
-### 本地部署
-
-兼容 OpenAI 的 `/v1/models`。本地实例无需密钥。
-
-Ollama `local` · Ollama Cloud · LM Studio `local` · llama.cpp `local` · vLLM `local` · LiteLLM · Bifrost
+Cursor `oauth` · GitHub Copilot `oauth` · Factory Droid `oauth`
 
 ### 自定义 OpenAI 兼容提供商
 
@@ -375,45 +361,25 @@ modelRoles:
 
 ### 让路由真正好用的四个开关
 
-- **自定义提供商** — 在 `~/.omp/agent/models.yml` 中声明任何支持以下协议的服务：`openai-completions`、`openai-responses`、`openai-codex-responses`、`azure-openai-responses`、`anthropic-messages`、`bedrock-converse-stream`、`google-generative-ai`、`google-vertex`、`typesafe`、`openrouter-decisions`、`openai-decisions` 或 `workers-ai-systemone`（后几个为评判类 API）。
+- **自定义提供商** — 在 `~/.omp/agent/models.yml` 中声明任何支持 `openai-completions`、`openai-responses` 或 `anthropic-messages` 协议的服务。
 - **回退链** — 在 `retry.fallbackChains` 下按角色或按模型配置回退链。当主模型返回 429 或触及配额上限时，链中下一项接管本轮剩余部分——冷却后自动恢复。
 - **按路径限定模型** — 给 `enabledModels` 和 `disabledProviders` 条目加上 `path:` 前缀，即可在某个仓库固定一组不同的模型，而无需改动全局配置。限定条目覆盖该路径及其下所有内容。
 - **轮换凭据** — 为每个提供商叠加多个 API 密钥，运行时会按会话亲和性轮换，并对每个凭据单独退避。适合一个密钥中午前就会把配额烧光的情况。
 
 完整的提供商与路由参考见 [omp.sh/docs/providers](https://omp.sh/docs/providers)。
 
-## 十九个后端。_智能体早已用惯的一个工具_。
+## 托管搜索。_智能体早已用惯的一个工具_。
 
-`web_search` 是内置的，而不是外挂的。`auto` 会依次尝试一条提供商链；如果你已经付费订阅了某一个，也可以按名称固定使用。每个搜索结果背后，站点感知的提取器会把 GitHub、包注册表、arXiv、Stack Overflow 和文档站点转换为结构化 Markdown——锚点和链接目标都会保留。
+`web_search` 是内置的，而不是外挂的。它使用聊天模型的托管搜索；可以通过 `modelRoles.web` 固定使用某个模型。每个搜索结果背后，站点感知的提取器会把 GitHub、包注册表、arXiv、Stack Overflow 和文档站点转换为结构化 Markdown——锚点和链接目标都会保留。
 
-### 搜索提供商
+### 搜索后端
 
-十九个后端。固定使用其中之一，或让 `auto` 按顺序依次尝试。
+`web_search` 使用聊天模型自带的托管搜索：Claude 模型通过 Anthropic 的 `web_search` 工具搜索，Responses API 上的 GPT-5 及更新模型通过 OpenAI 的 `web_search` 工具搜索。默认的 `web/hosted` 使用会话当前的模型（或其配置的更便宜的搜索替代模型）；设置 `modelRoles.web` 可固定使用某个模型。
 
-| 提供商       | 认证方式                                  |
-| ------------ | ----------------------------------------- |
-| `auto`       | 按顺序依次尝试                            |
-| `perplexity` | `PERPLEXITY_API_KEY`（可匿名回退）        |
-| `gemini`     | oauth                                     |
-| `anthropic`  | oauth                                     |
-| `codex`      | oauth                                     |
-| `xai`        | oauth 或 `XAI_API_KEY`                    |
-| `zai`        | `ZAI_API_KEY`                             |
-| `exa`        | `EXA_API_KEY`（或 mcp）                   |
-| `tinyfish`   | `TINYFISH_API_KEY`                        |
-| `keenable`   | `KEENABLE_API_KEY`（可无密钥回退）        |
-| `sofya`      | `SOFYA_API_KEY`                           |
-| `jina`       | `JINA_API_KEY`                            |
-| `kagi`       | `KAGI_API_KEY`                            |
-| `tavily`     | `TAVILY_API_KEY`                          |
-| `firecrawl`  | `FIRECRAWL_API_KEY`（可无密钥回退）       |
-| `brave`      | `BRAVE_API_KEY`                           |
-| `kimi`       | `/login kimi-code` 或搜索密钥             |
-| `parallel`   | `PARALLEL_API_KEY`                        |
-| `synthetic`  | `SYNTHETIC_API_KEY`                       |
-| `searxng`    | 自托管                                    |
-
-Exa 也可以通过 `/login exa` 存储 API 密钥；显式选择无密钥模式时使用公共 MCP 回退。
+| 模型系列                       | 后端                   |
+| ------------------------------ | ---------------------- |
+| Claude（例如 GitHub Copilot）  | Anthropic `web_search` |
+| Responses 上的 GPT-5+          | OpenAI `web_search`    |
 
 ### 专用处理器
 
@@ -526,7 +492,7 @@ await session.prompt("list .ts files");
 $ omp --mode rpc --no-session
 > {"id":"r1","type":"prompt","message":"list .ts files"}
 < {"id":"r1","type":"response", ...}
-> {"id":"r2","type":"set_model","provider":"anthropic","modelId":"sonnet-4.5"}
+> {"id":"r2","type":"set_model","provider":"github-copilot","modelId":"claude-sonnet-4.5"}
 > {"id":"r3","type":"abort"}
 ```
 

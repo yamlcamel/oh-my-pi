@@ -218,7 +218,7 @@ describe("login dialog", () => {
 
 	it("keeps the setup code prompt and input visible when the wrapped URL cannot fit", async () => {
 		const providers = spyOn(oauth, "getOAuthProviders").mockReturnValue([
-			{ id: "openai-codex", name: "ChatGPT subscription", available: true },
+			{ id: "stencil", name: "Stencil", available: true },
 		]);
 		const host = fakeHost();
 		const url = `https://accounts.example.com/authorize?state=${"a".repeat(280)}`;

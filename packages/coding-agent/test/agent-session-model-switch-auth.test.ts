@@ -7,7 +7,7 @@ import { sonnet, useSessionHarness } from "./helpers/agent-session-9";
 // block on a command-backed key program or stall on an OAuth refresh.
 const h = useSessionHarness();
 afterEach(() => vi.restoreAllMocks());
-const to = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+const to = getBundledModel("github-copilot", "claude-sonnet-4.6")!;
 
 function setup(roles: Record<string, string> = {}) {
 	const { session, settings } = h.create({ settings: {} });
@@ -27,7 +27,10 @@ it.each(["setModel", "setModelTemporary"] as const)(
 );
 
 it("cycles role models without invoking the resolver", async () => {
-	const { session, getApiKey } = setup({ default: "anthropic/claude-sonnet-4-5", slow: `anthropic/${to.id}` });
+	const { session, getApiKey } = setup({
+		default: "github-copilot/claude-sonnet-4.5",
+		slow: `github-copilot/${to.id}`,
+	});
 	const result = await session.cycleRoleModels(["default", "slow"]);
 	expect(result?.role).toBe("slow");
 	expect(result?.model.id).toBe(to.id);

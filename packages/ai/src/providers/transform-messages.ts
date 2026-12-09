@@ -72,7 +72,7 @@ export function isValidToolCallId(id: string): boolean {
  * canonicalized to their `call_` component for pairing.
  */
 export function isResponsesFamilyApi(api: Api | undefined): boolean {
-	return api === "openai-responses" || api === "openai-codex-responses" || api === "azure-openai-responses";
+	return api === "openai-responses";
 }
 
 /**
@@ -626,22 +626,9 @@ export function isSameModelTurn(
 const DIRECT_REPLAY_APIS: Record<KnownApi, boolean> = {
 	"openai-completions": true,
 	"openai-responses": true,
-	openrouter: true,
-	"openai-codex-responses": true,
-	"azure-openai-responses": true,
 	"anthropic-messages": true,
-	"bedrock-converse-stream": true,
-	"google-generative-ai": true,
-	"google-vertex": true,
-	"google-interactions": true,
-	"ollama-chat": true,
-	"apple-foundation-models": true,
 	"cursor-agent": false,
 	"factory-droid-agent": false,
-	"gitlab-duo-agent": false,
-	"devin-agent": false,
-	"antigravity-acp": false,
-	"kiro-api": true,
 };
 
 /**
@@ -711,22 +698,16 @@ export function completionsSendsOwnThinking(
  *   blocks only under these flags; otherwise it drops them.
  * - the Responses wire replays reasoning items unless history is filtered, and
  *   hosts that require reasoning replay already receive id-less plaintext
- *   items from omp (the `requiresReasoningContent*` safety net). OpenRouter's
- *   chat fallback shares the tool-call flag.
- * - Devin sends every turn's thinking in the prompt's `thinking` field.
+ *   items from omp (the `requiresReasoningContent*` safety net).
  * Anthropic-format targets that accept unsigned thinking already read it via
- * `targetReadsForeignThinking`; Bedrock and Google reject or ignore unsigned
- * reasoning, and Codex hosts no portable family.
+ * `targetReadsForeignThinking`.
  */
 function targetReplaysPlaintextReasoning(model: Model, compat: Model["compat"]): boolean {
 	if (!model.reasoning || compat === undefined) return false;
-	if (model.api === "devin-agent") return true;
 	if (!("requiresReasoningContentForToolCalls" in compat)) return false;
 	switch (model.api) {
 		case "openai-completions":
 			return !compat.requiresThinkingAsText && completionsSendsOwnThinking(model, compat);
-		case "openrouter":
-			return !compat.filterReasoningHistory && compat.requiresReasoningContentForToolCalls;
 		case "openai-responses":
 			return (
 				!compat.filterReasoningHistory &&

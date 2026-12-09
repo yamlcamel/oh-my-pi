@@ -17,8 +17,8 @@ function stubCustomTool(name: string): CustomTool {
 test.each([false, true])("toggles a live server and refreshes session tools (enabled: %s)", async enabled => {
 	const tools = [stubCustomTool(enabled ? "github_search" : "other_tool")];
 	const configs = { github: { command: "github-mcp-server" } };
-	const discovery = { enableProjectConfig: false, filterExa: true, filterBrowser: true };
-	const loadConfigs = mock(async (_cwd: string, _options: unknown) => ({ configs, sources: {}, exaApiKeys: [] }));
+	const discovery = { enableProjectConfig: false, filterBrowser: true };
+	const loadConfigs = mock(async (_cwd: string, _options: unknown) => ({ configs, sources: {} }));
 	const connectServers = mock(async (_configs: unknown) => ({ errors: new Map() }));
 	const disconnectServer = mock(async (_name: string) => {});
 	const refreshMCPTools = mock((_tools: CustomTool[]) => {});
@@ -48,7 +48,7 @@ test("does not connect a requested server excluded by discovery", async () => {
 		name: "project-only",
 		enabled: true,
 		cwd: "/tmp/project",
-		loadConfigs: async () => ({ configs: {}, sources: {}, exaApiKeys: [] }),
+		loadConfigs: async () => ({ configs: {}, sources: {} }),
 		manager: {
 			getConnectionStatus: () => "disconnected",
 			getTools: () => [],

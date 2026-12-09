@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { toModelSpec } from "@oh-my-pi/pi-catalog/provider-models/bundled-references";
 import { reachesBudgetedHost, reachesOfficialEndpoint } from "../src/providers/anthropic-state";
 import type { Model, ModelSpec } from "../src/types";
 
@@ -36,30 +35,25 @@ describe("reachesBudgetedHost", () => {
 	});
 
 	it("follows reachesOfficialEndpoint for every other provider", () => {
-		const opus = getBundledModel("anthropic", "claude-opus-5-5");
-		const proxied = buildModel({ ...toModelSpec(opus), baseUrl: "https://proxy.example/v1" });
-		const openrouter = getBundledModel("openrouter", "anthropic/claude-opus-5.5");
-		for (const model of [opus, proxied, openrouter]) {
+		const opusSpec: ModelSpec<"anthropic-messages"> = {
+			id: "claude-opus-5-5",
+			name: "Claude Opus 5.5",
+			api: "anthropic-messages",
+			provider: "anthropic",
+			baseUrl: "https://api.anthropic.com",
+			reasoning: true,
+			input: ["text", "image"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 128_000,
+		};
+		const opus = buildModel(opusSpec);
+		const proxied = buildModel({ ...opusSpec, baseUrl: "https://proxy.example/v1" });
+		const copilot = getBundledModel("github-copilot", "claude-fable-5");
+		for (const model of [opus, proxied, copilot]) {
 			expect(reachesBudgetedHost(model)).toBe(reachesOfficialEndpoint(model));
 		}
 		expect(reachesBudgetedHost(opus)).toBe(true);
 		expect(reachesBudgetedHost(proxied)).toBe(false);
-	});
-
-	it("treats MiniMax bundled endpoints and the api.minimax.cn alias as official budgeted hosts", () => {
-		const intl = getBundledModel("minimax", "MiniMax-M4");
-		const cn = getBundledModel("minimax-cn", "MiniMax-M4");
-		const cnCode = getBundledModel("minimax-code-cn", "MiniMax-M4");
-		expect(reachesBudgetedHost(intl)).toBe(true);
-		expect(reachesBudgetedHost(cn)).toBe(true);
-		expect(reachesBudgetedHost(buildModel({ ...toModelSpec(cn), baseUrl: "https://api.minimax.cn/anthropic" }))).toBe(
-			true,
-		);
-		expect(
-			reachesBudgetedHost(buildModel({ ...toModelSpec(cnCode), baseUrl: "https://api.minimax.cn/anthropic" })),
-		).toBe(true);
-		expect(
-			reachesBudgetedHost(buildModel({ ...toModelSpec(intl), baseUrl: "https://minimax-proxy.example/anthropic" })),
-		).toBe(false);
 	});
 });

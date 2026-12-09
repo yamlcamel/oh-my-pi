@@ -37,13 +37,16 @@ export async function disposeTestSessions(): Promise<void> {
 	temp = undefined;
 }
 
-/** Bundled Anthropic Sonnet 4.5, the default model for harness sessions. */
+/** Bundled Claude Sonnet 4.5, the default model for harness sessions. */
 export function sonnet(): Model {
-	return getBundledModel("anthropic", "claude-sonnet-4-5")!;
+	return getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 }
 
 /** In-memory auth with a runtime key for `provider`, plus a registry reading a temp `models.yml`. */
-export function createTestRegistry(provider = "anthropic"): { authStorage: AuthStorage; modelRegistry: ModelRegistry } {
+export function createTestRegistry(provider = "github-copilot"): {
+	authStorage: AuthStorage;
+	modelRegistry: ModelRegistry;
+} {
 	const authStorage = createInMemoryAuthStorage();
 	onDispose(() => authStorage.close());
 	authStorage.keys.setRuntime(provider, "test-key");

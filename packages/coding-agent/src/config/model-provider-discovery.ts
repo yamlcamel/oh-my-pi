@@ -2,25 +2,12 @@ import type { OAuthAccess } from "@oh-my-pi/pi-ai";
 import type { Api, Model } from "@oh-my-pi/pi-ai/types";
 import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
 import type { ModelResolutionSource } from "@oh-my-pi/pi-catalog/model-manager";
-import { MODELS_DEV_CATALOG_PROVIDER_IDS, PROVIDER_DESCRIPTORS } from "@oh-my-pi/pi-catalog/provider-models";
+import { PROVIDER_DESCRIPTORS } from "@oh-my-pi/pi-catalog/provider-models";
 import type { AuthStorage, OAuthCredential } from "../session/auth-storage";
 
-/**
- * Built-in providers whose discovery requires provider-specific credentials
- * or account expansion and therefore cannot use the standard descriptor path.
- */
-export const SPECIAL_MODEL_MANAGER_PROVIDER_IDS: readonly string[] = ["kiro", "openai-codex"];
-
-const STARTUP_MODEL_CACHE_PROVIDER_IDS_RECORD: Record<string, true> = Object.create(null);
-for (const providerId of [
-	...PROVIDER_DESCRIPTORS.map(descriptor => descriptor.providerId),
-	...SPECIAL_MODEL_MANAGER_PROVIDER_IDS,
-	...MODELS_DEV_CATALOG_PROVIDER_IDS,
-]) {
-	STARTUP_MODEL_CACHE_PROVIDER_IDS_RECORD[providerId] = true;
-}
-
-export const STARTUP_MODEL_CACHE_PROVIDER_IDS: readonly string[] = Object.keys(STARTUP_MODEL_CACHE_PROVIDER_IDS_RECORD);
+export const STARTUP_MODEL_CACHE_PROVIDER_IDS: readonly string[] = [
+	...new Set(PROVIDER_DESCRIPTORS.map(descriptor => descriptor.providerId)),
+];
 
 // Keyless-mode markers: each api-key login's KDL `empty-fallback` (e.g.
 // `lm-studio-local`), stored on an empty paste and never sent as a bearer.

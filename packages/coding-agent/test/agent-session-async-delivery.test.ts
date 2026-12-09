@@ -46,7 +46,7 @@ import "../src/ui/styles/messages";
 import { printRows } from "../src/ui/print-rows";
 import { AsyncResult } from "../src/ui/transcript/messages/async-cards";
 
-const MODEL = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+const MODEL = getBundledModel("github-copilot", "claude-sonnet-4.5")!;
 
 let session: AgentSession;
 const authStorages: AuthStorage[] = [];
@@ -71,7 +71,7 @@ async function startSession(options: StartOptions = {}) {
 	const mock = options.mock ?? createMockModel({ handler: () => ({ content: ["Done"] }) });
 	const authStorage = await AuthStorage.create(":memory:");
 	authStorages.push(authStorage);
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const jobs = options.jobs ?? "borrowed";
 	const manager = new AsyncJobManager(jobs === "owned" ? { retentionMs: 60_000 } : {});
 	if (jobs !== "none") AsyncJobManager.setInstance(manager);

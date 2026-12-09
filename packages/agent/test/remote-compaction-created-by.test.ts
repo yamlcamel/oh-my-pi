@@ -10,19 +10,18 @@ import { makePreparation } from "./helpers/tagent2";
 // The Responses API sets `created_by` on its output items and refuses any input
 // item that holds it: `400 Unknown parameter: 'input[7].created_by'`.
 
-type Route = "v1" | "v2" | "codex-v2";
+type Route = "v1" | "v2";
 type CreatedBy = string | null | undefined;
 
 const ENDPOINT: Record<Route, string> = {
 	v1: "/v1/responses/compact",
 	v2: "/v1/responses",
-	"codex-v2": "/codex/responses",
 };
 const ROUTES = Object.keys(ENDPOINT) as Route[];
 const CASES = ROUTES.flatMap(route => [[route, "a string", "svc_x"] as const, [route, "null", null] as const]);
 
 function routeModel(route: Route): Model {
-	const model = buildModel({
+	return buildModel({
 		id: "gpt-5",
 		name: "GPT-5",
 		api: "openai-responses",
@@ -35,15 +34,6 @@ function routeModel(route: Route): Model {
 		maxTokens: 128000,
 		remoteCompaction: { enabled: true, v2StreamingEnabled: route !== "v1" },
 	});
-	if (route !== "codex-v2") return model;
-	return {
-		...model,
-		api: "openai-codex-responses",
-		provider: "openai-codex",
-		baseUrl: "https://chatgpt.example/backend-api",
-		preferWebsockets: false,
-		remoteCompaction: { enabled: true, api: "openai-codex-responses", v2StreamingEnabled: true },
-	};
 }
 
 function withCreatedBy<T extends Record<string, unknown>>(item: T, createdBy: CreatedBy): T {
@@ -188,23 +178,19 @@ describe("remote compaction replays stored output items without created_by", () 
 		},
 	);
 
-	test.each(["v2", "codex-v2"] as const)(
-		"%s request drops created_by: null from a shell output entry whose item holds none",
-		async route => {
-			const model = routeModel(route);
-			const { fetch, requests } = stubCompaction(route);
-			const entry = { stdout: "ls output", stderr: "", outcome: { type: "exit", exit_code: 0 } };
-			const history = [
-				{ type: "shell_call_output", call_id: "call_shell", output: [{ ...entry, created_by: null }] },
-			];
-			const preparation = preparationFor(route, [LONG_HISTORY], preserveData(route, model.provider, history));
-			await compact(preparation, model, "not-a-secret", undefined, undefined, { fetch });
-			expect(requests).toHaveLength(1);
-			expect(requests[0]!.input.filter(item => item.type === "shell_call_output")).toStrictEqual([
-				{ type: "shell_call_output", call_id: "call_shell", output: [entry] },
-			]);
-		},
-	);
+	test("v2 request drops created_by: null from a shell output entry whose item holds none", async () => {
+		const route = "v2";
+		const model = routeModel(route);
+		const { fetch, requests } = stubCompaction(route);
+		const entry = { stdout: "ls output", stderr: "", outcome: { type: "exit", exit_code: 0 } };
+		const history = [{ type: "shell_call_output", call_id: "call_shell", output: [{ ...entry, created_by: null }] }];
+		const preparation = preparationFor(route, [LONG_HISTORY], preserveData(route, model.provider, history));
+		await compact(preparation, model, "not-a-secret", undefined, undefined, { fetch });
+		expect(requests).toHaveLength(1);
+		expect(requests[0]!.input.filter(item => item.type === "shell_call_output")).toStrictEqual([
+			{ type: "shell_call_output", call_id: "call_shell", output: [entry] },
+		]);
+	});
 
 	test.each(ROUTES)(
 		"%s: a compaction item the API returned with created_by: null reaches the next compaction without it",

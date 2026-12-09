@@ -17,7 +17,7 @@ it("pauses an armed loop after a terminal provider error instead of duplicating 
 		],
 	});
 	const { mode, session, dir, ...h } = await createModeHarness({
-		setup: ({ authStorage }) => authStorage.keys.setRuntime("anthropic", "test-key"),
+		setup: ({ authStorage }) => authStorage.keys.setRuntime("github-copilot", "test-key"),
 		agent: { getApiKey: () => "test-key", convertToLlm, streamFn: model.stream },
 		session: () => ({
 			settings: Settings.isolated({ "compaction.enabled": false, "retry.enabled": false, "todo.enabled": false }),

@@ -9,10 +9,25 @@ import {
 	REMOTE_REFRESH_SENTINEL,
 	type StoredAuthCredential,
 } from "@oh-my-pi/pi-ai/auth-storage";
-import type { UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { claudeUsageProvider } from "@oh-my-pi/pi-ai/usage/claude";
-import { ollamaCloudUsageProvider } from "@oh-my-pi/pi-ai/usage/ollama";
+import type { UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
 import { oauthCredential, seededAuthStore } from "./helpers/uai1";
+
+/** Usage provider stub; tests replace `fetchUsage` per case. */
+const anthropicUsage: UsageProvider = {
+	id: "anthropic",
+	async fetchUsage() {
+		return null;
+	},
+};
+
+/** A usage provider that reports quota but cannot authenticate a credential. */
+const usageOnlyProvider: UsageProvider = {
+	id: "usage-only-provider",
+	async fetchUsage() {
+		return null;
+	},
+	validatesCredentials: false,
+};
 
 function row(id: number, provider: string, credential: AuthCredential): StoredAuthCredential {
 	return { id, provider, credential, disabledCause: null };
@@ -44,7 +59,7 @@ describe("AuthStorage.health.check", () => {
 		storeOverrides?: Partial<AuthCredentialStore>,
 	): Promise<AuthStorage> {
 		storage = new AuthStorage(seededAuthStore(rows, storeOverrides), {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? anthropicUsage : undefined),
 			...options,
 		});
 		await storage.credentials.reload();
@@ -58,7 +73,7 @@ describe("AuthStorage.health.check", () => {
 			claudeRow(3, "gamma@example.com"),
 		]);
 		const healthy = report("anthropic", { email: "verified@example.com", accountId: "verified" });
-		vi.spyOn(claudeUsageProvider, "fetchUsage").mockImplementation(async ({ credential }) => {
+		vi.spyOn(anthropicUsage, "fetchUsage").mockImplementation(async ({ credential }) => {
 			if (credential.accessToken === "oat-1") return healthy;
 			if (credential.accessToken === "oat-2") throw new Error("401 Invalid authentication credentials");
 			return null;
@@ -93,7 +108,7 @@ describe("AuthStorage.health.check", () => {
 		const auth = await open([claudeRow(3, "dave@example.com", { expires: Date.now() - 60_000 })], undefined, {
 			refreshOAuthCredential: refresh,
 		});
-		const usage = vi.spyOn(claudeUsageProvider, "fetchUsage");
+		const usage = vi.spyOn(anthropicUsage, "fetchUsage");
 		const completionProbe = vi.fn<CompletionProbe>().mockResolvedValue({ ok: true });
 		const [result] = await auth.health.check({ completionProbe });
 		expect(result.ok).toBe(false);
@@ -106,7 +121,7 @@ describe("AuthStorage.health.check", () => {
 
 	it.each([
 		{ provider: "made-up-provider", usage: undefined, reason: "no usage probe configured" },
-		{ provider: "ollama-cloud", usage: ollamaCloudUsageProvider, reason: "does not validate credentials" },
+		{ provider: "usage-only-provider", usage: usageOnlyProvider, reason: "does not validate credentials" },
 	])("only the completion probe can validate $provider", async ({ provider, usage, reason }) => {
 		const auth = await open([row(11, provider, { type: "api_key", key: "sk-test-key" })], {
 			usageProviderResolver: () => usage,
@@ -133,7 +148,7 @@ describe("AuthStorage.health.check", () => {
 		const auth = await open([claudeRow(3, "dave@example.com", { expires: Date.now() - 60_000 })], undefined, {
 			refreshOAuthCredential: refresh,
 		});
-		vi.spyOn(claudeUsageProvider, "fetchUsage").mockResolvedValue(report());
+		vi.spyOn(anthropicUsage, "fetchUsage").mockResolvedValue(report());
 		const completion = { ok: true, modelId: "test-probe-model", latencyMs: 42 };
 		const completionProbe = vi.fn<CompletionProbe>().mockResolvedValue(completion);
 		const [result] = await auth.health.check({ completionProbe });
@@ -178,7 +193,7 @@ describe("AuthStorage.health.check", () => {
 
 	it("captures completion exceptions independently of successful usage probes", async () => {
 		const auth = await open([claudeRow(7, "frank@example.com")]);
-		vi.spyOn(claudeUsageProvider, "fetchUsage").mockResolvedValue(report());
+		vi.spyOn(anthropicUsage, "fetchUsage").mockResolvedValue(report());
 		const completionProbe = vi.fn<CompletionProbe>().mockRejectedValue(new Error("network ECONNRESET"));
 		const [result] = await auth.health.check({ completionProbe });
 		expect(result).toMatchObject({ ok: true, completion: { ok: false, reason: "network ECONNRESET" } });
@@ -186,7 +201,7 @@ describe("AuthStorage.health.check", () => {
 
 	it("marks broker-owned refresh and forwards its sentinel to the completion probe", async () => {
 		const auth = await open([claudeRow(13, "remote@example.com", { refresh: REMOTE_REFRESH_SENTINEL })]);
-		vi.spyOn(claudeUsageProvider, "fetchUsage").mockResolvedValue(report());
+		vi.spyOn(anthropicUsage, "fetchUsage").mockResolvedValue(report());
 		const completionProbe = vi.fn<CompletionProbe>().mockResolvedValue({ ok: true });
 		const [result] = await auth.health.check({ completionProbe });
 		expect(result.remoteRefresh).toBe(true);
@@ -221,7 +236,7 @@ describe("AuthStorage.health.check", () => {
 			claudeRow(1, "alice@example.com"),
 			row(9, "openrouter", { type: "api_key", key: "sk-or-test" }),
 		]);
-		vi.spyOn(claudeUsageProvider, "fetchUsage").mockResolvedValue(report());
+		vi.spyOn(anthropicUsage, "fetchUsage").mockResolvedValue(report());
 		const completionProbe = vi.fn<CompletionProbe>().mockResolvedValue({ ok: true });
 		const results = await auth.health.check({ completionProbe, excludeProviders: new Set(["openrouter"]) });
 		expect(results.map(result => result.provider)).toEqual(["anthropic"]);

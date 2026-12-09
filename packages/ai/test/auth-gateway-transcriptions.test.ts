@@ -69,12 +69,11 @@ describe("auth-gateway POST /v1/audio/transcriptions", () => {
 	});
 	const boot = async () => {
 		gw = await startGateway({
-			keys: { openai: "openai-secret", openrouter: "openrouter-secret", xai: "xai-secret" },
+			keys: { openai: "openai-secret", openrouter: "openrouter-secret" },
 			models: [
 				transcriptionModel("openai", "whisper-1"),
 				transcriptionModel("openrouter", "openai/whisper-large-v3"),
 				transcriptionModel("local", "whisper-small", "local-inference", "local://inference"),
-				transcriptionModel("xai", "grok-voice-transcribe-2.0", "xai-stt", "https://api.x.ai/v1"),
 			],
 			upstream: async ({ url, auth, init }) => {
 				if (!(init?.body instanceof FormData)) throw new Error("Expected upstream multipart body");
@@ -169,24 +168,6 @@ describe("auth-gateway POST /v1/audio/transcriptions", () => {
 
 	it.each<{ name: string; model?: string; fields: Record<string, string>; message?: string }>([
 		{ name: "unsupported response formats", fields: { response_format: "text" }, message: undefined },
-		{
-			name: "xai-stt prompt",
-			model: "xai/grok-voice-transcribe-2.0",
-			fields: { prompt: "Names" },
-			message: "xai-stt does not support prompt",
-		},
-		{
-			name: "xai-stt temperature",
-			model: "xai/grok-voice-transcribe-2.0",
-			fields: { temperature: "0.2" },
-			message: "xai-stt does not support temperature",
-		},
-		{
-			name: "xai-stt segment timestamps",
-			model: "xai/grok-voice-transcribe-2.0",
-			fields: { "timestamp_granularities[]": "segment" },
-			message: "xai-stt does not support segment timestamps",
-		},
 		{ name: "local-only models", model: "local/whisper-small", fields: {}, message: "on-device only" },
 	])("rejects $name as a client error without upstream dispatch", async ({ model = "whisper-1", fields, message }) => {
 		const harness = await boot();

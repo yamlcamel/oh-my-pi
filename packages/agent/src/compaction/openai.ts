@@ -17,13 +17,6 @@
 
 import { attach, create, Flag, ProviderHttpError } from "@oh-my-pi/pi-ai/error";
 import { isUnresolvedBlobRef, UNRESOLVED_BLOB_IMAGE_PLACEHOLDER } from "@oh-my-pi/pi-ai/utils/blob-ref";
-import { getCodexAttestationHeader } from "@oh-my-pi/pi-ai/providers/openai-codex-attestation";
-import { createOpenAICodexCompactionRequestContext } from "@oh-my-pi/pi-ai/providers/openai-codex-compaction";
-import {
-	applyCodexResponsesLiteShape,
-	moveCodexInstructionsToInput,
-	withCodexRoutingFieldsFirst,
-} from "@oh-my-pi/pi-ai/providers/openai-codex/request-transformer";
 import {
 	applyInferenceHeaders,
 	applySessionHeader,
@@ -33,19 +26,10 @@ import {
 	encodeResponsesToolResultOutput,
 	getOpenAIPromptCacheKey,
 	hoistInterleavedResponsesToolBatchMessages,
-	parseAzureDeploymentNameMap,
 	parseTextSignature,
 } from "@oh-my-pi/pi-ai/providers/openai-shared";
 import { transformMessages } from "@oh-my-pi/pi-ai/providers/transform-messages";
-import type {
-	AssistantMessage,
-	CodexCompactionContext,
-	FetchImpl,
-	Message,
-	Model,
-	ProviderSessionState,
-	SimpleStreamOptions,
-} from "@oh-my-pi/pi-ai/types";
+import type { AssistantMessage, FetchImpl, Message, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai/types";
 import {
 	dropMalformedOpenAIResponsesToolCalls,
 	getOpenAIResponsesHistoryItems,
@@ -57,22 +41,10 @@ import {
 } from "@oh-my-pi/pi-ai/utils";
 import { captureOpenAIHttpError } from "@oh-my-pi/pi-ai/utils/openai-http";
 import { withResolvedHeaders } from "@oh-my-pi/pi-ai/utils/model-headers";
-import { isBedrockOpenAIUrl } from "@oh-my-pi/pi-catalog/hosts";
-import {
-	applyCodexResidencyHeader,
-	CODEX_BASE_URL,
-	codexRoutingHint,
-	getCodexAccountId,
-	OPENAI_HEADER_VALUES,
-	OPENAI_HEADERS,
-} from "@oh-my-pi/pi-catalog/wire/codex";
-import { $env, isRecord, logger, prompt, ptree, stringifyJson, structuredCloneJSON } from "@oh-my-pi/pi-utils";
+import { isRecord, logger, prompt, ptree, stringifyJson, structuredCloneJSON } from "@oh-my-pi/pi-utils";
 import { dataUrlImageSize } from "../image-tokens";
 import { Tokenizer } from "../tokenizer";
-import { appendAzureApiVersion, resolveAzureOpenAiBaseUrl } from "./azure-openai-endpoint";
-import { prepareBedrockCompactionRequest } from "./bedrock";
 import {
-	compactionUsesResponsesLite,
 	isOpenAiRemoteCompactionApi,
 	parseResponsesCompactionUsage,
 	type ResponsesCompactionUsage,
@@ -409,29 +381,13 @@ export interface RemoteCompactionResponse {
 export function shouldUseOpenAiRemoteCompaction(model: Model): boolean {
 	if (model.remoteCompaction?.enabled === false) return false;
 	const compactionApi = model.remoteCompaction?.api ?? model.api;
-	// ChatGPT's Codex backend exposes V2 compaction on /codex/responses, but
-	// does not expose the OpenAI V1 /responses/compact endpoint. Only use the
-	// V1 path for Codex when an explicit compatible endpoint was configured.
-	if (model.provider === "openai-codex") {
-		return (model.remoteCompaction?.endpoint?.trim().length ?? 0) > 0;
-	}
-	if (model.provider === "openai") return true;
-	// Amazon Bedrock's OpenAI routes serve `/responses/compact` without an opt-in.
-	if (compactionApi === "openai-responses" && isBedrockOpenAIUrl(model.baseUrl)) return true;
 	if (model.remoteCompaction?.enabled !== true) return false;
 	return isOpenAiRemoteCompactionApi(compactionApi);
 }
 
 function resolveOpenAiCompactEndpoint(model: Model): string {
 	const configuredEndpoint = model.remoteCompaction?.endpoint;
-	const compactionApi = model.remoteCompaction?.api ?? model.api;
-	if (compactionApi === "azure-openai-responses") {
-		return resolveAzureOpenAiCompactEndpoint(model, configuredEndpoint);
-	}
 	if (configuredEndpoint && configuredEndpoint.length > 0) return configuredEndpoint;
-	if (model.provider === "openai-codex" || compactionApi === "openai-codex-responses") {
-		return resolveOpenAiCodexCompactEndpoint(model.baseUrl);
-	}
 
 	const defaultBase = "https://api.openai.com/v1";
 	const rawBase = model.baseUrl && model.baseUrl.length > 0 ? model.baseUrl : defaultBase;
@@ -440,27 +396,8 @@ function resolveOpenAiCompactEndpoint(model: Model): string {
 	return `${normalizedBase}/v1/responses/compact`;
 }
 
-function resolveAzureOpenAiCompactEndpoint(model: Model, configuredEndpoint: string | undefined): string {
-	const endpoint =
-		configuredEndpoint && configuredEndpoint.length > 0
-			? configuredEndpoint
-			: `${resolveAzureOpenAiBaseUrl(model)}/responses/compact`;
-	return appendAzureApiVersion(endpoint);
-}
-
 function resolveOpenAiCompactModel(model: Model): string {
-	const requestModel = model.remoteCompaction?.model ?? model.requestModelId ?? model.id;
-	const compactionApi = model.remoteCompaction?.api ?? model.api;
-	if (compactionApi !== "azure-openai-responses") return requestModel;
-	const mappedDeployment = parseAzureDeploymentNameMap($env.AZURE_OPENAI_DEPLOYMENT_NAME_MAP).get(requestModel);
-	return mappedDeployment ?? requestModel;
-}
-
-function resolveOpenAiCodexCompactEndpoint(baseUrl: string | undefined): string {
-	const rawBase = baseUrl && baseUrl.length > 0 ? baseUrl : CODEX_BASE_URL;
-	const normalizedBase = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
-	if (/\/codex(?:\/v\d+)?$/.test(normalizedBase)) return `${normalizedBase}/responses/compact`;
-	return `${normalizedBase}/codex/responses/compact`;
+	return model.remoteCompaction?.model ?? model.requestModelId ?? model.id;
 }
 
 function normalizeOpenAiCompactionToolCallId(id: string): string {
@@ -940,17 +877,12 @@ export async function requestOpenAiRemoteCompaction(
 		 * the child conversation id.
 		 */
 		promptCacheKey?: string;
-		providerSessionState?: Map<string, ProviderSessionState>;
-		codexCompaction?: CodexCompactionContext;
 		/** Forwarded to {@link trimRemoteCompactionInputToContextWindow}. */
 		rewriteOutputs?: boolean;
 	},
 ): Promise<OpenAiRemoteCompactionResponse> {
 	model = await withResolvedHeaders(model, signal);
-	let fetchImpl: FetchImpl = opts?.fetch ?? fetch;
-	if (isBedrockOpenAIUrl(model.baseUrl)) {
-		({ model, apiKey, fetch: fetchImpl } = await prepareBedrockCompactionRequest(model, apiKey, opts?.fetch, signal));
-	}
+	const fetchImpl: FetchImpl = opts?.fetch ?? fetch;
 	const endpoint = resolveOpenAiCompactEndpoint(model);
 	const requestModel = resolveOpenAiCompactModel(model);
 	const trimmed = trimRemoteCompactionInputToContextWindow(
@@ -987,88 +919,32 @@ export async function requestOpenAiRemoteCompaction(
 		instructions,
 		...(promptCacheSessionId ? { prompt_cache_key: promptCacheSessionId } : {}),
 	};
-	const isAzureOpenAiResponses = (model.remoteCompaction?.api ?? model.api) === "azure-openai-responses";
-	const isCodexResponses =
-		model.provider === "openai-codex" || (model.remoteCompaction?.api ?? model.api) === "openai-codex-responses";
-	const headers: Record<string, string> = isAzureOpenAiResponses
-		? {
-				"content-type": "application/json",
-				"api-key": apiKey,
-				...model.headers,
-			}
-		: {
-				"content-type": "application/json",
-				Authorization: `Bearer ${apiKey}`,
-				...model.headers,
-			};
+	const headers: Record<string, string> = {
+		"content-type": "application/json",
+		Authorization: `Bearer ${apiKey}`,
+		...model.headers,
+	};
 	// Same gate as the V2 request, against the request this compaction actually
-	// sends. Azure keeps its plain header shape (V2 skips the cascade there too).
-	// Only an EXPLICIT prompt-cache key feeds the affinity; the sessionId-derived
-	// cache id never does. `promptCacheSessionId` is already retention-gated.
-	if (!isAzureOpenAiResponses) {
-		applyInferenceHeaders(headers, {
-			provider: model.provider,
-			providerType: model.providerType,
-			protocol: "openai",
-			sessionId: opts?.sessionId,
-			compat: model.compat,
-			cacheAffinity: resolveOpenCodeGoCacheAffinity(
-				remoteCompactionPolicyModel(model),
-				opts?.promptCacheKey ? promptCacheSessionId : undefined,
-			),
-		});
-	}
+	// sends. Only an EXPLICIT prompt-cache key feeds the affinity; the
+	// sessionId-derived cache id never does. `promptCacheSessionId` is already
+	// retention-gated.
+	applyInferenceHeaders(headers, {
+		provider: model.provider,
+		providerType: model.providerType,
+		protocol: "openai",
+		sessionId: opts?.sessionId,
+		compat: model.compat,
+		cacheAffinity: resolveOpenCodeGoCacheAffinity(
+			remoteCompactionPolicyModel(model),
+			opts?.promptCacheKey ? promptCacheSessionId : undefined,
+		),
+	});
 	applySessionHeader(headers, model.compat, opts?.sessionId);
-
-	// Codex endpoints require additional auth headers
-	if (isCodexResponses) {
-		// Keep transport loading on the actual Codex request path, not compaction policy inspection.
-		const { createOpenAICodexCompatibilityMetadata } =
-			await import("@oh-my-pi/pi-ai/providers/openai-codex-responses");
-		const accountId = getCodexAccountId(apiKey);
-		if (accountId) {
-			headers[OPENAI_HEADERS.ACCOUNT_ID] = accountId;
-		}
-		applyCodexResidencyHeader(headers, apiKey);
-		const attestation = await getCodexAttestationHeader(accountId);
-		if (attestation) {
-			headers[OPENAI_HEADERS.ATTESTATION] = attestation;
-		}
-		headers[OPENAI_HEADERS.ORIGINATOR] = OPENAI_HEADER_VALUES.ORIGINATOR_CODEX;
-		// This compaction request sends no `service_tier`, so the hint is model-only.
-		headers[OPENAI_HEADERS.ROUTING_HINT] = codexRoutingHint(request.model, undefined);
-		Object.assign(
-			headers,
-			createOpenAICodexCompatibilityMetadata({
-				sessionId: opts?.sessionId,
-				providerSessionState: opts?.providerSessionState,
-				requestKind: "compaction",
-				compaction: createOpenAICodexCompactionRequestContext({
-					context: opts?.codexCompaction,
-					implementation: "responses_compact",
-				}),
-				includeInstallationHeader: true,
-			}).headers,
-		);
-		// codex-rs routes `/responses/compact` through `build_responses_request`:
-		// instructions always ride as a leading input item, and a Responses Lite
-		// session additionally takes the Lite rewrite and marker header.
-		moveCodexInstructionsToInput(request);
-		if (compactionUsesResponsesLite(model)) {
-			applyCodexResponsesLiteShape(request);
-			headers[OPENAI_HEADERS.RESPONSES_LITE] = "true";
-			request.reasoning = {
-				...request.reasoning,
-				context: "all_turns",
-			};
-			request.include = Array.from(new Set([...(request.include ?? []), "reasoning.encrypted_content"]));
-		}
-	}
 
 	const response = await fetchImpl(endpoint, {
 		method: "POST",
 		headers,
-		body: stringifyJson(isCodexResponses ? withCodexRoutingFieldsFirst(request) : request),
+		body: stringifyJson(request),
 		signal: ptree.combineSignals(signal, opts?.timeoutMs ?? REMOTE_COMPACTION_TIMEOUT_MS),
 	});
 

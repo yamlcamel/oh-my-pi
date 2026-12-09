@@ -27,7 +27,6 @@ const LONG_DELAY_MS = 54 * 60_000; // 90% of the 3600s long tier
 const PROMPT_TOKENS = 100_000;
 /** A gateway reusing the provider id: no `max_tokens: 0` pre-warm, so refreshes replay. */
 const GATEWAY_BASE_URL = "https://claude-gateway.example.com";
-const BEDROCK = "https://bedrock-runtime.us-east-1.amazonaws.com";
 
 function makeModel<TApi extends Api = "anthropic-messages">(overrides: Partial<ModelSpec<TApi>> = {}): Model<TApi> {
 	return buildModel({
@@ -246,53 +245,13 @@ describe("cache warming scheduling math", () => {
 		}
 	});
 
-	test("uses the actual short TTL when Bedrock emits its five-minute fallback for long retention", () => {
-		const bedrockMessages = makeModel({
-			provider: "amazon-bedrock",
-			baseUrl: `${BEDROCK}/anthropic`,
-			promptCache: { short: 300 },
-			compat: { supportsLongCacheRetention: false },
-		});
-		expect(getPromptCacheTtlMs(bedrockMessages, { cacheRetention: "long" })).toBe(300_000);
-
-		const converse = makeModel<"bedrock-converse-stream">({
-			api: "bedrock-converse-stream",
-			provider: "amazon-bedrock",
-			baseUrl: BEDROCK,
-			compat: {
-				promptCacheMode: "explicit",
-				supportsLongPromptCacheRetention: false,
-				promptCacheMinimumTokens: 0,
-				promptCacheMaximumCheckpoints: 2,
-			},
-		});
-		expect(getPromptCacheTtlMs(converse, { cacheRetention: "long" })).toBe(300_000);
-		converse.compat.supportsLongPromptCacheRetention = true;
-		expect(getPromptCacheTtlMs(converse, { cacheRetention: "long" })).toBe(3_600_000);
-	});
-
-	test("rejects budget-based reasoning replays on Converse but preserves adaptive and effort models", () => {
+	test("rejects budget-based reasoning replays but preserves adaptive and effort models", () => {
 		const model = makeModel({ thinking: { mode: "anthropic-budget-effort", efforts: [Effort.High] } });
 		expect(isReplayable(model, { reasoning: Effort.High })).toBe(false);
 		model.thinking = { mode: "anthropic-adaptive", efforts: [Effort.High] };
 		expect(isReplayable(model, { reasoning: Effort.High })).toBe(true);
 		expect(isReplayable(model, { reasoning: Effort.High, forceReasoningOff: true })).toBe(true);
 		expect(isReplayable(model, undefined)).toBe(true);
-
-		const bedrock = makeModel<"bedrock-converse-stream">({
-			api: "bedrock-converse-stream",
-			provider: "amazon-bedrock",
-			baseUrl: BEDROCK,
-			thinking: { mode: "budget", efforts: [Effort.High], requiresEffort: true },
-			promptCache: undefined,
-		});
-		expect(isReplayable(bedrock, { reasoning: Effort.High })).toBe(false);
-		expect(isReplayable(bedrock, undefined)).toBe(false);
-		expect(isReplayable(bedrock, { forceReasoningOff: true })).toBe(false);
-		bedrock.thinking = { mode: "anthropic-adaptive", efforts: [Effort.High], requiresEffort: true };
-		expect(isReplayable(bedrock, { forceReasoningOff: true })).toBe(true);
-		bedrock.thinking = { mode: "effort", efforts: [Effort.High] };
-		expect(isReplayable(bedrock, { reasoning: Effort.High })).toBe(false);
 
 		const openai = makeModel<"openai-responses">({
 			id: "gpt-5.4",
@@ -370,8 +329,8 @@ describe("cache warmer lifecycle", () => {
 		await advance(SHORT_DELAY_MS);
 		expect(thrown.warmer.status).toMatchObject({ state: "inactive", reason: "refresh failed" });
 		expect(thrown.refreshes).toEqual([
-			refreshEvent("start", "prewarm"),
-			refreshEvent("end", "prewarm", { outcome: "error", warmingStopReason: "refresh failed" }),
+			refreshEvent("start", "replay"),
+			refreshEvent("end", "replay", { outcome: "error", warmingStopReason: "refresh failed" }),
 		]);
 		expect(thrown.warmed).toEqual([]);
 	});
@@ -408,7 +367,7 @@ describe("cache warmer lifecycle", () => {
 	])("makes $requests idle refresh requests when the timer wakes at $elapsed ms", async ({ elapsed, requests }) => {
 		const h = harness();
 		// Price a 100k-token prompt high enough to clear the idle savings floor.
-		const model = makeModel({ cost: { input: 3, output: 15, cacheRead: 0.5, cacheWrite: 7.5 } });
+		const model = makeModel({ cost: { input: 3, output: 15, cacheRead: 0.5, cacheWrite: 15 } });
 		const touchedAt = Date.now();
 		start(h, { cacheRetention: "short" }, model);
 		h.warmer.onResponse(makeMessage(makeUsage({ cacheWrite: PROMPT_TOKENS })));
@@ -674,7 +633,7 @@ describe("cache warmer lifecycle", () => {
 		const h = harness({}, { kind: "pending", usage: makeUsage({ cacheRead: PROMPT_TOKENS }) });
 		start(h);
 		await advance(SHORT_DELAY_MS);
-		expect(h.refreshes).toEqual([refreshEvent("start", "prewarm")]);
+		expect(h.refreshes).toEqual([refreshEvent("start", "replay")]);
 		h.warmer.onAgentSettled();
 		h.mode = "off";
 		h.warmer.onModeChanged();
@@ -683,7 +642,7 @@ describe("cache warmer lifecycle", () => {
 		const usage = h.warmed[0]?.message.usage;
 		expect(usage?.cacheRead).toBe(PROMPT_TOKENS);
 		expect(h.refreshes[1]).toEqual(
-			refreshEvent("end", "prewarm", { outcome: "aborted", usage, warmingStopReason: "cache warming disabled" }),
+			refreshEvent("end", "replay", { outcome: "aborted", usage, warmingStopReason: "cache warming disabled" }),
 		);
 		await advance(SHORT_DELAY_MS * 2);
 		expect(h.replays).toHaveLength(1);
@@ -704,7 +663,7 @@ describe("cache warmer lifecycle", () => {
 		await drain();
 		expect(h.warmed).toEqual([]);
 		expect(h.refreshes.at(-1)).toEqual(
-			refreshEvent("end", "prewarm", { outcome: "aborted", warmingStopReason: "cache warming disabled" }),
+			refreshEvent("end", "replay", { outcome: "aborted", warmingStopReason: "cache warming disabled" }),
 		);
 	});
 
@@ -716,8 +675,8 @@ describe("cache warmer lifecycle", () => {
 		await drain();
 		expect(h.replays[0]?.options?.signal?.aborted).toBe(true);
 		expect(h.refreshes).toEqual([
-			refreshEvent("start", "prewarm"),
-			refreshEvent("end", "prewarm", { outcome: "aborted", usage: h.warmed[0]?.message.usage }),
+			refreshEvent("start", "replay"),
+			refreshEvent("end", "replay", { outcome: "aborted", usage: h.warmed[0]?.message.usage }),
 		]);
 		expect(h.warmer.status.state).toBe("scheduled");
 		h.warmer.cancel();
@@ -754,53 +713,6 @@ describe("cache warmer rent and buy-out", () => {
 		vi.useRealTimers();
 	});
 
-	test("pre-warms where the endpoint takes max_tokens 0 and replays for the session once it refuses", async () => {
-		const h = harness({}, { kind: "done", usage: makeUsage({ cacheRead: PROMPT_TOKENS }) });
-		start(h, { maxTokens: 4_096 });
-		await advance(SHORT_DELAY_MS);
-		expect(h.replays[0]?.options).toMatchObject({ prewarm: true, maxTokens: 4_096 });
-		expect(h.warmer.status.state).toBe("scheduled");
-
-		// The endpoint refuses a pre-warm with a forced tool choice: such a request replays.
-		const forced = harness();
-		start(forced, { toolChoice: "any" });
-		expect(forced.warmer.status.decision?.method).toBe("replay");
-		await advance(SHORT_DELAY_MS);
-		expect(forced.replays[0]?.options).toMatchObject({ maxTokens: 1 });
-		expect(forced.replays[0]?.options?.prewarm).toBeUndefined();
-
-		const sent: string[] = [];
-		const refused = harness({
-			stream: (_model, _context, options) => {
-				sent.push(options?.prewarm ? "prewarm" : `maxTokens ${options?.maxTokens}`);
-				if (!options?.prewarm) return replayStream(options);
-				const error: AssistantMessage = {
-					...makeMessage(makeUsage({}), "error"),
-					errorStatus: 400,
-					errorMessage: "invalid_request_error",
-				};
-				return {
-					async *[Symbol.asyncIterator]() {
-						yield { type: "error", reason: "error", error } as AssistantMessageEvent;
-					},
-					result: () => Promise.resolve(error),
-				};
-			},
-		});
-		start(refused);
-		await advance(SHORT_DELAY_MS);
-		expect(sent).toEqual(["prewarm", "maxTokens 1"]);
-		expect(refused.refreshes.map(event => `${event.type} ${event.method}`)).toEqual([
-			"start prewarm",
-			"end prewarm",
-			"start replay",
-			"end replay",
-		]);
-		expect(refused.warmer.status.state).toBe("scheduled");
-		await advance(SHORT_DELAY_MS);
-		expect(sent).toEqual(["prewarm", "maxTokens 1", "maxTokens 1"]);
-	});
-
 	test("prices a replay with the output this session's replays of the model were billed", async () => {
 		const h = harness({}, { kind: "generate", usage: makeUsage({ cacheRead: PROMPT_TOKENS, output: 2_000 }) });
 		start(h, {}, makeModel({ baseUrl: GATEWAY_BASE_URL }));
@@ -829,7 +741,7 @@ describe("cache warmer rent and buy-out", () => {
 		const h = harness({ bridge: bridge("armed", compactions) }, BILLED);
 		start(h);
 		await advance(SHORT_DELAY_MS, 2);
-		expect(h.replays.map(record => record.options?.prewarm)).toEqual([true, true]);
+		expect(h.replays).toHaveLength(2);
 		const compactAt = (h.warmer.cacheEntry?.touchedAt ?? 0) + 240_000;
 		expect(h.warmer.status).toMatchObject({
 			state: "scheduled",

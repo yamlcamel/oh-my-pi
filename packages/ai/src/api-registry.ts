@@ -19,22 +19,9 @@ import type {
 const BUILTIN_API_IDS = [
 	"openai-completions",
 	"openai-responses",
-	"openrouter",
-	"openai-codex-responses",
-	"azure-openai-responses",
 	"anthropic-messages",
-	"bedrock-converse-stream",
-	"google-generative-ai",
-	"google-vertex",
-	"google-interactions",
-	"kiro-api",
-	"ollama-chat",
 	"cursor-agent",
 	"factory-droid-agent",
-	"gitlab-duo-agent",
-	"devin-agent",
-	"antigravity-acp",
-	"apple-foundation-models",
 ] as const satisfies readonly KnownApi[];
 
 type _MissingBuiltinApis = Exclude<KnownApi, (typeof BUILTIN_API_IDS)[number]>;

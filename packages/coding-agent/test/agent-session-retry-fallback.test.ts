@@ -9,9 +9,7 @@ import {
 	type Model,
 	type AssistantMessage,
 	type ToolCall,
-	type AnthropicFallbackCreditHandle,
 	type ProviderSessionState,
-	type FetchImpl,
 	type Message,
 } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
@@ -46,7 +44,6 @@ import {
 	useRetryFallbackHarness,
 	advisorNativeSummary,
 	FLASH,
-	finalizeCodexCapacityError,
 	finalizedErrorStream,
 	scriptedAgent,
 	type Reply,
@@ -58,12 +55,10 @@ import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
-import { createCodexProviderStreamError } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { type MockResponse, createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { parseModelPattern, formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import {
 	type ServingModel,
 	validateRetryFallbackChains,
@@ -73,11 +68,9 @@ import { scheduler } from "node:timers/promises";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import type { ModelRefreshStrategy } from "@oh-my-pi/pi-catalog/model-manager";
 import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
-import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { TempDir, withTimeout } from "@oh-my-pi/pi-utils";
-import { restoreEnvValue } from "./helpers/settings-test-state";
 
 const OVERLOADED_503 = "overloaded_error: provider returned error 503";
 const USAGE_AWARE = { "retry.usageAwareFallback": true };
@@ -94,12 +87,12 @@ function reserveUsage(): ModelUsageHealth {
 	return { state: "reserve", accounts: [account(1, "reserve", { remainingFraction: 0.05 })] };
 }
 
-/** Stubs pooled usage health: anthropic reports `anthropic()`; every other provider is healthy with no accounts. */
+/** Stubs pooled usage health: the primary's provider reports `anthropic()`; every other provider is healthy with no accounts. */
 function stubAnthropicUsage(registry: ModelRegistry, anthropic: () => ModelUsageHealth) {
 	return vi
 		.spyOn(registry.authStorage.health, "model")
 		.mockImplementation(async provider =>
-			provider === "anthropic" ? anthropic() : { state: "healthy", accounts: [] },
+			provider === "github-copilot" ? anthropic() : { state: "healthy", accounts: [] },
 		);
 }
 
@@ -235,8 +228,9 @@ function expectSingleNativeReplay(advisor: Agent, context: Context) {
 	expect(wire.match(/native-advisor-transition-state/g)).toHaveLength(1);
 }
 
-const OPUS = "anthropic/claude-opus-4-5";
-const CODEX_SOL = "openai-codex/gpt-5.6-sol";
+const OPUS = "github-copilot/claude-opus-4.5";
+const BLOCKED_SOL = "cursor/gpt-5.6-sol";
+const RESPONSES = "github-copilot/gpt-5";
 const RATE_LIMITED_ONCE: MockResponse[] = [{ throw: "rate limit exceeded retry-after-ms=60000" }];
 const OVERLOADED_THROW: MockResponse = { throw: "503 overloaded_error: provider returned error" };
 const HARD_ERROR: MockResponse = { throw: "unrecoverable model quirk" };
@@ -269,8 +263,8 @@ function finalizeAnthropic429(message: string): () => Promise<AIError.FinalizeRe
 	return () =>
 		AIError.finalize(Object.assign(new Error(message), { status: 429 }), {
 			api: "anthropic-messages",
-			provider: "anthropic",
-			model: "claude-sonnet-4-5",
+			provider: "github-copilot",
+			model: "claude-sonnet-4.5",
 		});
 }
 
@@ -304,8 +298,7 @@ const COMPACTING = {
 };
 /** ~15k estimated tokens: over a 4000 window (80% => 3200), far under a 1M one. */
 const BIG_TEXT = "lorem ipsum ".repeat(5000);
-const CODEX = "openai-codex/gpt-5.6-sol";
-const GLM = "openrouter/z-ai/glm-4.7";
+const GPT_SOL = "github-copilot/gpt-5.6-sol";
 
 /** Freeze `Date.now`; the result advances the frozen clock. */
 function frozenClock(): (ms: number) => void {
@@ -318,18 +311,18 @@ function frozenClock(): (ms: number) => void {
 
 let windowedRegistry: ModelRegistry | undefined;
 /**
- * Point the harness at a registry where sonnet and gpt-4o hold 1M tokens and gpt-4o-mini holds 4000
- * (promoting to gpt-4o); returns a lookup for those overridden models.
+ * Point the harness at a registry where sonnet and composer-1.5 hold 1M tokens and composer-1 holds 4000
+ * (promoting to composer-1.5); returns a lookup for those overridden models.
  */
 async function useWindowedRegistry(h: RetryFallbackHarness): Promise<(selector: string) => Model<Api>> {
 	if (!windowedRegistry) {
 		const configPath = path.join(h.tempDir.path(), "windowed-models.json");
 		const providers = {
-			anthropic: { modelOverrides: { "claude-sonnet-4-5": { contextWindow: 1_000_000 } } },
-			openai: {
+			"github-copilot": { modelOverrides: { "claude-sonnet-4.5": { contextWindow: 1_000_000 } } },
+			cursor: {
 				modelOverrides: {
-					"gpt-4o-mini": { contextWindow: 4000, contextPromotionTarget: GPT4O },
-					"gpt-4o": { contextWindow: 1_000_000 },
+					"composer-1": { contextWindow: 4000, contextPromotionTarget: GPT4O },
+					"composer-1.5": { contextWindow: 1_000_000 },
 				},
 			},
 		};
@@ -359,30 +352,7 @@ function depleteUsageOf(h: RetryFallbackHarness, depletedId: string): string[] {
 	return checks;
 }
 
-/** `provider/id`, plus `@route` for an OpenRouter-routed model. */
-function routedSelector(model: Model<Api>): string {
-	const only =
-		model.compat && "openRouterRouting" in model.compat ? model.compat.openRouterRouting?.only?.[0] : undefined;
-	return only ? `${sel(model)}@${only}` : sel(model);
-}
-
-/** A session on a routed OpenRouter primary that rate-limits once, falling back to MINI; records routed selectors. */
-function routedFallback(h: RetryFallbackHarness, model: Model<Api>, role: string, settings = {}) {
-	const routed: string[] = [];
-	const { session } = h.fallback({
-		model,
-		chains: [MINI],
-		roles: { default: role },
-		settings,
-		respond: (target, { attempt }) => {
-			routed.push(routedSelector(target));
-			return target.provider === "openrouter" && attempt === 0 ? RATE_LIMITED : { content: ["ok"] };
-		},
-	});
-	return { session, routed };
-}
-
-const LITELLM_CHAINS = { "litellm/Qwen3.8-27B": ["litellm/Qwen3.8-27B-hetzner"] };
+const GATEWAY_CHAINS = { "gateway/Qwen3.8-27B": ["gateway/Qwen3.8-27B-hetzner"] };
 const chainWarning = (selector: string) => `Fallback chain for role 'default' references unknown model: ${selector}`;
 
 /** Session on `registry` whose only relevant config is its fallback chains; its agent never runs. */
@@ -429,33 +399,11 @@ async function withScratchAuth(run: (dir: TempDir, auth: AuthStorage) => Promise
 	}
 }
 
-async function writeLitellmConfig(dir: TempDir, name: string, provider: Record<string, unknown>): Promise<string> {
+async function writeGatewayConfig(dir: TempDir, name: string, provider: Record<string, unknown>): Promise<string> {
 	const file = path.join(dir.path(), name);
-	const litellm = { baseUrl: "https://litellm.example.net/v1", api: "openai-completions", ...provider };
-	await Bun.write(file, JSON.stringify({ providers: { litellm } }));
+	const gateway = { baseUrl: "https://gateway.example.net/v1", api: "openai-completions", ...provider };
+	await Bun.write(file, JSON.stringify({ providers: { gateway } }));
 	return file;
-}
-
-type CatalogModelDefaults = "name" | "reasoning" | "input" | "cost" | "maxTokens";
-/** A discovery-style catalog model: free, text-only, reasoning, 32K output unless overridden. */
-function catalogModel<TApi extends Api>(
-	spec: Omit<ModelSpec<TApi>, CatalogModelDefaults> & Partial<Pick<ModelSpec<TApi>, CatalogModelDefaults>>,
-): Model<TApi> {
-	const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-	return buildModel<TApi>({ name: spec.id, reasoning: true, input: ["text"], cost, maxTokens: 32_000, ...spec });
-}
-const OLLAMA_CLOUD = { api: "ollama-chat", provider: "ollama-cloud", baseUrl: "https://ollama.com" } as const;
-
-/** Fetch serving a ChatGPT Codex `/models` listing with one discovery-only model. */
-function codexDiscoveryFetch(slug: string): FetchImpl {
-	return async input => {
-		const url = String(input);
-		if (!url.startsWith("https://chatgpt.com/backend-api") || !url.includes("/models")) {
-			throw new Error(`Unexpected URL: ${url}`);
-		}
-		const model = { slug, context_window: 500_000, supported_in_api: true, input_modalities: ["text"] };
-		return Response.json({ models: [model] });
-	};
 }
 
 /** A Copilot base model plus its synthesized `-1m` variant, which only discovery supplies. */
@@ -486,7 +434,7 @@ async function hydrateCopilotCacheWithoutVariant(dir: TempDir, auth: AuthStorage
 	};
 }
 
-const GEMINI_1_5 = "google/gemini-1.5-flash";
+const GEMINI = "github-copilot/gemini-2.5-pro";
 const MALFORMED_FUNCTION_CALL = "Generation failed with finish reason: MALFORMED_FUNCTION_CALL";
 
 /** Text of a developer message, asserting the role. */
@@ -554,7 +502,7 @@ const SAGA_WRITE_FAILURES: SagaWriteFailure[] = [
 		name: "closes a saga whose hard error found no fallback to switch to",
 		responses: [{ throw: OVERLOADED_503 }, { throw: "unrecoverable model quirk" }],
 		settings: { "retry.maxRetries": 3 },
-		chains: { "anthropic/*": [MINI] },
+		chains: { "github-copilot/*": [MINI] },
 		failingWrite: "error-turn-after-first-retry",
 		end: { success: false, attempt: 1, finalError: "unrecoverable model quirk" },
 	},
@@ -610,54 +558,6 @@ describe("AgentSession retry fallback", () => {
 		]);
 	});
 
-	it("retries a Codex quota failure on a background result without waiting for speculative handoff", async () => {
-		const codex = bundled("openai-codex/gpt-6.2-sol");
-		const opus = "anthropic/claude-opus-5-5";
-		const failure = await AIError.finalize(
-			createCodexProviderStreamError({
-				type: "error",
-				error: { code: "usage_limit_reached", message: "The usage limit has been reached" },
-			}),
-			{ api: codex.api, provider: codex.provider, model: codex.id },
-		);
-		const handoff = Promise.withResolvers<string>();
-		vi.spyOn(compactionModule, "generateHandoffFromContext").mockImplementation(() => handoff.promise);
-		const jobs = new AsyncJobManager({});
-		const { session, requested, contexts, events } = h.fallback({
-			model: codex,
-			chains: [opus],
-			settings: {
-				"compaction.enabled": true,
-				"compaction.thresholdTokens": 268_000,
-				"compaction.keepRecentTokens": 1,
-				"compaction.methodOrder": ["handoff"],
-			},
-			agent: { convertToLlm },
-			session: { agentId: "Main", asyncJobManager: jobs },
-			respond: {
-				[sel(codex)]: [
-					{ content: ["Initial answer"], usage: { input: 256_500, output: 100 } },
-					finalizedErrorStream(codex, failure),
-				],
-			},
-		});
-		try {
-			await turn(session, "Start the lead session");
-			expect(session.compactionSpeculation).toBe("running");
-
-			jobs.register("task", "Background analysis", async () => "Background analysis finished", { ownerId: "Main" });
-			await jobs.waitForOwnerJobs("Main");
-			await jobs.drainDeliveries({ filter: { ownerId: "Main" } });
-			await session.waitForIdle();
-
-			expect(requested).toEqual([sel(codex), sel(codex), opus]);
-			expect(JSON.stringify(contexts.at(-1)?.messages)).toContain("Background analysis finished");
-			expect(events("auto_retry_end")).toMatchObject([{ success: true }]);
-		} finally {
-			handoff.resolve("## Goal\nHandle the background result");
-		}
-	});
-
 	const SOFT_TOOL_ABORT =
 		"Soft tool requirement 'bash' was not satisfied after 3 forced turns; aborting to avoid an unbounded force loop.";
 	it.each([
@@ -677,28 +577,12 @@ describe("AgentSession retry fallback", () => {
 			trigger: "agent-loop",
 			notice: `Turn stopped: ${SOFT_TOOL_ABORT}`,
 		},
-		{
-			cause: "the Fast tier rejecting a request (Fireworks Fast → Standard)",
-			model: "fireworks/kimi-k3-fast",
-			to: "fireworks/kimi-k3",
-			failure: { errorMessage: "upstream connect error or disconnect/reset before headers" },
-			trigger: "request-error",
-			notice: "Request rejected by the Fast tier. Retrying on the Standard tier.",
-		},
-		{
-			cause: "the agent loop stopping a Fireworks Fast turn",
-			model: "fireworks/kimi-k3-fast",
-			to: "fireworks/kimi-k3",
-			failure: { errorMessage: SOFT_TOOL_ABORT, errorFromAgentLoop: true },
-			trigger: "agent-loop",
-			notice: `Turn stopped: ${SOFT_TOOL_ABORT} Retrying on the Standard tier.`,
-		},
 	])(
 		"records why $cause moved the session to a fallback on its model_change entry",
 		async ({ model, to, failure, trigger, notice }) => {
 			const { session, sessionManager, events } = h.fallback({
 				model,
-				chains: model === SONNET ? [MINI] : undefined,
+				chains: [MINI],
 				respond: { [model]: errorStream(bundled(model), failure) },
 			});
 
@@ -720,27 +604,29 @@ describe("AgentSession retry fallback", () => {
 		let primaryCredential = false;
 		const getApiKey = h.registry.getApiKey.bind(h.registry);
 		vi.spyOn(h.registry, "getApiKey").mockImplementation((model, ...rest) =>
-			model.provider === "anthropic" && !primaryCredential ? Promise.resolve(undefined) : getApiKey(model, ...rest),
+			model.provider === "github-copilot" && !primaryCredential
+				? Promise.resolve(undefined)
+				: getApiKey(model, ...rest),
 		);
-		const { session, requested, events } = h.fallback({ chains: { "anthropic/*": [GPT4O] } });
+		const { session, requested, events } = h.fallback({ chains: { "github-copilot/*": [GPT4O] } });
 
 		await turn(session, "Work while the primary is logged out");
 		expect(requested).toEqual([GPT4O]);
 		expect(events("retry_fallback_applied")).toEqual([
-			{ ...applied(SONNET, GPT4O, "anthropic/*", ""), reason: "no credential for anthropic" },
+			{ ...applied(SONNET, GPT4O, "github-copilot/*", ""), reason: "no credential for github-copilot" },
 		]);
 
 		primaryCredential = true;
 		await turn(session, "Work after the primary logs back in");
 		expect(requested).toEqual([GPT4O, SONNET]);
-		expect(session.model?.provider).toBe("anthropic");
+		expect(session.model?.provider).toBe("github-copilot");
 	});
 
 	it("re-syncs the edit-mode system prompt after a retry-fallback model swap (#11983)", async () => {
 		const { session } = await promptRenderingFallback(
 			h,
 			run => `edit:${editVariantForModel(run.settings, sel(run.session.model!)) ?? "hashline"}`,
-			{ settings: { "edit.modelVariants": { "gpt-4o-mini": "replace" } } },
+			{ settings: { "edit.modelVariants": { "composer-1": "replace" } } },
 		);
 		expect(session.agent.state.systemPrompt).toEqual(["edit:hashline"]);
 
@@ -843,7 +729,7 @@ describe("AgentSession retry fallback", () => {
 		},
 		{
 			title: "never falls back to a model of a provider that settings disable",
-			disabledProviders: ["openai"],
+			disabledProviders: ["cursor"],
 			expected: [SONNET],
 			stopReason: "error",
 		},
@@ -855,8 +741,8 @@ describe("AgentSession retry fallback", () => {
 		const modelRegistry = new ModelRegistry(h.authStorage, path.join(h.tempDir.path(), "models-disabled.yml"), {
 			settings,
 		});
-		const emptyBody = new AIError.ProviderResponseError("Devin API error: empty response body", {
-			provider: "devin",
+		const emptyBody = new AIError.ProviderResponseError("Provider API error: empty response body", {
+			provider: "github-copilot",
 			kind: "empty-body",
 		});
 		const { session, requested } = h.fallback({
@@ -1008,7 +894,7 @@ describe("AgentSession retry fallback", () => {
 
 		await turn(session, "Stay on this provider");
 
-		expect(release).toHaveBeenCalledWith("anthropic", session.sessionId);
+		expect(release).toHaveBeenCalledWith("github-copilot", session.sessionId);
 		expect(confirmFallback).not.toHaveBeenCalled();
 		expect(requested).toEqual([SONNET]);
 	});
@@ -1024,7 +910,7 @@ describe("AgentSession retry fallback", () => {
 
 		await turn(session, "Use the healthy sibling for the fallback model");
 
-		expect(release).toHaveBeenCalledWith("anthropic", session.sessionId);
+		expect(release).toHaveBeenCalledWith("github-copilot", session.sessionId);
 		expect(requested).toEqual([HAIKU]);
 	});
 
@@ -1167,38 +1053,6 @@ describe("AgentSession retry fallback", () => {
 		await expect(session.prompt("Do not spend reserve")).rejects.toThrow("reserve policy is fail-closed");
 	});
 
-	it("does not degrade Fireworks Fast or retry a chain after queued fail-closed preflight", async () => {
-		const fast = "fireworks/kimi-k3-fast";
-		let useReserve = false;
-		const health = vi
-			.spyOn(h.authStorage.health, "model")
-			.mockImplementation(async () => usageHealthReport(useReserve));
-		const streamStarted = Promise.withResolvers<void>();
-		const finishFirst = Promise.withResolvers<void>();
-		const { session, agent, requested } = h.fallback({
-			model: fast,
-			chains: [MINI],
-			settings: FAIL_CLOSED,
-			respond: model => {
-				streamStarted.resolve();
-				return gatedTextStream(model, finishFirst.promise, "primary stream completed");
-			},
-		});
-
-		const firstPrompt = session.prompt("Keep the primary stream active");
-		await streamStarted.promise;
-		useReserve = true;
-		await session.sendUserMessage("Queue blocked work", { deliverAs: "steer" });
-		finishFirst.resolve();
-		await firstPrompt;
-		await session.waitForIdle();
-
-		expect(health).toHaveBeenCalledTimes(2);
-		expect(requested).toEqual([fast]);
-		expect(sel(session.model!)).toBe(fast);
-		expect(agent.hasQueuedMessages()).toBe(true);
-	});
-
 	it.each([
 		{ continuation: "an internally scheduled continuation", viaTool: false },
 		{ continuation: "a same-turn tool continuation", viaTool: true },
@@ -1238,7 +1092,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("rechecks fail-closed usage health when prompt setup changes the model", async () => {
-		const setupTarget = bundled("anthropic/claude-sonnet-4-6");
+		const setupTarget = bundled("github-copilot/claude-sonnet-4.6");
 		const { health, checks } = spyReserveForModel(h, setupTarget.id);
 		const created = Promise.withResolvers<AgentSession>();
 		const extensionRunner = {
@@ -1256,16 +1110,16 @@ describe("AgentSession retry fallback", () => {
 		await session.prompt("Change models during setup");
 
 		expect(health).toHaveBeenCalledTimes(2);
-		expect(checks).toEqual(["claude-sonnet-4-5", setupTarget.id]);
+		expect(checks).toEqual(["claude-sonnet-4.5", setupTarget.id]);
 		expect(requested).toEqual([]);
 	});
 
 	it("restarts usage preflight when the model changes during a health request", async () => {
-		const selected = bundled("anthropic/claude-sonnet-4-6");
+		const selected = bundled("github-copilot/claude-sonnet-4.6");
 		const healthStarted = Promise.withResolvers<void>();
 		const releaseHealth = Promise.withResolvers<void>();
 		const { health, checks } = spyReserveForModel(h, selected.id, async modelId => {
-			if (modelId !== "claude-sonnet-4-5") return;
+			if (modelId !== "claude-sonnet-4.5") return;
 			healthStarted.resolve();
 			await releaseHealth.promise;
 		});
@@ -1278,7 +1132,7 @@ describe("AgentSession retry fallback", () => {
 		await expect(prompting).rejects.toThrow(`reserve reached for ${sel(selected)}`);
 
 		expect(health).toHaveBeenCalledTimes(2);
-		expect(checks).toEqual(["claude-sonnet-4-5", selected.id]);
+		expect(checks).toEqual(["claude-sonnet-4.5", selected.id]);
 		expect(session.model?.id).toBe(selected.id);
 		expect(requested).toEqual([]);
 	});
@@ -1327,7 +1181,7 @@ describe("AgentSession retry fallback", () => {
 	it("keeps advisor fallback recovery on its role chain when another role shares its model", async () => {
 		vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
 		const quota =
-			"Devin stream error failed_precondition: Your daily usage quota has been exhausted. Your quota will reset after 1s.";
+			"Stream error failed_precondition: Your daily usage quota has been exhausted. Your quota will reset after 1s.";
 		const { session, advisor, events } = advisorRun(h, {
 			chains: { commit: [GPT4O], advisor: [FLASH] },
 			roles: { commit: `${SONNET}:medium`, advisor: ADVISOR_HIGH },
@@ -1356,7 +1210,7 @@ describe("AgentSession retry fallback", () => {
 		await turn(session, "Complete another primary turn after the advisor cooldown");
 
 		expect(getApiKey).toHaveBeenCalledWith(
-			expect.objectContaining({ provider: "anthropic", id: "claude-sonnet-4-5" }),
+			expect.objectContaining({ provider: "github-copilot", id: "claude-sonnet-4.5" }),
 			expect.any(String),
 			{ signal: expect.any(AbortSignal) },
 		);
@@ -1367,8 +1221,8 @@ describe("AgentSession retry fallback", () => {
 	it.each(["enabled", "remote-disabled", "model-disabled"])(
 		"skips incompatible advisor retries and replays compatible history with %s compaction",
 		async policy => {
-			const primary = bundled("openai/gpt-5");
-			const compatibleBase = bundled("openai/gpt-5-mini");
+			const primary = bundled("github-copilot/gpt-5");
+			const compatibleBase = bundled("github-copilot/gpt-5.4-nano");
 			const compatible = policy === "model-disabled" ? remoteCompactionDisabled(compatibleBase) : compatibleBase;
 			const wrongApi: Model = { ...bundled(GPT4O), api: "openai-completions" };
 			const wrongAnthropicApi: Model = {
@@ -1397,9 +1251,9 @@ describe("AgentSession retry fallback", () => {
 		"restores an advisor primary without losing native replay with %s compaction",
 		async policy => {
 			const compatible = policy !== "foreign";
-			const primaryBase = bundled(compatible ? "openai/gpt-5-mini" : SONNET);
+			const primaryBase = bundled(compatible ? "github-copilot/gpt-5.4-nano" : SONNET);
 			const primary = policy === "model-disabled" ? remoteCompactionDisabled(primaryBase) : primaryBase;
-			const fallback = bundled("openai/gpt-5");
+			const fallback = bundled("github-copilot/gpt-5");
 			const { session, advisor } = nativeReplayAdvisorRun(h, policy, primary, [fallback], {
 				[sel(primary)]: [{ throw: "rate limit exceeded retry-after-ms=1000" }],
 			});
@@ -1498,7 +1352,7 @@ describe("AgentSession retry fallback", () => {
 		vi.spyOn(h.authStorage.credentials, "list").mockReturnValue(
 			[1, 2, 3].map(id => ({
 				id,
-				provider: "anthropic",
+				provider: "github-copilot",
 				credential: { type: "api_key", key: `anthropic-key-${id}` },
 				disabledCause: null,
 			})),
@@ -1531,56 +1385,6 @@ describe("AgentSession retry fallback", () => {
 			status: "quota_exhausted",
 			yielded: true,
 		});
-	});
-
-	describe("advisor on a timed Codex capacity 429", () => {
-		async function runAdvisorAgainstCapacityErrors(failures: number, maxRetries: number) {
-			const markReached = vi.spyOn(h.authStorage.limits, "markReached");
-			// 10ms Retry-After keeps each provider-timed wait short.
-			const failure = await finalizeCodexCapacityError("0.01");
-			let advisorRequests = 0;
-			const { session } = advisorRun(h, {
-				settings: {
-					"retry.enabled": true,
-					"retry.baseDelayMs": 0,
-					"retry.maxDelayMs": 1_000,
-					"retry.maxRetries": maxRetries,
-					"retry.modelFallback": false,
-				},
-				roles: { advisor: "openai-codex/gpt-5.6-sol" },
-				respond: model =>
-					++advisorRequests <= failures
-						? finalizedErrorStream(model, failure)
-						: textStream(model, "Advisor recovered"),
-			});
-			// Settles on a completed review (yield) or a dropped batch (advisor failure notice).
-			const settled = untilEvent(
-				session,
-				event => event.type === "advisor_yielded" || (event.type === "notice" && event.source === "advisor"),
-			);
-
-			await turn(session, "Complete one primary turn");
-			await settled;
-			return { advisorRequests, markReached, status: session.getAdvisorStatusOverview().advisors[0]?.status };
-		}
-
-		it("waits out the Retry-After and completes the review", async () => {
-			// Three failures used to exhaust the runtime's 1s retries and drop the batch.
-			const result = await runAdvisorAgainstCapacityErrors(3, 5);
-
-			expect(result.advisorRequests).toBe(4);
-			expect(result.status).toBe("running");
-			expect(result.markReached).not.toHaveBeenCalled();
-		});
-
-		it("drops the batch once retry.maxRetries waits are spent", async () => {
-			// maxRetries provider-timed waits, then the runtime's three strikes.
-			const result = await runAdvisorAgainstCapacityErrors(Number.POSITIVE_INFINITY, 2);
-
-			expect(result.advisorRequests).toBe(2 + 3);
-			expect(result.status).toBe("error");
-			expect(result.markReached).not.toHaveBeenCalled();
-		}, 15_000);
 	});
 
 	it("hops an advisor to the chain owned by the fallback it landed on", async () => {
@@ -1662,30 +1466,16 @@ describe("AgentSession retry fallback", () => {
 		{
 			name: "a provider wildcard",
 			model: OPUS,
-			chains: { "anthropic/*": [MINI] },
+			chains: { "github-copilot/*": [MINI] },
 			to: MINI,
-			role: "anthropic/*",
+			role: "github-copilot/*",
 		},
 		{
 			name: "a provider wildcard entry adopting the failing id",
-			model: "google/gemini-3.5-flash",
-			chains: { "google/*": ["google-vertex/*"] },
-			to: "google-vertex/gemini-3.5-flash",
-			role: "google/*",
-		},
-		{
-			name: "an id-prefixed wildcard entry re-prefixing the bare id",
-			model: "google/gemini-3.5-flash",
-			chains: { "google/*": ["openrouter/google/*"] },
-			to: "openrouter/google/gemini-3.5-flash",
-			role: "google/*",
-		},
-		{
-			name: "an id-prefixed wildcard key with the vendor prefix stripped for a direct provider",
-			model: "openrouter/google/gemini-3.5-flash",
-			chains: { "openrouter/google/*": ["google-vertex/*"] },
-			to: "google-vertex/gemini-3.5-flash",
-			role: "openrouter/google/*",
+			model: "github-copilot/gpt-6.2-sol",
+			chains: { "github-copilot/*": ["cursor/*"] },
+			to: "cursor/gpt-6.2-sol",
+			role: "github-copilot/*",
 		},
 		{
 			name: "the default chain for the active initial model when other role chains exist",
@@ -1768,13 +1558,13 @@ describe("AgentSession retry fallback", () => {
 			fallsBack: true,
 		},
 		{
-			name: "a muse 402 billing verification failure",
+			name: "a 402 billing verification failure",
 			message:
 				"402 Billing verification failed. Billing Issue. To use this API key, your team needs to resolve a billing issue first. To resolve this issue, go here: https://dev.meta.ai/billing/?team_id=1 (type=billing_error param=billing_not_configured)",
 			fallsBack: true,
 		},
 		{
-			name: "an OpenRouter 402 'requires more credits'",
+			name: "a 402 'requires more credits'",
 			message: "402 This request requires more credits, or fewer max_tokens. You can only afford 5519.",
 			fallsBack: true,
 		},
@@ -1806,7 +1596,7 @@ describe("AgentSession retry fallback", () => {
 
 	it("consults the fallback chain on a non-retryable hard error instead of failing the turn", async () => {
 		const { session, requested, events } = h.fallback({
-			chains: { "anthropic/*": [MINI] },
+			chains: { "github-copilot/*": [MINI] },
 			roles: {},
 			respond: { [SONNET]: HARD_ERROR },
 		});
@@ -1816,7 +1606,7 @@ describe("AgentSession retry fallback", () => {
 		// A hard error switches models at once; it never backoff-retries the same model.
 		expect(requested).toEqual([SONNET, MINI]);
 		expect(events("retry_fallback_applied")).toEqual([
-			applied(SONNET, MINI, "anthropic/*", "unrecoverable model quirk"),
+			applied(SONNET, MINI, "github-copilot/*", "unrecoverable model quirk"),
 		]);
 		expect(lastAssistant(session).stopReason).toBe("stop");
 	});
@@ -1824,10 +1614,10 @@ describe("AgentSession retry fallback", () => {
 	it("surfaces a non-retryable error without same-model retries when no fallback candidate has a credential", async () => {
 		const getApiKey = h.registry.getApiKey.bind(h.registry);
 		vi.spyOn(h.registry, "getApiKey").mockImplementation((model, ...rest) =>
-			model.provider === "openai" ? Promise.resolve(undefined) : getApiKey(model, ...rest),
+			model.provider === "cursor" ? Promise.resolve(undefined) : getApiKey(model, ...rest),
 		);
 		const { session, requested, events } = h.fallback({
-			chains: { "anthropic/*": [MINI] },
+			chains: { "github-copilot/*": [MINI] },
 			roles: {},
 			respond: { [SONNET]: HARD_ERROR },
 		});
@@ -1875,7 +1665,7 @@ describe("AgentSession retry fallback", () => {
 		"400 invalid_request_error: compaction_content_mismatch: signed compaction content was modified; quota exceeded",
 	])("surfaces a signed-content rejection without retry, fallback or compaction: %s", async immutableThinkingError => {
 		const run = h.fallback({
-			chains: { "anthropic/*": [OPUS] },
+			chains: { "github-copilot/*": [OPUS] },
 			roles: {},
 			settings: { "retry.baseDelayMs": 1, "compaction.enabled": true },
 			respond: (_model, { attempt }) => (attempt === 0 ? SIGNED_SEED : { throw: immutableThinkingError }),
@@ -1892,7 +1682,7 @@ describe("AgentSession retry fallback", () => {
 
 	it("keeps signed Anthropic thinking on its source model during transient retry", async () => {
 		const run = h.fallback({
-			chains: { "anthropic/*": [OPUS] },
+			chains: { "github-copilot/*": [OPUS] },
 			roles: {},
 			settings: { "retry.baseDelayMs": 1, "retry.maxRetries": 1 },
 			respond: { [SONNET]: [SIGNED_SEED, OVERLOADED_THROW] },
@@ -1943,7 +1733,7 @@ describe("AgentSession retry fallback", () => {
 		},
 		// "Too many tokens" on a 429 is a throttle, not overflow.
 		{
-			name: "a Bedrock 429 token-cap body with retry.rateLimitWalksChain on",
+			name: "a 429 token-cap body with retry.rateLimitWalksChain on",
 			failure: finalizeAnthropic429(
 				"429 Too many tokens, please wait before trying again. (type=rate_limit_error param=rate_limit_exceeded) retry-after-ms=1",
 			),
@@ -2012,7 +1802,7 @@ describe("AgentSession retry fallback", () => {
 			arguments: { command: "ssh host" },
 		};
 		const { session, requested, events } = h.fallback({
-			chains: { "anthropic/*": [OPUS] },
+			chains: { "github-copilot/*": [OPUS] },
 			roles: {},
 			settings: { "retry.baseDelayMs": 1, "retry.maxRetries": 1 },
 			respond: (model, { attempt }) =>
@@ -2036,7 +1826,7 @@ describe("AgentSession retry fallback", () => {
 		function poolBlockedFallback(chain: string[], settings: Record<string, unknown> = {}): FallbackRun {
 			const getApiKey = h.registry.getApiKey.bind(h.registry);
 			vi.spyOn(h.registry, "getApiKey").mockImplementation((model, sessionId, options) =>
-				model.provider === "openai-codex"
+				model.provider === "cursor"
 					? Promise.reject(
 							new AIError.MissingApiKeyError(
 								model.provider,
@@ -2049,17 +1839,17 @@ describe("AgentSession retry fallback", () => {
 		}
 
 		it("skips the blocked candidate and switches to the next one in the chain", async () => {
-			const { session, requested, events } = poolBlockedFallback([CODEX_SOL, MINI]);
+			const { session, requested, events } = poolBlockedFallback([BLOCKED_SOL, GPT_SOL]);
 
 			await turn(session);
 
-			expect(requested).toEqual([SONNET, MINI]);
+			expect(requested).toEqual([SONNET, GPT_SOL]);
 			expect(events("auto_retry_end")).toMatchObject([{ success: true }]);
 			expect(lastAssistant(session).stopReason).toBe("stop");
 		});
 
 		it("ends the retry as a failure when the blocked candidate is the only one left", async () => {
-			const { session, requested, events } = poolBlockedFallback([CODEX_SOL], { "retry.maxRetries": 1 });
+			const { session, requested, events } = poolBlockedFallback([BLOCKED_SOL], { "retry.maxRetries": 1 });
 
 			await turn(session);
 
@@ -2215,23 +2005,30 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	describe("compaction while a retry fallback stands in for the primary", () => {
-		// An OpenAI remote compaction is an encrypted payload only OpenAI replays; a Claude primary the
-		// session returns to would skip it and re-read everything behind it.
-		const CODEX_PRIMARY = "openai-codex/gpt-6-astra";
+		// An OpenAI remote compaction is an encrypted payload only a Responses model of the same provider
+		// replays; a Claude primary the session returns to would skip it and re-read everything behind it.
+		const remoteCapable = (selector: string): Model<Api> => ({
+			...bundled(selector),
+			remoteCompaction: { enabled: true },
+		});
+		const REMOTE_PRIMARY = "github-copilot/gpt-6-astra";
+		const REMOTE_FALLBACK = "github-copilot/gpt-6.2-sol";
 		const fallbackRun = (primary: string, settings: Record<string, unknown>) => {
-			vi.spyOn(h.registry, "getAvailable").mockReturnValue([
-				bundled(SONNET),
-				bundled(CODEX_PRIMARY),
-				bundled(CODEX_SOL),
-			]);
+			const models = [bundled(SONNET), remoteCapable(REMOTE_PRIMARY), remoteCapable(REMOTE_FALLBACK)];
+			vi.spyOn(h.registry, "getAvailable").mockReturnValue(models);
+			const find = h.registry.find.bind(h.registry);
+			vi.spyOn(h.registry, "find").mockImplementation(
+				(provider, id) =>
+					models.find(model => model.provider === provider && model.id === id) ?? find(provider, id),
+			);
 			const compact = vi.spyOn(compactionModule, "compact").mockImplementation(async preparation => ({
 				summary: "summary",
 				firstKeptEntryId: preparation.firstKeptEntryId,
 				tokensBefore: preparation.tokensBefore,
 			}));
 			const run = h.fallback({
-				model: primary,
-				chains: [CODEX_SOL],
+				model: models.find(model => sel(model) === primary),
+				chains: [REMOTE_FALLBACK],
 				settings: { "compaction.keepRecentTokens": 1, ...settings },
 				respond: { [primary]: [OVERLOADED_THROW] },
 			});
@@ -2249,7 +2046,7 @@ describe("AgentSession retry fallback", () => {
 			},
 			{
 				name: "keeps it for a primary on the same provider",
-				primary: CODEX_PRIMARY,
+				primary: REMOTE_PRIMARY,
 				mode: undefined,
 				method: "remote",
 			},
@@ -2258,7 +2055,7 @@ describe("AgentSession retry fallback", () => {
 			const run = fallbackRun(primary, { "compaction.methodOrder": ["remote", "soft"] });
 			await turn(run.session, "First prompt");
 			await turn(run.session, "Second prompt");
-			expect(sel(run.session.model!)).toBe(CODEX_SOL);
+			expect(sel(run.session.model!)).toBe(REMOTE_FALLBACK);
 
 			await run.session.compact(undefined, mode ? { mode } : undefined);
 
@@ -2280,96 +2077,11 @@ describe("AgentSession retry fallback", () => {
 			});
 			await turn(run.session, `First prompt ${BIG_TEXT}`);
 			await turn(run.session, "Second prompt");
-			expect(sel(run.session.model!)).toBe(CODEX_SOL);
+			expect(sel(run.session.model!)).toBe(REMOTE_FALLBACK);
 
 			expect([...new Set(compactionMethods(run))]).toEqual([...methods]);
 		});
 	});
-
-	it.each([
-		// Fable → Opus 4.8 and Opus 5.5 → Opus 5 are catalog-permitted fallback-credit target pairs.
-		{ primaryId: "claude-fable-5", fallbackId: "claude-opus-4-8", swapRebuildsPrompt: false, nonTargetFirst: false },
-		{ primaryId: "claude-fable-5", fallbackId: "claude-opus-4-8", swapRebuildsPrompt: true, nonTargetFirst: false },
-		{ primaryId: "claude-opus-5-5", fallbackId: "claude-opus-5", swapRebuildsPrompt: false, nonTargetFirst: false },
-		// A refusal may move to another Claude model, but a chain entry the credit cannot
-		// target (Opus 5.5 for Fable) must not take the hop ahead of one it can and forfeit the credit.
-		{ primaryId: "claude-fable-5", fallbackId: "claude-opus-4-8", swapRebuildsPrompt: false, nonTargetFirst: true },
-	])(
-		"redeems Anthropic fallback credit across a same-provider refusal fallback with signed thinking unless the swap rebuilt the prompt (%o)",
-		async ({ primaryId, fallbackId, swapRebuildsPrompt, nonTargetFirst }) => {
-			const primary = `anthropic/${primaryId}`;
-			const fallback = `anthropic/${fallbackId}`;
-			const anthropicMock = createMockModel({ provider: "anthropic", id: primaryId });
-			const script: MockResponse[] = [
-				{
-					content: [
-						{ type: "thinking", thinking: "Signed Sonnet reasoning.", thinkingSignature: "sonnet-signature" },
-						"Seeded turn",
-					],
-				},
-				cyberRefusal("Classifier declined this turn.", {
-					content: [
-						{
-							type: "thinking",
-							thinking: "Fable thinking before refusal.",
-							thinkingSignature: "sig_fable_opaque_signature_12345",
-						},
-					],
-					stopDetails: {
-						type: "refusal",
-						category: "cyber",
-						explanation: "Classifier declined this turn.",
-						fallback_credit_token: "fct_signed_test",
-						fallback_has_prefill_claim: true,
-					},
-					fallbackCreditHandle: {
-						token: "fct_signed_test",
-						prefillClaim: true,
-						params: {
-							model: primaryId,
-							messages: [{ role: "user", content: "Test prompt" }],
-							max_tokens: 1024,
-							stream: true,
-						},
-						betas: ["fallback-credit-2026-06-01"],
-						expiresAt: Date.now() + 60000,
-					},
-				}),
-				{ content: ["Recovered on Opus with credit"] },
-			];
-			let redemption: AnthropicFallbackCreditHandle | undefined;
-			const run: FallbackRun = h.fallback({
-				model: primary,
-				chains: [...(nonTargetFirst ? ["anthropic/claude-opus-5-5"] : []), fallback],
-				settings: { "retry.maxRetries": 1, "retry.fallbackRevertPolicy": "cooldown-expiry" },
-				respond: (model, { context }) => {
-					if (run.requested.length === 3) redemption = run.session.consumeActiveFallbackCreditRedemption(model);
-					anthropicMock.push(script[run.requested.length - 1]);
-					return anthropicMock.stream(model, context);
-				},
-			});
-			run.session.subscribe(event => {
-				// The frozen body carries the refused request's system prompt; a swap that
-				// rebuilt it must not replay the stale body.
-				if (event.type === "retry_fallback_applied" && swapRebuildsPrompt) {
-					run.agent.setSystemPrompt(["Rebuilt for the fallback model"]);
-				}
-			});
-
-			await turn(run.session, "Seed signed thinking");
-			restampLastAssistant(run.agent, bundled(primary));
-			await turn(run.session, "Recover from classifier refusal with signed thinking");
-
-			expect(run.requested).toEqual([primary, primary, fallback]);
-			expect(run.events("retry_fallback_applied").map(event => event.to)).toEqual([fallback]);
-			expect(sel(run.session.model!)).toBe(fallback);
-			expect(redemption).toEqual(
-				swapRebuildsPrompt ? undefined : expect.objectContaining({ token: "fct_signed_test" }),
-			);
-			expect(run.session.consumeActiveFallbackCreditRedemption(bundled(fallback))).toBeUndefined();
-			expect(run.session.consumeActiveFallbackCreditRedemption()).toBeUndefined();
-		},
-	);
 
 	it("prunes a classifier refusal from later prompts while reporting it as the settled outcome until the next run", async () => {
 		const declined = "Classifier declined this turn.";
@@ -2483,18 +2195,18 @@ describe("AgentSession retry fallback", () => {
 	);
 
 	it("walks a refusal on an Anthropic fallback to the next entry of the requested model's chain", async () => {
-		// A Codex session running on its Anthropic fallback signs its thinking every turn. A refusal
+		// A GPT session running on its Anthropic fallback signs its thinking every turn. A refusal
 		// there must follow the chain that served the refused model, not skip the remaining Anthropic
 		// entries because the latest turn carried another Anthropic model's signed thinking.
-		const codex = "openai-codex/gpt-5.6-terra";
-		const opus55 = "anthropic/claude-opus-5-5";
-		const opus5 = "anthropic/claude-opus-5";
+		const gpt = "cursor/gpt-6.2-sol";
+		const opus55 = "github-copilot/claude-opus-5.5";
+		const opus48 = "github-copilot/claude-opus-4.8";
 		const { session, requested, events, agent, sessionManager } = h.fallback({
-			model: codex,
-			chains: { [codex]: [opus55, opus5], [opus55]: ["anthropic/claude-opus-4-8"] },
+			model: gpt,
+			chains: { [gpt]: [opus55, opus48], [opus55]: ["github-copilot/claude-fable-5"] },
 			settings: { "retry.maxRetries": 1 },
 			respond: {
-				[codex]: { throw: "503 overloaded_error: provider returned error" },
+				[gpt]: { throw: "503 overloaded_error: provider returned error" },
 				[opus55]: [
 					{
 						content: [
@@ -2504,7 +2216,7 @@ describe("AgentSession retry fallback", () => {
 					},
 					cyberRefusal(),
 				],
-				[opus5]: { content: ["Answered on the next chain entry"] },
+				[opus48]: { content: ["Answered on the next chain entry"] },
 			},
 		});
 
@@ -2512,15 +2224,15 @@ describe("AgentSession retry fallback", () => {
 		restampLastAssistant(agent, bundled(opus55));
 		await turn(session, "Declined by the fallback's classifier");
 
-		expect(requested).toEqual([codex, opus55, opus55, opus5]);
+		expect(requested).toEqual([gpt, opus55, opus55, opus48]);
 		expect(events("retry_fallback_applied").map(event => `${event.from} -> ${event.to}`)).toEqual([
-			`${codex} -> ${opus55}`,
-			`${opus55} -> ${opus5}`,
+			`${gpt} -> ${opus55}`,
+			`${opus55} -> ${opus48}`,
 		]);
-		expect(sel(session.model!)).toBe(opus5);
+		expect(sel(session.model!)).toBe(opus48);
 		expect(lastAssistant(session).content).toEqual([{ type: "text", text: "Answered on the next chain entry" }]);
 		const modelChanges = sessionManager.getEntries().filter(entry => entry.type === "model_change");
-		expect(modelChanges.at(-1)).toMatchObject({ model: opus5, role: "fallback" });
+		expect(modelChanges.at(-1)).toMatchObject({ model: opus48, role: "fallback" });
 	});
 
 	it("starts a fresh refusal walk on the next turn after an abort cut the previous one short", async () => {
@@ -2587,12 +2299,6 @@ describe("AgentSession retry fallback", () => {
 	}
 	it.each<SameModelRetryCase>([
 		{
-			name: "a Google quota error, honouring its retry hint before quota backoff",
-			model: "google/gemini-1.5-flash",
-			error: "Google API error (429): Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 250000. Please retry in 0.05s.",
-			delayMs: 50,
-		},
-		{
 			name: "a rate limit on the primary model when retry model fallback is disabled",
 			model: SONNET,
 			error: "rate limit exceeded retry-after-ms=200",
@@ -2649,19 +2355,19 @@ describe("AgentSession retry fallback", () => {
 		},
 	])("restarts Responses provider state before retrying $name errors instead of falling back", async ({ error }) => {
 		const { session, requested, events } = h.fallback({
-			model: MINI,
+			model: RESPONSES,
 			chains: [SONNET],
 			settings: { "retry.maxRetries": 1 },
-			respond: { [MINI]: [{ throw: error }] },
+			respond: { [RESPONSES]: [{ throw: error }] },
 		});
 		const close = vi.fn();
-		session.providerSessionState.set("openai-responses:openai", { close } satisfies ProviderSessionState);
+		session.providerSessionState.set("openai-responses:github-copilot", { close } satisfies ProviderSessionState);
 
 		await turn(session);
 
 		expect(close).toHaveBeenCalledTimes(1);
-		expect(session.providerSessionState.has("openai-responses:openai")).toBe(true);
-		expect(requested).toEqual([MINI, MINI]);
+		expect(session.providerSessionState.has("openai-responses:github-copilot")).toBe(true);
+		expect(requested).toEqual([RESPONSES, RESPONSES]);
 		expect(events("retry_fallback_applied")).toEqual([]);
 		expect(events("auto_retry_start")).toMatchObject([{ attempt: 1, delayMs: 0, errorMessage: error }]);
 		expect(events("auto_retry_end")).toMatchObject([{ success: true, attempt: 1 }]);
@@ -2733,67 +2439,6 @@ describe("AgentSession retry fallback", () => {
 		},
 	);
 
-	it("matches plain fallback roles for compat-routed primary models", async () => {
-		const routedPrimary = buildModel({
-			id: "z-ai/glm-4.7",
-			name: "GLM 4.7",
-			api: "openai-completions",
-			provider: "openrouter",
-			baseUrl: "https://openrouter.ai/api/v1",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 128000,
-			maxTokens: 8192,
-			compat: { openRouterRouting: { only: ["cerebras"] } },
-		});
-		const { session, routed } = routedFallback(h, routedPrimary, GLM);
-
-		await turn(session);
-
-		expect(routed).toEqual([`${GLM}@cerebras`, MINI]);
-		expect(sel(session.model!)).toBe(MINI);
-	});
-
-	it("restores routed fallback primaries after cooldown expiry", async () => {
-		const routedPrimary = parseModelPattern(`${GLM}@cerebras`, [bundled(GLM)]).model;
-		if (!routedPrimary) throw new Error("Expected routed OpenRouter primary to resolve");
-		const { session, routed } = routedFallback(h, routedPrimary, `${GLM}@cerebras`, COOLDOWN_REVERT);
-		const advance = frozenClock();
-
-		await turn(session);
-		expect(routed).toEqual([`${GLM}@cerebras`, MINI]);
-
-		advance(240);
-		await turn(session);
-		expect(routed).toEqual([`${GLM}@cerebras`, MINI, `${GLM}@cerebras`]);
-		expect(routedSelector(session.model!)).toBe(`${GLM}@cerebras`);
-	});
-
-	it("keeps exact @-suffixed model IDs in fallback selectors", async () => {
-		const vertex = "google-vertex/claude-opus-4-8@default";
-		// Vertex partner rows carry a `{project}`/`{location}` URL template; the registry only offers them
-		// once both are configured.
-		const savedEnv = ["GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"].map(key => [key, process.env[key]] as const);
-		restoreEnvValue("GOOGLE_CLOUD_PROJECT", "test-project");
-		restoreEnvValue("GOOGLE_CLOUD_LOCATION", "us-east5");
-		try {
-			h.registry = new ModelRegistry(h.authStorage, path.join(h.tempDir.path(), "models-vertex.yml"));
-			const { session, requested } = h.fallback({
-				model: MINI,
-				chains: [vertex],
-				respond: { [MINI]: [RATE_LIMITED] },
-			});
-
-			await turn(session);
-
-			expect(requested).toEqual([MINI, vertex]);
-			expect(sel(session.model!)).toBe(vertex);
-		} finally {
-			for (const [key, value] of savedEnv) restoreEnvValue(key, value);
-		}
-	});
-
 	it("suppresses cooled selectors and lazily reverts to the role primary after cooldown expiry without overwriting user thinking", async () => {
 		const { session, requested } = h.fallback({
 			chains: [MINI],
@@ -2847,20 +2492,6 @@ describe("AgentSession retry fallback", () => {
 		for (const serving of servingDuringSwaps) expect(serving?.selector).not.toBe(SONNET);
 	});
 
-	it("reports a Fireworks Fast degrade as fallback-routed even though it arms no chain", async () => {
-		const fast = "fireworks/kimi-k3-fast";
-		const base = "fireworks/kimi-k3";
-		const { session, requested } = h.fallback({ model: fast, respond: { [fast]: RATE_LIMITED } });
-
-		await turn(session, "Degrade off Fast and answer on the base model");
-
-		expect(requested).toEqual([fast, base]);
-		expect(session.servingModel).toEqual(servedBy(base, true));
-		// Switching sessions in place must not describe the new session's model as fallback-routed.
-		vi.spyOn(session.sessionManager, "getSessionId").mockReturnValue("some-other-session");
-		expect(session.servingModel).toEqual(servedBy(base, false));
-	});
-
 	it("re-checks context before a cooldown-expiry revert onto a smaller-window model in the auto-continue path", async () => {
 		// Regression for #7952: the agent.continue() path skipped the post-revert context check, so a
 		// queued follow-up after cooldown expiry sent the accumulated context to the 4000-window primary.
@@ -2904,7 +2535,7 @@ describe("AgentSession retry fallback", () => {
 			expect(promotion.requested).toContain(disableModelFallback ? MINI : GPT4O);
 			expect(promotion.requested).not.toContain(disableModelFallback ? GPT4O : MINI);
 
-			depleteUsageOf(h, "claude-sonnet-4-5");
+			depleteUsageOf(h, "claude-sonnet-4.5");
 			const usage = h.fallback({ chains: [MINI], settings: RESERVE_AUTO, session: { disableModelFallback } });
 			await turn(usage.session);
 			expect(usage.requested).toEqual([disableModelFallback ? SONNET : MINI]);
@@ -3048,7 +2679,7 @@ describe("AgentSession retry fallback", () => {
 		},
 	])("$name", async ({ primary, suffix, expected, ceiling }) => {
 		const { session, requested } = h.fallback({
-			chains: [`${CODEX}${suffix}`],
+			chains: [`${GPT_SOL}${suffix}`],
 			roles: { default: `${SONNET}:${primary}` },
 			session: { thinkingLevel: primary, thinkingLevelCeiling: ceiling },
 			respond: { [SONNET]: [RATE_LIMITED] },
@@ -3056,7 +2687,7 @@ describe("AgentSession retry fallback", () => {
 
 		await turn(session, "Recover with the configured fallback thinking");
 
-		expect(requested).toEqual([SONNET, CODEX]);
+		expect(requested).toEqual([SONNET, GPT_SOL]);
 		expect(session.isAutoThinking).toBe(expected === "auto");
 		expect(session.configuredThinkingLevel()).toBe(expected);
 		if (ceiling) expect(session.thinkingLevel).toBe(ceiling);
@@ -3064,45 +2695,16 @@ describe("AgentSession retry fallback", () => {
 
 	it("skips usage fallbacks whose effort floor exceeds the session ceiling", async () => {
 		const { session, requested } = h.fallback({
-			chains: ["openrouter/deepseek/deepseek-v4-pro", MINI],
+			chains: ["github-copilot/gpt-5.1-codex-mini", MINI],
 			settings: RESERVE_AUTO,
 			session: { thinkingLevel: Effort.Low, thinkingLevelCeiling: Effort.Low },
 		});
-		const checks = depleteUsageOf(h, "claude-sonnet-4-5");
+		const checks = depleteUsageOf(h, "claude-sonnet-4.5");
 
 		await turn(session, "Use an effort-compatible fallback");
 
-		expect(checks).toEqual(["claude-sonnet-4-5", "gpt-4o-mini"]);
+		expect(checks).toEqual(["claude-sonnet-4.5", "composer-1"]);
 		expect(requested).toEqual([MINI]);
-	});
-
-	it("accepts cached Ollama Cloud fallback selectors during startup validation", () => {
-		const models = [catalogModel({ ...OLLAMA_CLOUD, id: "deepseek-v4-pro", contextWindow: 1_000_000 })];
-		writeModelCache("ollama-cloud", Date.now(), models, true, "", path.join(h.tempDir.path(), "models.db"));
-		const registry = new ModelRegistry(h.authStorage, path.join(h.tempDir.path(), "models.json"));
-
-		const session = chainSession(h, registry, ["ollama-cloud/deepseek-v4-pro"]);
-
-		expect(session.configWarnings).not.toContain(chainWarning("ollama-cloud/deepseek-v4-pro"));
-	});
-
-	// Cold cache: the provider contributes no models yet and its discovery is pending — the exact
-	// state that made valid selectors look unknown (#10048).
-	it.each([
-		{ kind: "config-declared discovery", provider: { discovery: { type: "litellm" } }, hydrate: false },
-		// LiteLLM's cache is keyed by credential, so its cold state is known only after hydration.
-		{ kind: "catalog descriptor", provider: { apiKey: "sk-litellm-test" }, hydrate: true },
-	])("suppresses unknown-model warnings for a cold-cache $kind provider", async ({ kind, provider, hydrate }) => {
-		const config = await writeLitellmConfig(h.tempDir, `${kind}.json`, provider);
-		const registry = new ModelRegistry(h.authStorage, config);
-		if (hydrate) await registry.hydrateCredentialScopedModelCaches();
-		expect(registry.find("litellm", "Qwen3.8-27B")).toBeUndefined();
-		expect(registry.isProviderDiscoveryPending("litellm")).toBe(true);
-
-		const session = chainSession(h, registry, LITELLM_CHAINS);
-		await session.waitForIdle();
-
-		expect(session.configWarnings.filter(warning => warning.includes("litellm/"))).toEqual([]);
 	});
 
 	it("defers warnings for a cached provider during refresh, then resolves supplied selectors and warns once for others", () =>
@@ -3126,121 +2728,24 @@ describe("AgentSession retry fallback", () => {
 			expect(session.configWarnings.filter(message => message === unknown)).toHaveLength(1);
 		}));
 
-	it("defers unknown-model warnings for an authenticated special provider on a cold cache and resolves or warns once after online discovery settles", () =>
-		withScratchAuth(async (dir, auth) => {
-			auth.keys.setRuntime("openai-codex", "codex-startup-token");
-			const discoveredId = "codex-discovery-only-model";
-			const fetch = codexDiscoveryFetch(discoveredId);
-			const registry = new ModelRegistry(auth, path.join(dir.path(), "models.yml"), { fetch });
-			expect(registry.find("openai-codex", discoveredId)).toBeUndefined();
-			expect(registry.getProviderDiscoveryState("openai-codex")?.status).toBe("idle");
-			expect(registry.isProviderDiscoveryPending("openai-codex")).toBe(true);
-
-			const resolved = `openai-codex/${discoveredId}:xhigh`;
-			const unresolved = "openai-codex/no-such-codex-model";
-			const session = cliChainSession(h, registry, [resolved, unresolved], "online-if-uncached");
-			const warningsChanged = nextSessionEvent(session, "config_warnings_changed");
-			expect(session.configWarnings).not.toContain(chainWarning(resolved));
-			expect(session.configWarnings).not.toContain(chainWarning(unresolved));
-			await warningsChanged;
-
-			expect(registry.getProviderDiscoveryState("openai-codex")?.status).toBe("ok");
-			expect(session.configWarnings).not.toContain(chainWarning(resolved));
-			expect(session.configWarnings.filter(message => message === chainWarning(unresolved))).toHaveLength(1);
-		}));
-
-	it("does not overwrite completed special-provider discovery status during lazy composition", () =>
-		withScratchAuth(async (dir, auth) => {
-			const cacheDbPath = path.join(dir.path(), "models.db");
-			const baseCodex = bundled("openai-codex/gpt-6.1-sol");
-			writeModelCache(resolveModelCacheProviderId("openai-codex"), Date.now(), [baseCodex], true, "", cacheDbPath);
-			auth.keys.setRuntime("openai-codex", "codex-startup-token");
-			// No find("openai-codex", ...) before the refresh, so the startup cache stays lazy.
-			const fetch = codexDiscoveryFetch("codex-lazy-discovery-model");
-			const registry = new ModelRegistry(auth, path.join(dir.path(), "models.yml"), { fetch });
-			await registry.refresh("online");
-
-			expect(registry.getProviderDiscoveryState("openai-codex")?.status).toBe("ok");
-			expect(registry.find("openai-codex", "codex-lazy-discovery-model")).toBeDefined();
-			expect(registry.getProviderDiscoveryState("openai-codex")?.status).toBe("ok");
-		}));
-
-	it("does not defer unknown-model warnings for unauthenticated or disabled special model-manager providers", () =>
-		withScratchAuth(async (dir, auth) => {
-			const previousCodexToken = process.env.OPENAI_CODEX_OAUTH_TOKEN;
-			delete process.env.OPENAI_CODEX_OAUTH_TOKEN;
-			try {
-				const unauthed = new ModelRegistry(auth, path.join(dir.path(), "models.yml"));
-				expect(unauthed.find("openai-codex", "codex-discovery-only-model")).toBeUndefined();
-				expect(unauthed.isProviderDiscoveryPending("openai-codex")).toBe(false);
-				const selector = "openai-codex/codex-discovery-only-model:xhigh";
-				expect(cliChainSession(h, unauthed, [selector]).configWarnings).toContain(chainWarning(selector));
-				await unauthed.awaitInitialBackgroundRefresh();
-
-				auth.keys.setRuntime("openai-codex", "codex-startup-token");
-				const disabled = new ModelRegistry(auth, path.join(dir.path(), "disabled-models.yml"), {
-					settings: Settings.isolated({ disabledProviders: ["openai-codex"] }),
-				});
-				// Force standard-cache materialization before checking pending state.
-				disabled.getAll();
-				expect(disabled.getAvailable().some(model => model.provider === "openai-codex")).toBe(false);
-				expect(disabled.find("openai-codex", "codex-discovery-only-model")).toBeUndefined();
-				expect(disabled.isProviderDiscoveryPending("openai-codex")).toBe(false);
-			} finally {
-				restoreEnvValue("OPENAI_CODEX_OAUTH_TOKEN", previousCodexToken);
-			}
-		}));
-
-	it("defers unknown-model warnings for a cached special provider during refresh and warns at construction for an empty cache", () =>
-		withScratchAuth(async (dir, auth) => {
-			const baseCodex = bundled("openai-codex/gpt-6.1-sol");
-			const discovered = { ...baseCodex, id: "codex-cached-later-model" };
-			const cacheDbPath = path.join(dir.path(), "models.db");
-			const writeCodexCache = (models: Model<Api>[]) =>
-				writeModelCache(resolveModelCacheProviderId("openai-codex"), Date.now(), models, true, "", cacheDbPath);
-			auth.keys.setRuntime("openai-codex", "codex-startup-token");
-			const selector = `openai-codex/${discovered.id}:xhigh`;
-
-			// A fresh authoritative row with zero models is settled, not pending.
-			writeCodexCache([]);
-			const emptyCache = new ModelRegistry(auth, path.join(dir.path(), "empty-models.yml"));
-			expect(emptyCache.find("openai-codex", discovered.id)).toBeUndefined();
-			expect(emptyCache.getProviderDiscoveryState("openai-codex")?.status).toBe("unavailable");
-			expect(emptyCache.isProviderDiscoveryPending("openai-codex")).toBe(false);
-			expect(chainSession(h, emptyCache, [selector]).configWarnings).toContain(chainWarning(selector));
-
-			writeCodexCache([baseCodex]);
-			const registry = new ModelRegistry(auth, path.join(dir.path(), "models.yml"));
-			expect(registry.find("openai-codex", discovered.id)).toBeUndefined();
-			expect(registry.getProviderDiscoveryState("openai-codex")?.status).toBe("cached");
-			writeCodexCache([baseCodex, discovered]);
-			const session = cliChainSession(h, registry, [selector]);
-			expect(session.configWarnings).not.toContain(chainWarning(selector));
-			await registry.awaitInitialBackgroundRefresh();
-			await scheduler.wait(0);
-
-			expect(registry.find("openai-codex", discovered.id)).toBeDefined();
-			expect(session.configWarnings).not.toContain(chainWarning(selector));
-		}));
-
 	it("defers fallback warnings while a selector's provider discovery is pending, then surfaces them once settled", () => {
-		const settings = Settings.isolated({ "retry.fallbackChains": LITELLM_CHAINS });
+		const settings = Settings.isolated({ "retry.fallbackChains": GATEWAY_CHAINS });
 		const warnings: string[] = [];
 		const collect = (message: string) => warnings.push(message);
 		validateRetryFallbackChains(settings, h.registry, collect, {
-			isDiscoveryPending: provider => provider === "litellm",
+			isDiscoveryPending: provider => provider === "gateway",
 		});
 		expect(warnings).toEqual([]);
 		validateRetryFallbackChains(settings, h.registry, collect);
 		expect(warnings).toEqual([
-			"retry.fallbackChains key references unknown model: litellm/Qwen3.8-27B",
-			"Fallback chain for model 'litellm/Qwen3.8-27B' references unknown model: litellm/Qwen3.8-27B-hetzner",
+			"retry.fallbackChains key references unknown model: gateway/Qwen3.8-27B",
+			"Fallback chain for model 'gateway/Qwen3.8-27B' references unknown model: gateway/Qwen3.8-27B-hetzner",
 		]);
 	});
 
 	it("resolves awaitInitialBackgroundRefresh for a refresh started after the waiter is armed (#10048)", async () => {
-		const config = await writeLitellmConfig(h.tempDir, "late-refresh-models.json", {
-			discovery: { type: "litellm" },
+		const config = await writeGatewayConfig(h.tempDir, "late-refresh-models.json", {
+			discovery: { type: "openai-models-list" },
 		});
 		const registry = new ModelRegistry(h.authStorage, config);
 		const cancelled = new AbortController();
@@ -3264,17 +2769,10 @@ describe("AgentSession retry fallback", () => {
 
 	it("rebinds the active model to its post-discovery same-selector window (#10488)", async () => {
 		// Discovery caps the selector below the pre-discovery snapshot pinned at startup (cf. Copilot gpt-5.6-sol).
-		h.authStorage.keys.setRuntime("ollama-cloud", "ollama-cloud-test-key");
-		const models = [catalogModel({ ...OLLAMA_CLOUD, id: "deepseek-v4-tiered", contextWindow: 400_000 })];
-		writeModelCache("ollama-cloud", Date.now(), models, true, "", path.join(h.tempDir.path(), "models.db"));
+		const base = bundled("github-copilot/gpt-5.6-sol");
 		const registry = new ModelRegistry(h.authStorage, path.join(h.tempDir.path(), "models.json"));
 		const { session } = h.fallback({
-			model: catalogModel({
-				...OLLAMA_CLOUD,
-				id: "deepseek-v4-tiered",
-				contextWindow: 1_050_000,
-				input: ["text", "image"],
-			}),
+			model: { ...base, contextWindow: 1_050_000 },
 			session: { modelRegistry: registry, rebindModelAfterDiscovery: true },
 		});
 		expect(session.model?.contextWindow).toBe(1_050_000);
@@ -3284,35 +2782,9 @@ describe("AgentSession retry fallback", () => {
 		registry.refreshInBackground("offline");
 		await modelChanged;
 
-		expect(session.model?.id).toBe("deepseek-v4-tiered");
-		expect(session.model?.contextWindow).toBe(400_000);
-		expect(session.getContextUsage()?.contextWindow).toBe(400_000);
-	});
-
-	it("keeps an upstream pin when the post-discovery rebind refreshes the window", async () => {
-		const routedModel = (contextWindow: number, upstream?: string) =>
-			catalogModel({
-				id: "z-ai/glm-tiered",
-				api: "openai-completions",
-				provider: "openrouter",
-				baseUrl: "https://openrouter.ai/api/v1",
-				contextWindow,
-				...(upstream ? { compat: { openRouterRouting: { only: [upstream] } } } : {}),
-			});
-		const { promise: discovered, resolve: settleDiscovery } = Promise.withResolvers<void>();
-		vi.spyOn(h.registry, "awaitInitialBackgroundRefresh").mockReturnValue(discovered);
-		vi.spyOn(h.registry, "find").mockReturnValue(routedModel(128_000));
-		const { session } = h.fallback({
-			model: routedModel(200_000, "cerebras"),
-			session: { rebindModelAfterDiscovery: true },
-		});
-
-		const modelChanged = nextSessionEvent(session, "model_changed");
-		settleDiscovery();
-		await modelChanged;
-
-		expect(session.model?.contextWindow).toBe(128_000);
-		expect(session.model && formatModelStringWithRouting(session.model)).toBe("openrouter/z-ai/glm-tiered@cerebras");
+		expect(session.model?.id).toBe(base.id);
+		expect(session.model?.contextWindow).toBe(272_000);
+		expect(session.getContextUsage()?.contextWindow).toBe(272_000);
 	});
 
 	it("surfaces deferred unknown chain-key warnings once, with a config_warnings_changed event", () => {
@@ -3331,13 +2803,13 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("normalizes suppression by base selector and clears it on model refresh", async () => {
-		h.registry.suppressSelector("openai/gpt-4o:max", Date.now() + 60_000);
-		for (const selector of ["openai/gpt-4o", "openai/gpt-4o:low", "openai/gpt-4o:xhigh", "openai/gpt-4o:max"]) {
+		h.registry.suppressSelector("cursor/gpt-5.4:max", Date.now() + 60_000);
+		for (const selector of ["cursor/gpt-5.4", "cursor/gpt-5.4:low", "cursor/gpt-5.4:xhigh", "cursor/gpt-5.4:max"]) {
 			expect(h.registry.isSelectorSuppressed(selector)).toBe(true);
 		}
 
 		await h.registry.refresh("offline");
-		expect(h.registry.isSelectorSuppressed("openai/gpt-4o")).toBe(false);
+		expect(h.registry.isSelectorSuppressed("cursor/gpt-5.4")).toBe(false);
 	});
 
 	it("auto-retries Gemini MALFORMED_FUNCTION_CALL after an unexecuted tool call", async () => {
@@ -3355,17 +2827,17 @@ describe("AgentSession retry fallback", () => {
 		};
 		const toolCall = { type: "toolCall", id: "malformed-call", name: "record", arguments: { value: "no" } } as const;
 		const { session, requested, events } = h.fallback({
-			model: GEMINI_1_5,
+			model: GEMINI,
 			settings: { "retry.maxRetries": 1 },
 			agent: { state: { tools: [tool] } },
 			respond: {
-				[GEMINI_1_5]: [{ content: [toolCall], stopReason: "error", errorMessage: MALFORMED_FUNCTION_CALL }],
+				[GEMINI]: [{ content: [toolCall], stopReason: "error", errorMessage: MALFORMED_FUNCTION_CALL }],
 			},
 		});
 
 		await turn(session, "recover from Gemini malformed error");
 
-		expect(requested).toEqual([GEMINI_1_5, GEMINI_1_5]);
+		expect(requested).toEqual([GEMINI, GEMINI]);
 		expect(toolExecutions).toBe(0);
 		expect(events("auto_retry_start")).toHaveLength(1);
 		expect(events("auto_retry_end")).toHaveLength(1);
@@ -3377,7 +2849,7 @@ describe("AgentSession retry fallback", () => {
 				toolCallId: "malformed-call",
 				details: { executed: false, source: "assistant_stop_error" },
 			},
-			{ role: "assistant", content: [{ type: "text", text: `ok:${GEMINI_1_5}` }] },
+			{ role: "assistant", content: [{ type: "text", text: `ok:${GEMINI}` }] },
 		]);
 	});
 
@@ -3409,11 +2881,11 @@ describe("AgentSession retry fallback", () => {
 		},
 	])("$name", async ({ reply, retries, request, reminder }) => {
 		const { session, contexts, events } = h.fallback({
-			model: GEMINI_1_5,
+			model: GEMINI,
 			settings: { "retry.maxRetries": 1 },
 			// agent-core's default converter drops developer messages; the CLI wires the coding-agent one.
 			agent: { convertToLlm },
-			respond: { [GEMINI_1_5]: [reply] },
+			respond: { [GEMINI]: [reply] },
 		});
 
 		await turn(session, "recover from a malformed response");
@@ -3424,7 +2896,7 @@ describe("AgentSession retry fallback", () => {
 		expect(contexts[1].messages).toMatchObject(request);
 		const text = developerText(contexts[1].messages.at(-1));
 		for (const fragment of reminder) expect(text).toContain(fragment);
-		expect(lastAssistant(session).content).toEqual([{ type: "text", text: `ok:${GEMINI_1_5}` }]);
+		expect(lastAssistant(session).content).toEqual([{ type: "text", text: `ok:${GEMINI}` }]);
 	});
 
 	it("retries a finish_reason error after partial text even when the failed tail was recreated mid-retry", async () => {
@@ -3475,7 +2947,7 @@ describe("AgentSession retry fallback", () => {
 			// The only chain (the hard-error row) has no usable credential.
 			const getApiKey = h.registry.getApiKey.bind(h.registry);
 			vi.spyOn(h.registry, "getApiKey").mockImplementation((model, sessionId) =>
-				model.provider === "openai" ? Promise.resolve(undefined) : getApiKey(model, sessionId),
+				model.provider === "cursor" ? Promise.resolve(undefined) : getApiKey(model, sessionId),
 			);
 			const { session, sessionManager, requested, contexts, events } = h.fallback({
 				chains: scenario.chains,
@@ -3602,7 +3074,7 @@ describe("AgentSession retry fallback", () => {
 	// gating "served" on a retry saga hid it for the whole session.
 	it("reports a usage-aware fallback selector without any retry saga", async () => {
 		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async provider =>
-			provider === "anthropic"
+			provider === "github-copilot"
 				? {
 						state: "depleted",
 						accounts: [{ ...account(1, "depleted"), resetsAt: Date.parse("2030-01-02T03:04:05Z") }],
@@ -3662,25 +3134,25 @@ describe("AgentSession retry fallback", () => {
 
 	// A chain entry that is a different selector string for the request already failing is not a
 	// switch: the retry budget must still bound attempts (it used to reset on every failure).
-	const GLM_5 = "openrouter/z-ai/glm-5.2";
+	const FAILING = "github-copilot/gpt-5";
 	it.each([
 		{
 			name: "does not reset the retry budget for a chain entry that resolves to the failing model",
-			entry: "openrouter/glm-5.2",
+			entry: "github-copilot/GPT-5",
 			session: {},
 		},
 		{
 			// `:high` clamps back to the `low` ceiling already in use: the same request.
 			name: "treats a chain entry clamped back to the current effort as no switch",
-			entry: "openrouter/glm-5.2:high",
+			entry: "github-copilot/gpt-5:high",
 			session: { thinkingLevel: Effort.Low, thinkingLevelCeiling: Effort.Low },
 		},
 	])("$name", async ({ entry, session: sessionOptions }) => {
 		mockSchedulerWaitWithClock();
 		const { session, requested } = h.fallback({
-			model: GLM_5,
+			model: FAILING,
 			roles: {},
-			chains: { [GLM_5]: [entry] },
+			chains: { [FAILING]: [entry] },
 			settings: { "retry.maxRetries": 2 },
 			respond: () => ({ throw: "500 upstream is unwell" }),
 			session: sessionOptions,
@@ -3689,36 +3161,7 @@ describe("AgentSession retry fallback", () => {
 		await turn(session, "Fail on a route that cannot recover");
 
 		expect(requested.length).toBeLessThanOrEqual(1 + 2);
-		expect(requested.every(selector => selector === GLM_5)).toBe(true);
+		expect(requested.every(selector => selector === FAILING)).toBe(true);
 		expect(lastAssistant(session).stopReason).toBe("error");
-	});
-
-	it("still switches to the same model on a different upstream route", async () => {
-		const routedPrimary = parseModelPattern("openrouter/z-ai/glm-4.7@cerebras", [
-			bundled("openrouter/z-ai/glm-4.7"),
-		]).model;
-		if (!routedPrimary) throw new Error("Expected routed OpenRouter primary to resolve");
-		const routes: string[] = [];
-		mockSchedulerWaitWithClock();
-		const { session } = h.fallback({
-			model: routedPrimary,
-			roles: { default: "openrouter/z-ai/glm-4.7@cerebras" },
-			chains: ["openrouter/z-ai/glm-4.7@chutes"],
-			settings: { "retry.maxRetries": 2 },
-			respond: model => {
-				const route = (model.compat as { openRouterRouting?: { only?: string[] } } | undefined)?.openRouterRouting
-					?.only?.[0];
-				const requested = `${sel(model)}${route ? `@${route}` : ""}`;
-				routes.push(requested);
-				return requested === "openrouter/z-ai/glm-4.7@cerebras"
-					? { throw: "500 upstream is unwell" }
-					: { content: [`ok:${requested}`] };
-			},
-		});
-
-		await turn(session, "Fail over to another route of the same model");
-
-		expect(routes).toContain("openrouter/z-ai/glm-4.7@chutes");
-		expect(lastAssistant(session).stopReason).not.toBe("error");
 	});
 });

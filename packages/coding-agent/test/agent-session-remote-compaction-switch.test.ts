@@ -4,7 +4,7 @@
  * the first request after the switch, and a target too small for that history must compact it before sending. A
  * session-only switch onto such a target hands off from the model that reads the compaction first.
  */
-import { beforeAll, describe, expect, it, vi } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import type { Context, Model } from "@oh-my-pi/pi-ai";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -21,8 +21,11 @@ const NATIVE_STATE = "opaque-native-state";
 const HANDOFF_GOAL = "Continue from the handoff";
 const HANDOFF = `## Goal\n${HANDOFF_GOAL}`;
 
-const gpt = getBundledModel("openai", "gpt-5.4")!;
-const claude = getBundledModel("anthropic", "claude-opus-5-5")!;
+const gpt: Model = {
+	...getBundledModel("github-copilot", "gpt-5.4-nano")!,
+	remoteCompaction: { enabled: true, api: "openai-responses" },
+};
+const claude = getBundledModel("github-copilot", "claude-opus-5.5")!;
 const smallClaude: Model = { ...claude, contextWindow: 64_000, maxTokens: 8_000 };
 
 function gptReply(text: string, input: number) {
@@ -61,15 +64,12 @@ function countFacts(text: string): number {
 
 describe("switch after an OpenAI remote compaction", () => {
 	const harness = useSessionHarness();
-	beforeAll(() => harness.authStorage.keys.setRuntime("openai", "test-key"));
 
 	function startSession(turns: number, settings: Record<string, unknown> = {}) {
 		const sessionManager = seedRemoteCompaction(turns);
 		const compactSpy = vi
 			.spyOn(compactionModule, "compact")
-			.mockImplementation(async (preparation, model) =>
-				compactionResult(preparation, `summary by ${model.provider}`),
-			);
+			.mockImplementation(async (preparation, model) => compactionResult(preparation, `summary by ${model.id}`));
 		const created = harness.create({
 			mock: { handler: { content: ["ok"] } },
 			model: gpt,
@@ -126,12 +126,12 @@ describe("switch after an OpenAI remote compaction", () => {
 
 		expect(compactSpy).toHaveBeenCalledTimes(1);
 		const [preparation, compactionModel] = compactSpy.mock.calls[0]!;
-		expect(compactionModel.provider).toBe("anthropic");
+		expect(compactionModel.id).toBe(claude.id);
 		expect(countFacts(JSON.stringify(preparation.messagesToSummarize))).toBeGreaterThan(80);
 		expect(preparation.previousSummary).toBeUndefined();
 
 		const sent = JSON.stringify(mock.calls[0]!.context.messages);
-		expect(sent).toContain("summary by anthropic");
+		expect(sent).toContain(`summary by ${claude.id}`);
 		expect(sent).not.toContain(PLACEHOLDER);
 		expect(countFacts(sent)).toBeLessThan(80);
 	});
@@ -147,9 +147,9 @@ describe("switch after an OpenAI remote compaction", () => {
 		// One request by the model that reads the compaction, over its compact context.
 		expect(handoffSpy).toHaveBeenCalledTimes(1);
 		const [context, handoffModel] = handoffSpy.mock.calls[0]!;
-		expect(handoffModel.provider).toBe("openai");
+		expect(handoffModel.id).toBe(gpt.id);
 		expect(countFacts(requestText(context))).toBe(0);
-		expect(session.model?.provider).toBe("anthropic");
+		expect(session.model?.id).toBe(claude.id);
 		const toClaude = JSON.stringify(session.agent.state.messages);
 		expect(toClaude).toContain(HANDOFF_GOAL);
 		expect(toClaude).not.toContain(PLACEHOLDER);
@@ -166,7 +166,7 @@ describe("switch after an OpenAI remote compaction", () => {
 
 		await selectorFor(session).switchSessionModel(smallClaude);
 
-		expect(session.model?.provider).toBe("anthropic");
+		expect(session.model?.id).toBe(claude.id);
 		const latest = sessionManager.getBranch().findLast(entry => entry.type === "compaction");
 		expect(latest?.type === "compaction" && latest.method).toBe("remote");
 	});
@@ -187,7 +187,7 @@ describe("switch after an OpenAI remote compaction", () => {
 		const result = await session.compact(undefined, { readerModel: claude });
 
 		expect(handoffSpy).not.toHaveBeenCalled();
-		expect(result.summary).toBe("summary by openai");
+		expect(result.summary).toBe(`summary by ${gpt.id}`);
 		expect(compactSpy).toHaveBeenCalledTimes(1);
 		// Soft summarization re-expands the history behind the remote boundary.
 		expect(countFacts(JSON.stringify(compactSpy.mock.calls[0]![0].messagesToSummarize))).toBeGreaterThan(0);

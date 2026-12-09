@@ -2,7 +2,6 @@
 
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import type { CatalogPolicyInputs } from "@oh-my-pi/pi-catalog/types";
-import { OPENAI_HEADERS } from "@oh-my-pi/pi-catalog/wire/codex";
 import { APP_NAME, APP_URL, USER_AGENT } from "@oh-my-pi/pi-utils";
 
 /** Options controlling provider and protocol inference headers. */
@@ -156,12 +155,9 @@ export function applyInferenceHeaders(headers: Record<string, string>, options: 
 		} else if (options.protocol === "openai" && backend === "openai") {
 			// codex-rs `build_session_headers` sends hyphenated ids on every auth
 			// path, API key included; a root thread's session and thread ids coincide.
-			setHeader(headers, OPENAI_HEADERS.SESSION_ID, sessionId);
-			setHeader(headers, OPENAI_HEADERS.THREAD_ID, sessionId);
+			setHeader(headers, "session-id", sessionId);
+			setHeader(headers, "thread-id", sessionId);
 			setHeader(headers, "x-client-request-id", sessionId);
-			hostHeader = true;
-		} else if (backend === "openai-codex") {
-			// The Codex transport sets codex-rs's session headers itself.
 			hostHeader = true;
 		}
 		if (!hostHeader && options.protocol !== "google") {

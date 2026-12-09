@@ -13,7 +13,7 @@ import { findKind, mountOverlay } from "../../helpers/overlay-terminal";
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
 
-const PROVIDER = "anthropic";
+const PROVIDER = "github-copilot";
 const CONNECTIONS = "https://accounts.example.com/connections";
 const DISCONNECT_LABEL = "Disconnect account at host";
 const MANAGE_LABEL = "Manage connections";
@@ -39,7 +39,7 @@ describe("logout account selector", () => {
 		const term = mountOverlay(
 			() =>
 				LogoutAccountSelector({
-					provider: "Anthropic",
+					provider: "GitHub Copilot",
 					accounts,
 					onSelect: account => selected.push(account.credentialId),
 					onOpenConnection: () => {},

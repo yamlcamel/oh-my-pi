@@ -29,11 +29,8 @@ import {
 	cfgProvidersAnthropicSlowMode,
 	cfgProvidersCacheRetention,
 	cfgProvidersMaxInFlightRequests,
-	cfgProvidersMuseCodeStoreResponses,
-	cfgProvidersOpenaiCodexDaybreak,
 	cfgProvidersOpenaiLiveSteering,
 	cfgProvidersOpenaiResponsesWebsockets,
-	cfgProvidersOpenaiWebsockets,
 	cfgProvidersOpenrouterVariant,
 	cfgProvidersStreamFirstEventTimeoutSeconds,
 	cfgProvidersStreamIdleTimeoutSeconds,
@@ -56,9 +53,7 @@ export function resolveWebsocketPreference(
 			requestPreference !== false
 		);
 	}
-	if (model?.api !== "openai-codex-responses") return requestPreference;
-	const setting = cfgProvidersOpenaiWebsockets.get(settings);
-	return requestPreference ?? (setting === "on" ? true : setting === "off" ? false : undefined);
+	return requestPreference;
 }
 
 function timeoutSecondsToMs(value: number): number | undefined {
@@ -104,10 +99,7 @@ export function createSettingsAwareStreamFn(
 		const openrouterRoutingPreset = cfgProvidersOpenrouterVariant.get(settings);
 		const openrouterVariant =
 			openrouterRoutingPreset && openrouterRoutingPreset !== "default" ? openrouterRoutingPreset : undefined;
-		const textVerbosity =
-			model.api === "openai-codex-responses" || model.api === "openai-responses"
-				? cfgTextVerbosity.get(settings)
-				: undefined;
+		const textVerbosity = model.api === "openai-responses" ? cfgTextVerbosity.get(settings) : undefined;
 		// "auto" leaves the option unset so provider defaults and the
 		// PI_CACHE_RETENTION env override keep working; anything else is an
 		// explicit per-request retention (long restores 1h Anthropic TTLs and
@@ -143,16 +135,6 @@ export function createSettingsAwareStreamFn(
 						onLane: slowModeContext?.onLane,
 					})
 				: undefined;
-		// Opt-in: storage keeps prompts and outputs on Meta's side. The setting
-		// also reads PI_MUSE_STORE_RESPONSES, which overrides it while set.
-		const storeResponses =
-			streamOptions?.storeResponses ??
-			(model.provider === "muse-code" ? cfgProvidersMuseCodeStoreResponses.get(settings) : undefined);
-		// Per request from this session's settings: the process-wide default in
-		// pi-ai follows whichever session bound effects last.
-		const codexAccessPrograms =
-			streamOptions?.codexAccessPrograms ??
-			(model.api === "openai-codex-responses" ? cfgProvidersOpenaiCodexDaybreak.get(settings) : undefined);
 		const maxInFlightRequests = validateProviderMaxInFlightRequests(
 			streamOptions?.maxInFlightRequests ?? cfgProvidersMaxInFlightRequests.get(settings),
 		);
@@ -195,13 +177,11 @@ export function createSettingsAwareStreamFn(
 			// An off switch, not a default: the agent loop always offers its queue.
 			liveSteering: cfgProvidersOpenaiLiveSteering.get(settings) ? streamOptions?.liveSteering : undefined,
 			...(fallbacks !== undefined ? { fallbacks } : {}),
-			...(storeResponses !== undefined ? { storeResponses } : {}),
 			// A per-call worker never switches models: no fallback chain, including a
 			// caller-supplied one, and Factory drops its own refusal chain.
 			...(slowModeContext?.disableServerSideFallback || cfgOffline.get(settings)
 				? { fallbacks: undefined, disableServerSideFallback: true }
 				: {}),
-			...(codexAccessPrograms !== undefined ? { codexAccessPrograms } : {}),
 			...(slowModeHooks !== undefined ? { anthropicSlowMode: slowModeHooks } : {}),
 		};
 		return base(model, context, merged);

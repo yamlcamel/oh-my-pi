@@ -1,16 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { type Gateway, startGateway } from "./helpers/tai7";
+import { testModel } from "./helpers/uai7";
 
-const openaiSpeech = getBundledModel("deepinfra", "hexgrad/Kokoro-82M");
-const xaiSpeech = getBundledModel("xai", "grok-tts");
+const openaiSpeech = testModel({
+	id: "hexgrad/Kokoro-82M",
+	api: "openai-speech",
+	provider: "deepinfra",
+	kind: "tts",
+	baseUrl: "https://api.deepinfra.com/v1/openai",
+	contextWindow: null,
+	maxTokens: null,
+});
 const AUDIO = new Uint8Array([1, 3, 3, 7]);
 
 let gw: Gateway;
 beforeEach(async () => {
 	gw = await startGateway({
-		keys: { deepinfra: "deepinfra-secret", xai: "xai-secret" },
-		models: [openaiSpeech, xaiSpeech],
+		keys: { deepinfra: "deepinfra-secret" },
+		models: [openaiSpeech],
 		upstream: () => new Response(AUDIO, { headers: { "Content-Type": "application/octet-stream" } }),
 	});
 });
@@ -42,22 +49,6 @@ describe("auth-gateway speech", () => {
 				},
 			},
 		},
-		{
-			name: "maps OpenAI speech fields to the xAI TTS payload",
-			request: { model: xaiSpeech.id, input: "Hello from xAI", voice: "ara", response_format: "wav", speed: 1.2 },
-			contentType: "audio/wav",
-			upstream: {
-				url: `${xaiSpeech.baseUrl}/tts`,
-				auth: "Bearer xai-secret",
-				json: {
-					text: "Hello from xAI",
-					voice_id: "ara",
-					language: "auto",
-					speed: 1.2,
-					output_format: { codec: "wav", sample_rate: 24_000 },
-				},
-			},
-		},
 	])("$name", async ({ request, contentType, upstream }) => {
 		const response = await gw.post("/v1/audio/speech", request);
 		expect(response.status).toBe(200);
@@ -73,18 +64,6 @@ describe("auth-gateway speech", () => {
 			name: "an unsupported response_format",
 			request: { model: openaiSpeech.id, input: "No OGG", response_format: "ogg" },
 			status: 400,
-		},
-		{
-			name: "a schema-valid codec the xAI adapter rejects",
-			request: { model: xaiSpeech.id, input: "No FLAC", response_format: "flac" },
-			status: 400,
-			message: "xai-tts does not support flac output; use mp3, wav or pcm",
-		},
-		{
-			name: "xAI input past the adapter character limit",
-			request: { model: xaiSpeech.id, input: "a".repeat(60_001) },
-			status: 400,
-			message: "xai-tts input exceeds the 60000-character limit",
 		},
 		{
 			name: "an unknown speech model",

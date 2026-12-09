@@ -12,7 +12,7 @@ describe("/login slash command", () => {
 	it("submits a manual callback URL to the pending login without opening the selector", async () => {
 		const manualInput = new OAuthManualInputManager();
 		const callbackUrl = "http://localhost:1455/auth/callback?code=abc&state=xyz";
-		const pending = manualInput.waitForInput("openai-codex");
+		const pending = manualInput.waitForInput("cursor");
 		const h = harness(manualInput);
 		expect(await h.run(`/login ${callbackUrl}`)).toBe(true);
 		expect(h.showOAuthSelector).not.toHaveBeenCalled();
@@ -29,7 +29,7 @@ describe("/login slash command", () => {
 
 	it.each([
 		["/login", undefined],
-		["/login kagi", "kagi"],
+		["/login cursor", "cursor"],
 	])("routes %j to the login selector for provider %p", async (input, provider) => {
 		const h = harness();
 		expect(await h.run(input)).toBe(true);

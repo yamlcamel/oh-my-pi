@@ -35,9 +35,9 @@ function answer(text: string): AgentMessage {
 	return {
 		role: "assistant",
 		content: [{ type: "text", text }],
-		api: "openai-codex-responses",
-		provider: "openai-codex",
-		model: "gpt-5.5",
+		api: "openai-responses",
+		provider: "github-copilot",
+		model: "gpt-5.2",
 		usage: {
 			input: 0,
 			output: 0,
@@ -99,8 +99,8 @@ function fakeSession() {
 	};
 	const session = {
 		modelRegistry: { authStorage: {} },
-		model: { provider: "openai-codex" },
-		settings: Settings.isolated({}),
+		model: { provider: "github-copilot" },
+		settings: Settings.isolated({ "live.endpoint": "http://127.0.0.1:8080/v1" }),
 		sessionId: "s1",
 		subscribe: () => () => {},
 		sendCustomMessage: (message: { customType: string; content: string; attribution: "user" | "agent" }) => {

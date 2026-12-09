@@ -1,12 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { CreateAgentSessionOptions, ExtensionFactory } from "@oh-my-pi/pi-coding-agent/sdk";
 import { LeanSessionKit } from "./helpers/sdk-lean-session";
-
-const ENV_KEYS = ["LM_STUDIO_BASE_URL", "OLLAMA_BASE_URL", "OLLAMA_HOST", "OLLAMA_CONTEXT_LENGTH"] as const;
-const savedEnv = ENV_KEYS.map(key => [key, Bun.env[key]] as const);
 
 const runtimeProvider: ExtensionFactory = pi => {
 	pi.registerProvider("runtime-provider", {
@@ -38,22 +35,15 @@ interface RoleCase {
 	options?: Partial<CreateAgentSessionOptions>;
 }
 
-// Each case: a role resolves to a model the SDK cannot see in its static+cached startup catalog, while (in most
-// cases) a stray bundled-provider key would win `pickDefaultAvailableModel` and mask the still-unresolved role.
+// Each case: a role resolves to a model the SDK cannot see in its static+cached startup catalog, while a stray
+// bundled-provider key would win `pickDefaultAvailableModel` and mask the still-unresolved role.
 const CASES: RoleCase[] = [
 	{
 		// Extensions register their providers after the SDK's early `defaultRoleSpec` resolution.
 		issue: "#3569 default role on an extension-registered provider",
-		keys: ["openai"],
+		keys: ["github-copilot"],
 		role: ["default", "runtime-provider/runtime-model"],
 		options: { extensions: [runtimeProvider] },
-	},
-	{
-		// Discovery-only local providers ship no bundled models; main.ts discovers only after createAgentSession.
-		issue: "#6114 default role on discovery-only LM Studio",
-		routes: { "http://127.0.0.1:1234/v1/models": { data: [{ id: "qwen3-coder-30b" }] } },
-		keys: ["openai"],
-		role: ["default", "lm-studio/qwen3-coder-30b"],
 	},
 	{
 		issue: "#6162 default role on a models.yml openai-models-list provider",
@@ -66,40 +56,14 @@ const CASES: RoleCase[] = [
 			},
 		},
 		routes: { "https://example.com/v1/models": { data: [{ id: "some-model" }] } },
-		keys: ["my-provider", "openai"],
+		keys: ["my-provider", "github-copilot"],
 		role: ["default", "my-provider/some-model"],
-	},
-	{
-		// A deferred `--model @<role>` used to treat the role's expanded patterns as resolved and skip the refresh.
-		issue: "#8863 deferred @smol on a discoverable ollama provider",
-		providers: {
-			ollama: {
-				baseUrl: "http://127.0.0.1:11434/v1",
-				api: "openai-completions",
-				auth: "none",
-				discovery: { type: "ollama" },
-			},
-		},
-		routes: {
-			"http://127.0.0.1:11434/api/tags": { models: [{ name: "phi3" }] },
-			"http://127.0.0.1:11434/api/show": { capabilities: ["completion"] },
-		},
-		keys: [],
-		role: ["smol", "ollama/phi3"],
-		options: { modelPattern: "@smol", taskDepth: 1, agentId: "SubAgent" },
 	},
 ];
 
 describe("startup role resolution against providers outside the startup catalog", () => {
 	let kit: LeanSessionKit | undefined;
-	beforeEach(() => {
-		for (const key of ENV_KEYS) delete Bun.env[key];
-	});
 	afterEach(async () => {
-		for (const [key, value] of savedEnv) {
-			if (value === undefined) delete Bun.env[key];
-			else Bun.env[key] = value;
-		}
 		await kit?.[Symbol.asyncDispose]();
 		kit = undefined;
 	});

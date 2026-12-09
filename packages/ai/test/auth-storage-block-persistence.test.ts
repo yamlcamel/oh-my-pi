@@ -138,7 +138,7 @@ describe("AuthStorage credential block persistence", () => {
 		const store = await openStore(PROVIDER, "1", "2", "3");
 		const [first, second] = store.listAuthCredentials(PROVIDER);
 		const auth = await openAuth(store);
-		auth.blocks.upsert(block(first.id, "tier:fable"));
+		auth.blocks.upsert(block(first.id, "model-policy:claude-fable-5"));
 		auth.blocks.upsert(block(second.id, ""));
 		close(auth);
 		const reopened = await openAuth(await openStore());

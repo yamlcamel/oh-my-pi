@@ -17,8 +17,6 @@ export interface MCPToolsLoadResult {
 	errors: Array<{ path: string; error: string }>;
 	/** Connected server names */
 	connectedServers: string[];
-	/** Extracted Exa API keys from filtered MCP servers */
-	exaApiKeys: string[];
 }
 
 /** Options for loading MCP tools: discovery options plus manager setup. */
@@ -48,7 +46,6 @@ export async function discoverAndLoadMCPTools(cwd: string, options?: MCPToolsLoa
 			onStatus: options?.onStatus,
 			startupTimeoutMs: options?.startupTimeoutMs,
 			enableProjectConfig: options?.enableProjectConfig,
-			filterExa: options?.filterExa,
 			filterBrowser: options?.filterBrowser,
 			extensionRoots: options?.extensionRoots,
 			builtinTransforms: options?.builtinTransforms,
@@ -62,7 +59,6 @@ export async function discoverAndLoadMCPTools(cwd: string, options?: MCPToolsLoa
 			tools: [],
 			errors: [{ path: ".mcp.json", error: message }],
 			connectedServers: [],
-			exaApiKeys: [],
 		};
 	}
 
@@ -100,6 +96,5 @@ export async function discoverAndLoadMCPTools(cwd: string, options?: MCPToolsLoa
 		tools: loadedTools,
 		errors,
 		connectedServers: result.connectedServers,
-		exaApiKeys: result.exaApiKeys,
 	};
 }

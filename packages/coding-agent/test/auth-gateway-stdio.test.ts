@@ -1,16 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { type ModelKind, modelKind } from "@oh-my-pi/pi-catalog/types";
-import { selectorCandidates, stdioModelResolver } from "@oh-my-pi/pi-coding-agent/cli/auth-gateway-stdio";
+import { selectorCandidates } from "@oh-my-pi/pi-coding-agent/cli/auth-gateway-stdio";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 const cliEntry = path.resolve(import.meta.dir, "../src/cli.ts");
 
-const fast = getBundledModel("google", "gemini-3.5-flash")!;
-const mini = getBundledModel("openai", "gpt-4o-mini")!;
-const vertex = getBundledModel("google-vertex", "gemini-3.5-flash")!;
+const fast = getBundledModel("cursor", "claude-haiku-5-5")!;
+const mini = getBundledModel("github-copilot", "gpt-4o")!;
+const vertex = getBundledModel("github-copilot", "claude-haiku-5.5")!;
 const models = [fast, mini, vertex];
 const registry = { getAll: () => models, getAvailable: () => models };
 const key = (model: typeof fast) => `${model.provider}/${model.id}`;
@@ -62,37 +61,6 @@ describe("auth-gateway stdio model selectors", () => {
 		expect(
 			candidates(`${key(mini)},${key(fast)}`, { "retry.fallbackChains": { [key(mini)]: [key(vertex)] } }),
 		).toEqual([mini, vertex]);
-	});
-
-	describe("on a judge route", () => {
-		const jev = getBundledModel("typesafe", "jev-1.14.0")!;
-		const catalog = [...models, jev];
-		const byKind = (kind: ModelKind | "all" = "chat") =>
-			kind === "all" ? catalog : catalog.filter(model => modelKind(model) === kind);
-		const kinded = { getAll: byKind, getAvailable: byKind };
-
-		it("resolves a judge model id and the judge role to the judge runner", () => {
-			const settings = Settings.isolated({});
-			expect(selectorCandidates(key(jev), settings, kinded, "judge")).toEqual([jev]);
-			expect(selectorCandidates("@judge", settings, kinded, "judge")).toEqual([jev]);
-		});
-
-		it("keeps judge models out of chat routes", () => {
-			expect(selectorCandidates(key(jev), Settings.isolated({}), kinded)).toEqual([]);
-		});
-	});
-});
-
-describe("auth-gateway stdio model resolver", () => {
-	// A video job id is stateless: a fresh process must poll it without having submitted it.
-	it("resolves an unrouted id only to the available video model it names", () => {
-		const video = getBundledModel("openrouter", "alibaba/wan-2.6")!;
-		const catalog = [fast, video];
-		const resolve = stdioModelResolver(new Map(), {
-			getAvailable: (kind: ModelKind | "all" = "chat") => catalog.filter(model => modelKind(model) === kind),
-		});
-		expect(resolve(key(video))).toBe(video);
-		expect(resolve(key(fast))).toBeUndefined();
 	});
 });
 

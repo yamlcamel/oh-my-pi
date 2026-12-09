@@ -37,8 +37,9 @@ import { createAssistantMessage } from "./helpers";
 
 const NATIVE_SUMMARY = "## Goal\nAudit the handlers.\n\n## Next Steps\n1. Continue with chunk 11.";
 
-/** A first-party Claude model with on-demand compaction; `spec` overrides any field. */
+/** A first-party Claude model whose compat enables on-demand compaction; `spec` overrides any field. */
 function makeModel(spec: Partial<ModelSpec<ai.Api>> = {}): Model {
+	const compat = { supportsServerCompaction: true, firstPartyProvider: true, ...spec.compat };
 	return buildModel({
 		id: "claude-fable-5",
 		name: "Claude Fable 5",
@@ -51,21 +52,9 @@ function makeModel(spec: Partial<ModelSpec<ai.Api>> = {}): Model {
 		contextWindow: 1_000_000,
 		maxTokens: 128_000,
 		...spec,
+		compat,
 	} as ModelSpec<ai.Api>);
 }
-
-/** Bedrock support resolves from the authored identity and compat rules, not generated model data. */
-const makeBedrockModel = (spec: Partial<ModelSpec<ai.Api>> = {}) =>
-	makeModel({
-		id: "global.anthropic.claude-opus-5-5",
-		name: "Claude Opus 5.5 (Global)",
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
-		baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
-		contextWindow: 200_000,
-		maxTokens: 32_000,
-		...spec,
-	});
 
 const openAiModel = makeModel({
 	id: "gpt-5",
@@ -157,14 +146,10 @@ afterEach(() => {
 });
 
 describe("shouldUseAnthropicNativeCompaction", () => {
-	const gatewayUrl = "https://llm-gateway.example.com/bedrock";
 	test.each<[string, Model, boolean]>([
 		["a first-party beta model", makeModel(), true],
 		["remote compaction disabled", makeModel({ remoteCompaction: { enabled: false } }), false],
 		["server compaction unsupported by compat", makeModel({ compat: { supportsServerCompaction: false } }), false],
-		// These generations lack the on-demand compaction capability in catalog policy.
-		["Haiku 4.5", makeModel({ id: "claude-haiku-4-5", name: "Claude Haiku 4.5" }), false],
-		["Sonnet 4.5", makeModel({ id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }), false],
 		// A first-party model routed through a proxy is not assumed to accept the beta.
 		["a proxied first-party model", makeModel({ baseUrl: "https://proxy.example" }), false],
 		[
@@ -177,26 +162,6 @@ describe("shouldUseAnthropicNativeCompaction", () => {
 			false,
 		],
 		["an OpenAI model", openAiModel, false],
-		["Bedrock Converse on AWS", makeBedrockModel(), true],
-		[
-			"Bedrock on a VPC endpoint",
-			makeBedrockModel({ baseUrl: "https://vpce-0abc-xyz.bedrock-runtime.us-west-2.vpce.amazonaws.com" }),
-			true,
-		],
-		["Bedrock with remote compaction disabled", makeBedrockModel({ remoteCompaction: { enabled: false } }), false],
-		// A gateway may implement only Converse: native compaction needs an explicit opt-in.
-		["a Bedrock gateway", makeBedrockModel({ baseUrl: gatewayUrl }), false],
-		[
-			"an opted-in Bedrock gateway",
-			makeBedrockModel({ baseUrl: gatewayUrl, remoteCompaction: { enabled: true } }),
-			true,
-		],
-		// Revisions without the model-card capability never take the lane, even when opted in.
-		[
-			"an opted-in Bedrock revision without the capability",
-			makeBedrockModel({ id: "anthropic.claude-sonnet-4-6", remoteCompaction: { enabled: true } }),
-			false,
-		],
 		["a custom api declaring Anthropic compaction", makeGatewayModel(), true],
 		[
 			"a custom api declaring another compaction api",
@@ -225,7 +190,6 @@ describe("shouldUseAnthropicNativeCompaction", () => {
 	test("counts as provider-native compaction behind the remote setting", () => {
 		expect(shouldUseProviderNativeCompaction(makeModel(), { remoteEnabled: true })).toBe(true);
 		expect(shouldUseProviderNativeCompaction(makeModel(), { remoteEnabled: false })).toBe(false);
-		expect(shouldUseProviderNativeCompaction(makeBedrockModel(), { remoteEnabled: false })).toBe(false);
 	});
 });
 
@@ -334,37 +298,6 @@ describe("compact() Anthropic native lane", () => {
 		);
 		expect(calls[0]?.ctx.messages[0]).toMatchObject({
 			providerPayload: { type: "anthropicCompaction", signature: "fable_sig" },
-		});
-	});
-
-	test("compacts Bedrock Converse models through the native lane and persists the signed block", async () => {
-		const model = makeBedrockModel();
-		const { calls, run } = signedLane(model, { content: NATIVE_SUMMARY, signature: "bedrock_sig_2" });
-
-		const result = await run(
-			makePreparation({
-				previousSummary: "prior Bedrock summary",
-				previousPreserveData: {
-					anthropicCompaction: {
-						provider: model.provider,
-						content: "prior Bedrock summary",
-						signature: "bedrock_sig_1",
-					},
-				},
-				recentMessages: [assistantMessage(model, { content: [{ type: "text", text: "recent" }], timestamp: 2 })],
-			}),
-		);
-
-		expect(calls).toHaveLength(1);
-		expect(calls[0]?.model).toBe(model);
-		expect(calls[0]?.options.anthropicCompaction).toEqual({ instructions: expect.any(String), filesDueBefore: 2 });
-		expect(calls[0]?.ctx.messages[0]).toMatchObject({
-			providerPayload: { type: "anthropicCompaction", signature: "bedrock_sig_1" },
-		});
-		expect(result.preserveData?.anthropicCompaction).toMatchObject({
-			provider: "amazon-bedrock",
-			content: NATIVE_SUMMARY,
-			signature: "bedrock_sig_2",
 		});
 	});
 
@@ -702,7 +635,12 @@ describe("compact() Anthropic native lane", () => {
 	);
 
 	describe("budgets thinking for the effort in force, not one selected since the last turn", () => {
-		const model = getBundledModel("anthropic", "claude-opus-5-5") as Model<"anthropic-messages">;
+		const bundled = getBundledModel("github-copilot", "claude-opus-5.5") as Model<"anthropic-messages">;
+		// Per-message effort controls let a recorded effort stay in force across turns.
+		const model: Model<"anthropic-messages"> = {
+			...bundled,
+			compat: { ...bundled.compat, supportsPerMessageEffort: true },
+		};
 		test.each<[string, AnthropicRequestControls["effort"], Effort | undefined, string | undefined, number]>([
 			[
 				"high in force, low selected",

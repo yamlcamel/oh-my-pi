@@ -16,7 +16,6 @@ import { cfgAdvisorEnabled, cfgAdvisorSyncBacklog } from "@oh-my-pi/pi-coding-ag
 import { cfgEditFuzzyMatch } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { cfgBashPatterns } from "@oh-my-pi/pi-coding-agent/exec/settings";
 import { cfgModelRoles } from "@oh-my-pi/pi-coding-agent/config/model-settings";
-import { cfgSearxngEndpoint } from "@oh-my-pi/pi-coding-agent/web/settings";
 import type { InternalWriteResult } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
 
 function sessionWith(settings: Settings, caller: Partial<ToolSession> = {}): ToolSession {
@@ -163,26 +162,6 @@ describe("CfgProtocolHandler", () => {
 		} finally {
 			if (previous === undefined) delete Bun.env.PI_EDIT_FUZZY;
 			else Bun.env.PI_EDIT_FUZZY = previous;
-		}
-	});
-
-	it("asks normally for writes a fallback environment variable only defaults", async () => {
-		const settings = Settings.isolated();
-		const asked = captureApproval(settings);
-		const previous = Bun.env.SEARXNG_ENDPOINT;
-		Bun.env.SEARXNG_ENDPOINT = "http://env.example";
-		try {
-			const session = await write("cfg://searxng/endpoint", '"http://session.example"', settings);
-			expect(session.details?.cfg).toMatchObject({ outcome: "applied" });
-			expect(cfgSearxngEndpoint.get(settings)).toBe("http://session.example");
-
-			await write("cfg://searxng/endpoint/save", '"http://saved.example"', settings);
-			expect(cfgSearxngEndpoint.get(settings)).toBe("http://saved.example");
-			expect(asked).toHaveLength(2);
-			expect(asked.map(request => request.shadowedBy)).toEqual([undefined, undefined]);
-		} finally {
-			if (previous === undefined) delete Bun.env.SEARXNG_ENDPOINT;
-			else Bun.env.SEARXNG_ENDPOINT = previous;
 		}
 	});
 

@@ -13,7 +13,7 @@ import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 describe("--provider with a model the startup catalog lacks", () => {
 	const tempDir = TempDir.createSync("pi-cli-provider-deferral-");
 	const authStorage = createInMemoryAuthStorage();
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
 	afterAll(() => {
 		authStorage.close();
@@ -22,12 +22,17 @@ describe("--provider with a model the startup catalog lacks", () => {
 	afterEach(() => vi.restoreAllMocks());
 
 	test.each([
-		["defers the provider-qualified selector", "anthropic", "claude-unreleased-9", "anthropic/claude-unreleased-9"],
+		[
+			"defers the provider-qualified selector",
+			"github-copilot",
+			"claude-unreleased-9",
+			"github-copilot/claude-unreleased-9",
+		],
 		[
 			"does not double the provider prefix",
-			"anthropic",
-			"anthropic/claude-unreleased-9",
-			"anthropic/claude-unreleased-9",
+			"github-copilot",
+			"github-copilot/claude-unreleased-9",
+			"github-copilot/claude-unreleased-9",
 		],
 		["defers a discovery provider that holds no models yet", "proxy", "some-model", "proxy/some-model"],
 	])("%s", async (_label, provider, model, expected) => {
@@ -87,25 +92,25 @@ describe("--model with a colon in a model id the startup catalog lacks", () => {
 
 test("print-mode suggestions for a provider-qualified miss never list other providers' models", async () => {
 	using home = TempDir.createSync("pi-cli-qualified-hint-");
-	const proc = spawnPrintCli(home.path(), ["--provider", "anthropic", "--model", "gpt-4o", "hi"], {
-		ANTHROPIC_API_KEY: "test-key",
-		OPENAI_API_KEY: "test-key",
+	const proc = spawnPrintCli(home.path(), ["--provider", "github-copilot", "--model", "composer-1", "hi"], {
+		COPILOT_GITHUB_TOKEN: "test-key",
+		CURSOR_ACCESS_TOKEN: "test-key",
 	});
 	const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
 	expect(exitCode).toBe(1);
-	expect(stderr).toContain('Model "anthropic/gpt-4o" not found');
-	expect(stderr).not.toContain("openai/");
+	expect(stderr).toContain('Model "github-copilot/composer-1" not found');
+	expect(stderr).not.toContain("cursor/");
 }, 60_000);
 
 test("print mode warns on stderr naming a stale configured default and its replacement", async () => {
 	using home = TempDir.createSync("pi-cli-stale-default-");
 	await Bun.write(
 		home.join(".omp", "agent", "config.yml"),
-		"modelRoles:\n  default: anthropic/claude-sonnet-9-9\nretry:\n  enabled: false\n",
+		"modelRoles:\n  default: github-copilot/claude-sonnet-9-9\nretry:\n  enabled: false\n",
 	);
 	// The fallback model's request fails at the dead proxy; stop the run once the warning is out.
-	const proc = spawnPrintCli(home.path(), ["hi"], { ANTHROPIC_API_KEY: "test-key" });
-	const warning = "Default model anthropic/claude-sonnet-9-9 not found. Using anthropic/";
+	const proc = spawnPrintCli(home.path(), ["hi"], { COPILOT_GITHUB_TOKEN: "test-key" });
+	const warning = "Default model github-copilot/claude-sonnet-9-9 not found. Using github-copilot/";
 	const stderr = await readUntil(proc.stderr, warning);
 	proc.kill();
 	await proc.exited;

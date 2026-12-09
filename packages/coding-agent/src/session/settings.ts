@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { isRecord } from "@oh-my-pi/pi-utils";
 import { CACHE_RETENTION_SETTING_VALUES } from "../config/cache-retention";
-import { combine, effect, register, type ScopeLike, type Setting, type SettingValueOf } from "../config/registry";
+import { combine, effect, register, type SettingValueOf } from "../config/registry";
 import {
 	buildServiceTierByFamily,
 	SERVICE_TIER_ANTHROPIC_OPTIONS,
@@ -29,8 +29,6 @@ import {
 import { DEFAULT_WEB_SEARCH_TIMEOUT_SECONDS, MAX_WEB_SEARCH_TIMEOUT_SECONDS } from "../web/search/types";
 import { compileModelPatterns } from "../utils/model-patterns";
 import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
-import { configureProviderStoreResponses } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
-import { configureCodexAccessPrograms } from "@oh-my-pi/pi-ai/providers/openai-codex/access-programs";
 import { configureProviderMaxInFlightRequests, configureProviderSlotBroker } from "@oh-my-pi/pi-ai/stream";
 import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { formatKeyHint } from "../ui/keys/hints";
@@ -1167,28 +1165,6 @@ export const cfgProvidersOpenaiExternalWebAccess = register({
 	},
 });
 
-export const cfgProvidersFireworksTier = register({
-	id: "providers.fireworksTier",
-	type: "enum",
-	values: ["standard", "priority"] as const,
-	default: "standard",
-	ui: {
-		tab: "providers",
-		group: "Fireworks",
-		label: "Fireworks Tier",
-		description:
-			'Serving path for Fireworks requests. Priority sends `service_tier: "priority"` for higher reliability during peak traffic at a higher price; Standard omits it. Fast (`-fast`) models ignore this — Fast is its own serving path.',
-		options: [
-			{ value: "standard", label: "Standard", description: "Default serving path (no service_tier)" },
-			{
-				value: "priority",
-				label: "Priority",
-				description: "Priority serving path: higher reliability, premium per-token pricing",
-			},
-		],
-	},
-});
-
 export const cfgProvidersTinyModelDevice = register({
 	id: "providers.tinyModelDevice",
 	type: "enum",
@@ -1273,42 +1249,6 @@ export const cfgFeaturesUnexpectedStopDetection = register({
 	},
 });
 
-export const cfgProvidersKimiApiFormat = register({
-	id: "providers.kimiApiFormat",
-	type: "enum",
-	values: ["auto", "openai", "anthropic"] as const,
-	default: "auto",
-	ui: {
-		tab: "providers",
-		group: "Protocol",
-		label: "Kimi API Format",
-		description: "API format for Kimi Code provider (auto follows live model metadata)",
-		options: [
-			{ value: "auto", label: "Auto", description: "Use the model's server-declared protocol" },
-			{ value: "openai", label: "OpenAI", description: "api.kimi.com" },
-			{ value: "anthropic", label: "Anthropic", description: "api.moonshot.ai" },
-		],
-	},
-});
-
-export const cfgProvidersOpenaiWebsockets = register({
-	id: "providers.openaiWebsockets",
-	type: "enum",
-	values: ["auto", "off", "on"] as const,
-	default: "auto",
-	ui: {
-		tab: "providers",
-		group: "Protocol",
-		label: "OpenAI Codex WebSockets",
-		description: "WebSocket policy for OpenAI Codex models only",
-		options: [
-			{ value: "auto", label: "Auto", description: "Use Codex model defaults" },
-			{ value: "off", label: "Off", description: "Disable WebSockets for OpenAI Codex models" },
-			{ value: "on", label: "On", description: "Force websockets for OpenAI Codex models" },
-		],
-	},
-});
-
 export const cfgProvidersOpenaiResponsesWebsockets = register({
 	id: "providers.openaiResponsesWebsockets",
 	type: "boolean",
@@ -1333,39 +1273,6 @@ export const cfgProvidersOpenaiLiveSteering = register({
 			"Deliver messages typed while a GPT-6 response streams into that response over the Codex WebSocket, instead of waiting for the next tool boundary",
 	},
 });
-
-export const cfgProvidersMuseCodeStoreResponses = register({
-	id: "providers.muse-code.storeResponses",
-	type: "boolean",
-	default: false,
-	env: "PI_MUSE_STORE_RESPONSES",
-	ui: {
-		tab: "providers",
-		group: "Protocol",
-		label: "Muse Code Stored Responses",
-		description:
-			"Store Muse Code results on Meta's servers so a turn whose connection drops is recovered instead of re-run. Stored runs keep prompts and outputs on Meta's side.",
-	},
-});
-// Process-wide too, so side requests that call `completeSimple`/`streamSimple`
-// directly (titles, commit messages, memories) follow the setting.
-effect(cfgProvidersMuseCodeStoreResponses, enabled => configureProviderStoreResponses({ "muse-code": enabled }));
-
-export const cfgProvidersOpenaiCodexDaybreak = register({
-	id: "providers.openai-codex.daybreak",
-	type: "boolean",
-	default: true,
-	ui: {
-		tab: "providers",
-		group: "Protocol",
-		label: "Codex Daybreak Blue",
-		description:
-			"Automatically request the Daybreak Blue cyber access program on ChatGPT accounts eligible for it. OpenAI may use content from Daybreak Blue sessions to improve its models. Does not cover dedicated Daybreak Blue models (gpt-daybreak-blue-*), which may still run as Daybreak sessions.",
-	},
-});
-// Sessions pass their own value per request; this process-wide default covers
-// callers without a session stream function (titles, commit messages, memories).
-effect(cfgProvidersOpenaiCodexDaybreak, enabled => configureCodexAccessPrograms(enabled));
 
 export const cfgProvidersCacheRetention = register({
 	id: "providers.cacheRetention",
@@ -1561,242 +1468,6 @@ export const cfgProvidersOpenrouterVariant = register({
 		],
 	},
 });
-
-export const cfgProvidersFetch = register({
-	id: "providers.fetch",
-	type: "enum",
-	values: ["auto", "local", "parallel", "firecrawl", "jina"] as const,
-	default: "auto",
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Fetch Provider",
-		description: "Reader backend priority for the fetch/read URL tool",
-		options: [
-			{
-				value: "auto",
-				label: "Auto",
-				description: "Priority: local > parallel > firecrawl > jina",
-			},
-			{ value: "local", label: "Local", description: "In-process reader engine (always available)" },
-			{ value: "parallel", label: "Parallel", description: "Requires PARALLEL_API_KEY" },
-			{ value: "firecrawl", label: "Firecrawl", description: "Requires FIRECRAWL_API_KEY" },
-			{ value: "jina", label: "Jina", description: "Uses r.jina.ai reader (JINA_API_KEY optional)" },
-		],
-	},
-});
-
-/**
- * Whether `web_search` and the URL reader may use third-party services the user
- * holds no credential for. Off, they stick to configured services; a per-request
- * `omp q --model` selector still runs.
- */
-export const cfgProvidersWebKeyless = register({
-	id: "providers.webKeyless",
-	type: "boolean",
-	default: true,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Keyless Web Services",
-		description:
-			"Let web search and URL reading use third-party services without your credential: keyless Parallel, Exa, Firecrawl, Keenable, and Perplexity, the Jina reader, and scraped engines (Startpage, DuckDuckGo, Ecosia, Google, Mojeek, Hacker News). Off, only services you configured run.",
-	},
-});
-
-/** A saved-reset window with its own auto-redeem consent. */
-export type ResetWindow = "5h" | "weekly" | "fable";
-
-function resetWindowSetting<const Id extends string>(id: Id, label: string, description: string) {
-	return register({
-		id,
-		type: "enum",
-		values: ["unset", "yes", "no"] as const,
-		default: "unset" as const,
-		ui: {
-			tab: "providers",
-			group: "Services",
-			label,
-			description: `${description} unset asks before spending and never spends without a prompt; yes spends without asking; no never spends.`,
-			options: [
-				{ value: "unset", label: "Unset", description: "Ask before spending; never spend without a prompt." },
-				{ value: "yes", label: "Yes", description: "Spend eligible saved resets without asking." },
-				{ value: "no", label: "No", description: "Never spend saved resets for this window." },
-			],
-		},
-	});
-}
-
-// Codex saved rate-limit resets (auto-redeem)
-export const cfgCodexResetsAutoRedeem5h = resetWindowSetting(
-	"codexResets.autoRedeem5h",
-	"Codex Auto-Redeem Saved Resets (5h)",
-	"Spend saved Codex resets on 5-hour-only blocks and on expiring credits whose fullest chat window is 5h.",
-);
-
-export const cfgCodexResetsAutoRedeemWeekly = resetWindowSetting(
-	"codexResets.autoRedeemWeekly",
-	"Codex Auto-Redeem Saved Resets (Weekly)",
-	"Spend saved Codex resets on weekly blocks and on expiring credits whose fullest chat window is weekly. A block known only from a short 429 wait needs both Codex windows.",
-);
-
-export const cfgCodexResetsMinBlockedMinutes = register({
-	id: "codexResets.minBlockedMinutes",
-	type: "number",
-	default: 60,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Codex Auto-Redeem Min Block",
-		description:
-			"Only auto-redeem when the natural unblock — the latest reset among the exhausted 5h/weekly windows — is at least this many minutes away (don't spend a scarce credit to save a short wait). Raise it (e.g. 360) to ignore 5h-only blocks.",
-	},
-});
-
-export const cfgCodexResetsKeepCredits = register({
-	id: "codexResets.keepCredits",
-	type: "number",
-	default: 0,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Codex Auto-Redeem Reserve",
-		description:
-			"Never auto-spend below this many saved resets (0 = the last credit may be spent automatically). Credits about to expire are exempt — a reserved credit that expires preserves nothing.",
-	},
-});
-
-export const cfgCodexResetsSalvageHorizonHours = register({
-	id: "codexResets.salvageHorizonHours",
-	type: "number",
-	default: 12,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Codex Reset Salvage Horizon",
-		description:
-			"With auto-redeem enabled, spend a saved Codex reset within this many hours of expiry when either chat window has meaningful usage. 0 disables early salvage; credits expiring within 5 minutes are still attempted regardless of usage.",
-	},
-});
-
-export const cfgCodexResetsExpirySalvage = register({
-	id: "codexResets.expirySalvage",
-	type: "boolean",
-	default: true,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Codex Reset Expiry Salvage",
-		description:
-			"Spend saved Codex resets that are about to expire, even when no chat window is exhausted (a full reset forfeits any remaining weekly headroom and restarts the window). Off: auto-redeem only restores an exhausted, blocked account, and expiring credits are left to lapse, including the 5-minute last chance.",
-	},
-});
-
-/** Codex saved-reset auto-redeem policy (`codexResets.*`). */
-export const cfgCodexResets = combine({
-	autoRedeem5h: cfgCodexResetsAutoRedeem5h,
-	autoRedeemWeekly: cfgCodexResetsAutoRedeemWeekly,
-	minBlockedMinutes: cfgCodexResetsMinBlockedMinutes,
-	keepCredits: cfgCodexResetsKeepCredits,
-	salvageHorizonHours: cfgCodexResetsSalvageHorizonHours,
-	expirySalvage: cfgCodexResetsExpirySalvage,
-});
-
-/** Whether automatic reset redemption asks first, spends, or remains disabled. */
-export type ResetAutoRedeemMode = SettingValueOf<typeof cfgCodexResetsAutoRedeem5h>;
-
-// Claude Cedar/Juniper/Fable rate-limit resets (independent auto-redeem consent)
-export const cfgClaudeResetsAutoRedeem5h = resetWindowSetting(
-	"claudeResets.autoRedeem5h",
-	"Claude Auto-Redeem Saved Resets (5h)",
-	"Spend Claude Cedar or Juniper resets on 5-hour-only blocks and on expiring grants whose fullest covered limit is 5h.",
-);
-
-export const cfgClaudeResetsAutoRedeemWeekly = resetWindowSetting(
-	"claudeResets.autoRedeemWeekly",
-	"Claude Auto-Redeem Saved Resets (Weekly)",
-	"Spend Claude Cedar resets on weekly or model-scoped blocks and on expiring grants whose fullest covered limit is weekly.",
-);
-
-export const cfgClaudeResetsAutoRedeemFable = resetWindowSetting(
-	"claudeResets.autoRedeemFable",
-	"Claude Auto-Redeem Fable Resets",
-	"Spend Claude Fable launch resets, which restore Fable weekly usage plus the 5h window. Only this setting governs them.",
-);
-
-export const cfgClaudeResetsMinBlockedMinutes = register({
-	id: "claudeResets.minBlockedMinutes",
-	type: "number",
-	default: 60,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Claude Auto-Redeem Min Block",
-		description:
-			"Only auto-redeem when the natural unblock — the latest reset among the exhausted covered windows — is at least this many minutes away. A 5-hour-only reset is never used for a weekly or model-scoped block.",
-	},
-});
-
-export const cfgClaudeResetsKeepCredits = register({
-	id: "claudeResets.keepCredits",
-	type: "number",
-	default: 0,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Claude Auto-Redeem Reserve",
-		description:
-			"Keep at least this many Claude resets banked (0 allows the last eligible reset to be spent automatically). The reserve applies to early salvage, but not to eligible resets expiring within 5 minutes.",
-	},
-});
-
-export const cfgClaudeResetsSalvageHorizonHours = register({
-	id: "claudeResets.salvageHorizonHours",
-	type: "number",
-	default: 12,
-	ui: {
-		tab: "providers",
-		group: "Services",
-		label: "Claude Reset Salvage Horizon",
-		description:
-			"With auto-redeem enabled, use a server-selected Cedar reset within this many hours of expiry when its covered windows have meaningful usage. 0 disables early salvage; eligible Cedar or Juniper resets expiring within 5 minutes are still attempted regardless of usage or reserve. Provider limit requirements still apply.",
-	},
-});
-
-/** Claude reset auto-redeem policy (`claudeResets.*`), independent of {@link cfgCodexResets}. */
-export const cfgClaudeResets = combine({
-	autoRedeem5h: cfgClaudeResetsAutoRedeem5h,
-	autoRedeemWeekly: cfgClaudeResetsAutoRedeemWeekly,
-	autoRedeemFable: cfgClaudeResetsAutoRedeemFable,
-	minBlockedMinutes: cfgClaudeResetsMinBlockedMinutes,
-	keepCredits: cfgClaudeResetsKeepCredits,
-	salvageHorizonHours: cfgClaudeResetsSalvageHorizonHours,
-});
-
-/** Each provider's saved-reset window settings: the only keys a consent answer is saved to. */
-export const resetWindowSettings: Record<
-	"openai-codex" | "anthropic",
-	Partial<Record<ResetWindow, Setting<ResetAutoRedeemMode>>>
-> = {
-	"openai-codex": { "5h": cfgCodexResetsAutoRedeem5h, weekly: cfgCodexResetsAutoRedeemWeekly },
-	anthropic: {
-		"5h": cfgClaudeResetsAutoRedeem5h,
-		weekly: cfgClaudeResetsAutoRedeemWeekly,
-		fable: cfgClaudeResetsAutoRedeemFable,
-	},
-};
-
-/** Each saved-reset window's consent; a window a provider lacks reads as `no`. */
-export type ResetWindowModes = Partial<Record<ResetWindow, ResetAutoRedeemMode>>;
-
-/** The current consent of every saved-reset window `provider` has. */
-export function resetWindowModes(provider: "openai-codex" | "anthropic", scope: ScopeLike): ResetWindowModes {
-	const modes: ResetWindowModes = {};
-	for (const [window, setting] of Object.entries(resetWindowSettings[provider])) {
-		modes[window as ResetWindow] = setting.get(scope);
-	}
-	return modes;
-}
 
 export const cfgProviderAppendOnlyContext = register({
 	id: "provider.appendOnlyContext",

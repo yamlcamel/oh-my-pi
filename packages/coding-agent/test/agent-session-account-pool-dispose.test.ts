@@ -7,12 +7,12 @@ import { assistantMessage, sonnet, useSessionHarness } from "./helpers/agent-ses
 
 const PROVIDER_SESSION_ID = "pooled-provider-session";
 // An unrestricted session resolves the runtime key; a pooled one never does.
-const h = useSessionHarness({ anthropic: "runtime-key" });
-const resolvedKey = () => h.auth.keys.get("anthropic", PROVIDER_SESSION_ID);
+const h = useSessionHarness({ cursor: "runtime-key", "github-copilot": "runtime-key" });
+const resolvedKey = () => h.auth.keys.get("cursor", PROVIDER_SESSION_ID);
 
 beforeEach(async () => {
 	await h.auth.credentials.set(
-		"anthropic",
+		"cursor",
 		["a", "b", "c"].map(suffix => ({
 			type: "oauth" as const,
 			access: `access-${suffix}`,
@@ -38,11 +38,7 @@ async function createPooledSession(
 	stallUntil?: Promise<void>,
 ): Promise<{ session: AgentSession; released: Promise<void> }> {
 	const sessionManager = SessionManager.inMemory(h.dir.path());
-	const accountPoolScope = new SessionAccountPoolScope(
-		h.auth,
-		{ anthropic: ["email:c@example.com|org:org-c"] },
-		PROVIDER_SESSION_ID,
-	);
+	const accountPoolScope = new SessionAccountPoolScope(h.auth, { cursor: ["account:account-c"] }, PROVIDER_SESSION_ID);
 	const modelRegistry = accountPoolScope.registry(h.registry);
 	const reached = Promise.withResolvers<void>();
 	const extensionRunner = stallUntil

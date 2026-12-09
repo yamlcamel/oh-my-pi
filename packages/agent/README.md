@@ -17,7 +17,7 @@ import { getModel } from "@oh-my-pi/pi-ai";
 const agent = new Agent({
 	initialState: {
 		systemPrompt: ["You are a helpful assistant."],
-		model: getModel("anthropic", "claude-sonnet-4-20250514"),
+		model: getModel("github-copilot", "claude-sonnet-4.5"),
 	},
 });
 
@@ -200,7 +200,7 @@ await agent.continue();
 
 ```typescript
 agent.setSystemPrompt("New prompt");
-agent.setModel(getModel("openai", "gpt-4o"));
+agent.setModel(getModel("github-copilot", "gpt-4o"));
 agent.setThinkingLevel("medium");
 agent.setTools([myTool]);
 agent.replaceMessages(newMessages);
@@ -359,7 +359,7 @@ const context: AgentContext = {
 };
 
 const config: AgentLoopConfig = {
-	model: getModel("openai", "gpt-4o"),
+	model: getModel("github-copilot", "gpt-4o"),
 	convertToLlm: msgs => msgs.filter(m => ["user", "assistant", "toolResult"].includes(m.role)),
 };
 

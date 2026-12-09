@@ -219,7 +219,7 @@ class FakeJudge implements Judge {
 				answers[key] = { type: "noul", noul: value };
 			}
 			return {
-				api: "typesafe",
+				api: "openai-completions",
 				provider: "fake",
 				model: "fake",
 				answers: answers as JudgmentResult<Q>["answers"],

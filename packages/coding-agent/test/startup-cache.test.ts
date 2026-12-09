@@ -105,31 +105,31 @@ describe("interactive mode status prediction", () => {
 	}
 
 	it("caches the configured default model, not the model this session switched to", async () => {
-		h.session.modelRegistry.authStorage.keys.setRuntime("anthropic", "test-key");
-		h.session.settings.setModelRole("default", "anthropic/claude-opus-4-5");
+		h.session.modelRegistry.authStorage.keys.setRuntime("github-copilot", "test-key");
+		h.session.settings.setModelRole("default", "github-copilot/claude-opus-4.5");
 		const cache = await predictOnStartup();
 		const predicted = cache.read(getProjectDir()).status!;
 		// The other project's first frame shares a global default.
 		const elsewhere = cache.read(h.dir.join("never-ran")).status;
 		cache.close();
-		// The live session runs claude-sonnet-4-5 (a `--model` launch, a temporary switch, a focused agent).
-		expect(predicted.facts.model?.id).toBe("claude-opus-4-5");
+		// The live session runs claude-sonnet-4.5 (a `--model` launch, a temporary switch, a focused agent).
+		expect(predicted.facts.model?.id).toBe("claude-opus-4.5");
 		expect(elsewhere).toEqual(predicted);
 		const bar = predictedStatusLine(predicted, h.dir.path());
 		const label = segmentView("model", bar.facts(), effectiveStatusSettings(bar.settings()))
 			?.spans.map(part => part.t)
 			.join("");
-		expect(label).toContain("anthropic/");
+		expect(label).toContain("github-copilot/");
 	});
 
 	it("keeps a project-scoped default out of other folders' first frame", async () => {
-		h.session.modelRegistry.authStorage.keys.setRuntime("anthropic", "test-key");
-		h.session.settings.setProjectModelRole("default", "anthropic/claude-opus-4-5");
+		h.session.modelRegistry.authStorage.keys.setRuntime("github-copilot", "test-key");
+		h.session.settings.setProjectModelRole("default", "github-copilot/claude-opus-4.5");
 		const cache = await predictOnStartup();
 		const own = cache.read(getProjectDir()).status;
 		const elsewhere = cache.read(h.dir.join("never-ran")).status;
 		cache.close();
-		expect(own?.facts.model?.id).toBe("claude-opus-4-5");
+		expect(own?.facts.model?.id).toBe("claude-opus-4.5");
 		expect(elsewhere).toBeUndefined();
 	});
 });

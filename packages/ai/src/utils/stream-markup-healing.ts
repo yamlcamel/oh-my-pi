@@ -227,13 +227,13 @@ export function generateHealedToolCallId(): string {
 }
 
 /**
- * Pick the leaked-markup healer for an OpenAI-compatible / Ollama visible-text
+ * Pick the leaked-markup healer for an OpenAI-compatible visible-text
  * stream. Kimi chat-template tokens and DeepSeek DSML envelopes need their
  * dedicated tool-call grammars; every other model uses `"thinking"`. All three
  * patterns run the generic {@link ThinkingInbandScanner}, so leaked reasoning
  * idioms (e.g. a Gemini ` ```thinking ` fence on OpenRouter) are always healed.
  */
-export function getStreamMarkupHealingPattern(model: Model<"ollama-chat">): StreamMarkupHealingPattern {
+export function getStreamMarkupHealingPattern(model: Model<"openai-completions">): StreamMarkupHealingPattern {
 	if (model.identity.class === "kimi") return "kimi";
 	if (model.identity.class === "deepseek") return "dsml";
 	return "thinking";

@@ -56,7 +56,7 @@ import { createAssistantMessage } from "./helpers/agent-session-setup";
 import { acpSlash, tuiSlash } from "./helpers/codingagen-29";
 import { createTestImageDescriptions } from "./helpers/image-description";
 
-const MINI = getBundledModel("openai", "gpt-4o-mini");
+const MINI = getBundledModel("github-copilot", "gpt-4o");
 
 function createModelRegistryStub(key = "key") {
 	return {
@@ -726,7 +726,7 @@ describe("AgentSession message pipeline", () => {
 		};
 		const session = makeSession({ transformContext: messages => [...messages, note], convertToLlm });
 		const history: AgentMessage[] = [{ role: "user", content: "continue", timestamp: 0 }];
-		const claude = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const claude = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		const restricted = await session.convertMessagesToLlm(history, undefined, claude);
 		expect(restricted.map(getConvertedUserText)).toEqual(["continue"]);
 		expect(await session.convertMessagesToLlm(history)).toContainEqual(
@@ -846,7 +846,6 @@ describe("AgentSession message pipeline", () => {
 			model: testModel({ api: scripted.api }),
 			messages: [{ role: "user", content: "The experiment codename is zephyr-42.", timestamp: 1 }],
 			agentOptions: { promptCacheKey },
-			settings: isolated({ "providers.openaiWebsockets": "on" }),
 		});
 		const context = runner.createContext();
 		if (!context.runEphemeralTurn) throw new Error("Host did not expose side turns");
@@ -875,7 +874,6 @@ describe("AgentSession message pipeline", () => {
 		expect(options?.promptCacheKey).toBe(promptCacheKey);
 		expect(options?.sessionId).toStartWith(`${session.sessionId}:side:`);
 		expect(options?.sessionId).not.toBe(session.sessionId);
-		// The Codex-only global opt-in must not leak into an unrelated side-turn provider.
 		expect(options?.preferWebsockets).toBeUndefined();
 		expect(options?.providerSessionState).toBe(session.providerSessionState);
 	});
@@ -946,7 +944,7 @@ describe("AgentSession message pipeline", () => {
 		["describes the image for a text-only model", ["text"]],
 	] as const)("ephemeral prompt and history images: %s", async (_label, input) => {
 		const side = recorder(() => "Red", true);
-		const vision = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const vision = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		const modelRegistry = {
 			...createModelRegistryStub(),
 			getAvailable: () => [vision],
@@ -991,7 +989,7 @@ describe("AgentSession message pipeline", () => {
 		expect(session.agent.state.messages).toEqual([]);
 	});
 
-	it.each(["anthropic-messages", "ollama-chat", "openai-responses"])(
+	it.each(["anthropic-messages", "openai-responses"])(
 		"encodes the output cap and omits tools in the %s HTTP request",
 		async api => {
 			const { bodies, sideStreamFn } = capturingFetch();
@@ -1005,13 +1003,12 @@ describe("AgentSession message pipeline", () => {
 			).rejects.toThrow();
 			expect(bodies).toHaveLength(1);
 			expect(bodies[0].tools ?? []).toEqual([]);
-			if (api === "ollama-chat") expect(bodies[0].options).toMatchObject({ num_predict: 321 });
-			else expect(bodies[0][api === "anthropic-messages" ? "max_tokens" : "max_output_tokens"]).toBe(321);
+			expect(bodies[0][api === "anthropic-messages" ? "max_tokens" : "max_output_tokens"]).toBe(321);
 		},
 	);
 
 	function capturingAnthropicSideSession() {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		const { bodies, sideStreamFn } = capturingFetch();
 		const session = makeSession({
 			model,
@@ -1059,8 +1056,6 @@ describe("AgentSession message pipeline", () => {
 	const capped = { maxTokens: 32 };
 	it.each([
 		["capped cursor-agent", { api: "cursor-agent", provider: "custom", compat: undefined }, capped],
-		["capped gitlab-duo-agent", { api: "gitlab-duo-agent", provider: "custom", compat: undefined }, capped],
-		["capped Ollama Cloud", { api: "ollama-chat", provider: "ollama-cloud", omitMaxOutputTokens: true }, capped],
 		[
 			"capped Completions proxy",
 			{ api: "openai-completions", provider: "custom", omitMaxOutputTokens: true },
@@ -1075,7 +1070,7 @@ describe("AgentSession message pipeline", () => {
 	] as const)("rejects %s side turns before inference but permits plain turns", async (_label, overrides, option) => {
 		const error = "tools" in option ? "does not support tools: false" : "does not support maxTokens";
 		const side = recorder();
-		const model = buildModel({ ...getBundledModel("openai", "gpt-4o"), ...overrides });
+		const model = buildModel({ ...getBundledModel("github-copilot", "gpt-4o"), ...overrides });
 		const session = makeSession({ model, sideStreamFn: side.fn });
 		await expect(session.runEphemeralTurn({ promptText: "Question?", ...option })).rejects.toThrow(error);
 		expect(side.contexts).toHaveLength(0);
@@ -1086,9 +1081,8 @@ describe("AgentSession message pipeline", () => {
 	const budgetThinking = (model: Model<Api>) =>
 		buildModel({ ...model, thinking: { mode: "budget", efforts: [Effort.Medium] } });
 	it.each([
-		["Bedrock", budgetThinking(getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1")), true],
-		["Gemini", budgetThinking(getBundledModel("google", "gemini-2.5-pro")), false],
-		["Anthropic", budgetThinking(getBundledModel("anthropic", "claude-haiku-4-5-20251001")), true],
+		["Gemini", budgetThinking(getBundledModel("github-copilot", "gemini-2.5-pro")), false],
+		["Anthropic", budgetThinking(getBundledModel("github-copilot", "claude-haiku-4.5")), true],
 	] as const)("preserves a capped %s side turn", async (_name, model, canDisableThinking) => {
 		const side = recorder();
 		const session = makeSession({ model, sideStreamFn: side.fn });
@@ -1110,7 +1104,7 @@ describe("AgentSession message pipeline", () => {
 		async (_label, mode, level, preserves) => {
 			const side = recorder();
 			const model = buildModel({
-				...getBundledModel("anthropic", "claude-haiku-4-5-20251001"),
+				...getBundledModel("github-copilot", "claude-haiku-4.5"),
 				thinking: { mode, efforts: [Effort.Medium] },
 			});
 			const session = makeSession({ model, sideStreamFn: side.fn });
@@ -1126,13 +1120,17 @@ describe("AgentSession message pipeline", () => {
 	);
 
 	it.each([
-		["a per-message-effort model with a recorded effort", "claude-sonnet-5-5", true, "low"],
-		["a per-message-effort model without a recorded effort", "claude-sonnet-5-5", false, undefined],
-		["a model without per-message effort", "claude-sonnet-4-6", false, undefined],
+		["a per-message-effort model with a recorded effort", "claude-sonnet-5.5", true, "low"],
+		["a per-message-effort model without a recorded effort", "claude-sonnet-5.5", false, undefined],
+		["a model without per-message effort", "claude-sonnet-4.6", false, undefined],
 	] as const)(
 		"minimizes side-turn effort on %s only where the cached prefix and top-level reasoning stay put",
 		async (_label, id, recorded, controlEffort) => {
-			const model = getBundledModel("anthropic", id);
+			const bundled = getBundledModel("github-copilot", id);
+			const model =
+				id === "claude-sonnet-5.5"
+					? buildModel({ ...bundled, compat: { ...bundled.compat, supportsPerMessageEffort: true } })
+					: bundled;
 			const reply = {
 				...createAssistantMessage("Fixed."),
 				api: model.api,
@@ -1166,22 +1164,6 @@ describe("AgentSession message pipeline", () => {
 			expect(controls.map(message => message.output_config?.effort)).toEqual(controlEffort ? [controlEffort] : []);
 		},
 	);
-
-	it("rejects a tool-free Bedrock side turn with historical tool blocks before inference", async () => {
-		const side = recorder();
-		const session = makeSession({
-			model: getBundledModel("amazon-bedrock", "global.anthropic.claude-opus-4-6-v1"),
-			sideStreamFn: side.fn,
-		});
-		vi.spyOn(session.agent, "buildSideRequestContext").mockResolvedValue({
-			messages: [toolResult([{ type: "text", text: "historical result" }])],
-			tools: [],
-		});
-		await expect(session.runEphemeralTurn({ promptText: "Question?", tools: false })).rejects.toThrow(
-			"cannot support tools: false with historical tool calls",
-		);
-		expect(side.contexts).toHaveLength(0);
-	});
 
 	it.each([
 		["expands", "short-secret"],

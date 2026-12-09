@@ -46,8 +46,6 @@ export interface ProviderValidationConfig {
 	compat?: ModelSpec<Api>["compat"];
 	remoteCompaction?: unknown;
 	disableStrictTools?: boolean;
-	guardrailIdentifier?: string;
-	requestMetadata?: Record<string, string>;
 	modelOverrides?: Record<string, { api?: Api; kind?: ModelKind }>;
 	models: ProviderValidationModel[];
 }
@@ -222,14 +220,12 @@ function validateProviderHasSettings(
 		!config.apiKey &&
 		config.auth !== "none" &&
 		!config.disableStrictTools &&
-		!config.guardrailIdentifier &&
-		!config.requestMetadata &&
 		!config.remoteCompaction &&
 		!hasModelOverrides &&
 		!config.discovery
 	) {
 		throw new Error(
-			`Provider ${providerName}: must specify "baseUrl", "headers", "apiKey", "auth: none", "compat", "disableStrictTools", "guardrailIdentifier", "requestMetadata", "remoteCompaction", "modelOverrides", "discovery", or "models"`,
+			`Provider ${providerName}: must specify "baseUrl", "headers", "apiKey", "auth: none", "compat", "disableStrictTools", "remoteCompaction", "modelOverrides", "discovery", or "models"`,
 		);
 	}
 }
@@ -333,8 +329,6 @@ function providerValidationConfig(providerConfig: ModelsConfigProvider): Provide
 		compat: providerConfig.compat,
 		remoteCompaction: providerConfig.remoteCompaction,
 		disableStrictTools: providerConfig.disableStrictTools,
-		guardrailIdentifier: providerConfig.guardrailIdentifier,
-		requestMetadata: providerConfig.requestMetadata,
 		modelOverrides: providerConfig.modelOverrides,
 		models: (providerConfig.models ?? []) as ProviderValidationModel[],
 	};

@@ -26,7 +26,6 @@ import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import { journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../judgment";
 import type { AgentSession } from "../session/agent-session";
 import type { SessionOAuthAccountList } from "../session/agent-session-types";
-import type { ResetUsageAccount } from "../modes/view-model/overlays/reset-usage-selector";
 import {
 	getChangelogPath,
 	parseChangelog,
@@ -46,13 +45,6 @@ import { markdownFenceFor } from "@oh-my-pi/pi-utils/template";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { sessionModeRows } from "./helpers/session-modes";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
-import {
-	describeRedeemOutcome,
-	formatResetUsageAccountLine,
-	oneLine,
-	resolveResetUsageTarget,
-	toResetUsageAccounts,
-} from "./helpers/reset-usage";
 import { matchSessionPinAccounts, toSessionPinAccounts } from "./helpers/session-pin";
 import { clearThen, subcommands, thenClear } from "./helpers/spec-handlers";
 import { launchStatsDashboard, parseStatsDashboardArgs, type StatsDashboardArgs } from "./helpers/stats-dashboard";
@@ -67,7 +59,7 @@ const SESSION_USAGE = `Usage: /session ${SESSION_INPUT_HINT}`;
 const SECRETS_USAGE =
 	"Usage: /secrets [list | add [name] | rm <name> | rm #<n>]. Enter values only in the hidden prompt.";
 const JOBS_USAGE = "Usage: /jobs [full|kill <id>|kill all]";
-const USAGE_USAGE = "Usage: /usage [show|reset [provider/credential-id|provider/active]]";
+const USAGE_USAGE = "Usage: /usage [show]";
 const SCHEDULE_INPUT_HINT = "<2h30m|14:05|reset> <prompt>";
 const SCHEDULE_USAGE = `Usage: /schedule ${SCHEDULE_INPUT_HINT}, /schedule [list] or /schedule cancel <id>|all`;
 /** Longest `/schedule reset` waits on a usage refresh before answering from what it already knows. */
@@ -128,29 +120,6 @@ async function handleScheduleTui(command: ParsedSlashCommand, runtime: TuiSlashC
 	clearSubmittedText(runtime);
 	const prompt = scheduler.add(parsed.text, when.dueAt);
 	ctx.showStatus(formatScheduledConfirmation(prompt, Date.now()));
-}
-
-/** `/usage reset [target]`: list saved rate-limit resets, or spend the one `arg` names. */
-async function usageResetReply(arg: string, session: AgentSession): Promise<string> {
-	let accounts: ResetUsageAccount[];
-	try {
-		accounts = toResetUsageAccounts(await session.listResetCredits());
-	} catch (error) {
-		return `Could not load saved resets: ${oneLine(errorMessage(error))}`;
-	}
-	if (accounts.length === 0) return "No provider accounts found. Use /login to add one.";
-	if (!arg.trim()) {
-		return [
-			"Saved rate-limit resets:",
-			...accounts.map(formatResetUsageAccountLine),
-			"",
-			"Spend one with `/usage reset <provider>/<credential id>` or `/usage reset <provider>/active`.",
-		].join("\n");
-	}
-	const resolved = resolveResetUsageTarget(accounts, arg, "/usage reset");
-	if ("error" in resolved) return resolved.error;
-	const outcome = await session.redeemResetCredit(resolved.account.target);
-	return oneLine(describeRedeemOutcome(outcome, resolved.account.label));
 }
 
 /**
@@ -579,23 +548,19 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "gauge",
 		description: "Show provider usage and limits",
 		acpDescription: "Show token usage",
-		acpInputHint: "[show|reset [provider/credential-id|provider/active]]",
+		acpInputHint: "[show]",
 		subcommands: subcommands({
 			show: "Show provider usage and limits",
-			reset: ["Spend a saved provider rate-limit reset", "[provider/credential-id|provider/active]"],
 		}),
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const { verb, rest } = parseSubcommand(command.args);
 			if (!verb || (verb === "show" && !rest)) await runtime.output(await buildUsageReportText(runtime));
-			else if (verb === "reset") await runtime.output(await usageResetReply(rest, runtime.session));
 			else return usage(USAGE_USAGE, runtime);
 		},
 		handleTui: thenClear(async (ctx, command) => {
 			const { verb, rest } = parseSubcommand(command.args);
 			if (!verb || (verb === "show" && !rest)) await ctx.handleUsageCommand();
-			else if (verb === "reset" && rest) ctx.showStatus(await usageResetReply(rest, ctx.session));
-			else if (verb === "reset") await ctx.showResetUsageSelector();
 			else ctx.showStatus(USAGE_USAGE);
 		}),
 	},

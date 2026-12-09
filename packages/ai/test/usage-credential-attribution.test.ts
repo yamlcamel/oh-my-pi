@@ -2,12 +2,11 @@
 import { afterEach, expect, it } from "bun:test";
 import { AuthStorage, type StoredAuthCredential } from "@oh-my-pi/pi-ai/auth-storage";
 import type { UsageProvider, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { claudeUsageProvider } from "@oh-my-pi/pi-ai/usage/claude";
 import { withEnv } from "./helpers";
 import { oauthCredential, seededAuthStore } from "./helpers/uai1";
 
-function apiKeyRow(id: number, key: string): StoredAuthCredential {
-	return { id, provider: "anthropic", credential: { type: "api_key", key }, disabledCause: null };
+function apiKeyRow(id: number, key: string, provider = "anthropic"): StoredAuthCredential {
+	return { id, provider, credential: { type: "api_key", key }, disabledCause: null };
 }
 
 function apiReport(account: string, provider: UsageReport["provider"] = "anthropic"): UsageReport {
@@ -39,7 +38,7 @@ async function setup(
 	usesRequestKey = false,
 ) {
 	const probe: UsageProvider = {
-		...claudeUsageProvider,
+		id: provider,
 		usesRequestKey,
 		supports: () => true,
 		async fetchUsage({ credential }) {
@@ -78,14 +77,14 @@ it("merges same-account API keys while keeping every contributing credentialId",
 });
 
 it("tags stored OAuth probes when the provider declares an env bearer but none is set", async () => {
-	await withEnv({ XAI_OAUTH_TOKEN: undefined, XAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined }, async () => {
+	await withEnv({ COPILOT_GITHUB_TOKEN: undefined }, async () => {
 		const rows = [2, 4].map(id => ({
 			id,
-			provider: "xai-oauth",
+			provider: "github-copilot",
 			credential: oauthCredential(id, { accountId: `account-${id}` }),
 			disabledCause: null,
 		}));
-		const { find } = await setup(rows, "xai-oauth");
+		const { find } = await setup(rows, "github-copilot");
 		expect(
 			Object.fromEntries((await find()).map(report => [report.metadata?.accountId, report.metadata?.credentialId])),
 		).toEqual({ "account-2": 2, "account-4": 4 });
@@ -93,13 +92,13 @@ it("tags stored OAuth probes when the provider declares an env bearer but none i
 });
 
 it("reports the sticky row the session resolved, and nothing once an env key takes over", async () => {
-	await withEnv({ ANTHROPIC_API_KEY: undefined }, async () => {
-		const { storage } = await setup([apiKeyRow(2, "account-two")]);
+	await withEnv({ COPILOT_GITHUB_TOKEN: undefined }, async () => {
+		const { storage } = await setup([apiKeyRow(2, "account-two", "github-copilot")], "github-copilot");
 		const session = "status-line-test-session";
-		await storage.keys.get("anthropic", session);
-		expect(storage.sessions.sticky?.("anthropic", session)?.credentialId).toBe(2);
-		process.env.ANTHROPIC_API_KEY = "sk-env-override";
-		expect(storage.sessions.sticky?.("anthropic", session)).toBeUndefined();
+		await storage.keys.get("github-copilot", session);
+		expect(storage.sessions.sticky?.("github-copilot", session)?.credentialId).toBe(2);
+		process.env.COPILOT_GITHUB_TOKEN = "env-override";
+		expect(storage.sessions.sticky?.("github-copilot", session)).toBeUndefined();
 	});
 });
 

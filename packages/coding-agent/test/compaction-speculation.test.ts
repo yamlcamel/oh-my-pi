@@ -186,10 +186,23 @@ describe("async speculative compaction", () => {
 		};
 	}
 
+	/** Opts a model's own endpoint into its wire's provider-native compaction. */
+	function nativeCompaction(target: Model): Model["remoteCompaction"] {
+		return target.api === "anthropic-messages" ? { api: "anthropic-messages", enabled: true } : { enabled: true };
+	}
+
 	function useModel(provider: string, id: string, methodOrder: CompactionMethod[] = ["remote"]): void {
 		const bundled = getBundledModel(provider, id);
 		if (!bundled) throw new Error(`Expected built-in ${provider}/${id}`);
-		model = { ...bundled, contextWindow: CONTEXT_WINDOW };
+		model = {
+			...bundled,
+			contextWindow: CONTEXT_WINDOW,
+			remoteCompaction: nativeCompaction(bundled),
+			// Server compaction is lineage policy on Anthropic's own hosts; this route declares it.
+			...(bundled.api === "anthropic-messages"
+				? { compat: { ...bundled.compat, supportsServerCompaction: true } }
+				: {}),
+		} as Model;
 		authStorage.keys.setRuntime(provider, "test-key");
 		maintenance = createMaintenance({ methodOrder });
 	}
@@ -218,9 +231,9 @@ describe("async speculative compaction", () => {
 
 	beforeAll(async () => {
 		authStorage = await AuthStorage.create(":memory:");
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
-		const bundled = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const bundled = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!bundled) throw new Error("Expected built-in model");
 		defaultModel = { ...bundled, contextWindow: CONTEXT_WINDOW };
 	});
@@ -284,7 +297,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("applies an Anthropic snapshot after append-only growth without dropping its tail or new turns", async () => {
-		useModel("anthropic", "claude-sonnet-4-6");
+		useModel("github-copilot", "claude-sonnet-4.6");
 		const held = gate();
 		const compactSpy = stubCompact(
 			() => ({
@@ -318,7 +331,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("invalidates an Anthropic snapshot when its prefix is rewound", async () => {
-		useModel("anthropic", "claude-sonnet-4-6");
+		useModel("github-copilot", "claude-sonnet-4.6");
 		const compactSpy = stubCompact(n => ({
 			preserveData: {
 				anthropicCompaction: { provider: "anthropic", content: `summary ${n}`, signature: `signature ${n}` },
@@ -335,7 +348,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("preserves an in-flight native interval through the next compaction", async () => {
-		useModel("openai", "gpt-5");
+		useModel("github-copilot", "gpt-5");
 		const held = gate();
 		stubCompact(
 			() => ({
@@ -417,8 +430,8 @@ describe("async speculative compaction", () => {
 	});
 
 	it("routes speculative compaction through the session secret boundary", async () => {
-		model = { ...getBundledModel("openai", "gpt-5")!, contextWindow: CONTEXT_WINDOW };
-		authStorage.keys.setRuntime("openai", "test-key");
+		const gpt5 = getBundledModel("github-copilot", "gpt-5")!;
+		model = { ...gpt5, contextWindow: CONTEXT_WINDOW, remoteCompaction: nativeCompaction(gpt5) };
 		maintenance = createMaintenance({
 			methodOrder: ["remote"],
 			obfuscatePreparationForProvider: preparation => ({ ...preparation, previousSummary: "MARKED PREVIOUS" }),
@@ -440,7 +453,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("discards stale remote speculation when visible native replacement history exceeds recovery headroom", async () => {
-		useModel("openai", "gpt-5");
+		useModel("github-copilot", "gpt-5");
 		const nativeCompactionItem = { type: "compaction", encrypted_content: "opaque-state" };
 		const retainedNativeMessage = {
 			role: "user",
@@ -468,8 +481,8 @@ describe("async speculative compaction", () => {
 	});
 
 	it("keeps a shrinking native compaction even when its opaque ciphertext is large", async () => {
-		model = { ...getBundledModel("openai", "gpt-5")!, contextWindow: CONTEXT_WINDOW };
-		authStorage.keys.setRuntime("openai", "test-key");
+		const gpt5 = getBundledModel("github-copilot", "gpt-5")!;
+		model = { ...gpt5, contextWindow: CONTEXT_WINDOW, remoteCompaction: nativeCompaction(gpt5) };
 		maintenance = createMaintenance({ asyncEnabled: false, methodOrder: ["remote"] });
 		const nativeCompactionItem = { type: "compaction", encrypted_content: "opaque-native-state ".repeat(50_000) };
 		stubCompact(() => ({
@@ -747,7 +760,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("falls back without re-sending a native speculation that failed for good", async () => {
-		useModel("anthropic", "claude-sonnet-4-6", ["remote", "snapcompact"]);
+		useModel("github-copilot", "claude-sonnet-4.6", ["remote", "snapcompact"]);
 		// Ran out of output tokens: the same request fails the same way at every later boundary.
 		const compactSpy = vi.spyOn(compactionModule, "compact").mockRejectedValue(LENGTH_FAILURE());
 		const snapSpy = stubSnapcompact();
@@ -774,7 +787,7 @@ describe("async speculative compaction", () => {
 	});
 
 	it("speculates the next configured method after a native speculation failed for good", async () => {
-		useModel("anthropic", "claude-sonnet-4-6", ["remote", "soft"]);
+		useModel("github-copilot", "claude-sonnet-4.6", ["remote", "soft"]);
 		const compactSpy = stubCompact();
 		compactSpy.mockRejectedValueOnce(LENGTH_FAILURE());
 
@@ -811,7 +824,7 @@ describe("async speculative compaction", () => {
 			},
 		],
 	])("%s", async (_label, failure, between) => {
-		useModel("anthropic", "claude-sonnet-4-6", ["remote", "snapcompact"]);
+		useModel("github-copilot", "claude-sonnet-4.6", ["remote", "snapcompact"]);
 		const compactSpy = vi.spyOn(compactionModule, "compact").mockRejectedValue(failure());
 		maintenance.maybeStartSpeculativeCompaction(SPECULATION_BAND_START, CONTEXT_WINDOW);
 		await maintenance.speculationCompletion();
@@ -940,7 +953,11 @@ describe("resolveSpeculationMethod", () => {
 	it("speculates past snapcompact when the model's wire strips image input", () => {
 		const settings = cfgCompaction.get(Settings.isolated({ "compaction.methodOrder": ["snapcompact", "soft"] }));
 		// Same declared input; only the second drops images on the wire.
-		expect(resolveSpeculationMethod(getBundledModel("anthropic", "claude-sonnet-4-5"), settings)).toBeUndefined();
-		expect(resolveSpeculationMethod(getBundledModel("fireworks", "deepseek-v4-flash"), settings)).toBe("soft");
+		expect(
+			resolveSpeculationMethod(getBundledModel("github-copilot", "claude-sonnet-4.5"), settings),
+		).toBeUndefined();
+		const chat = getBundledModel<"openai-completions">("github-copilot", "gpt-4o");
+		const stripping = { ...chat, compat: { ...chat.compat, stripImageInput: true } };
+		expect(resolveSpeculationMethod(stripping, settings)).toBe("soft");
 	});
 });

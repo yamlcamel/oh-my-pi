@@ -596,9 +596,7 @@ export class RateLimits implements LimitsApi {
 		const error = options?.error;
 		const status = AIError.status(error);
 		const message = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
-		// A provider-controlled model id must match the provider and request before any mutation.
-		if (AIError.isMismatchedModelEntitlementDenial(error, provider, options?.modelId)) return { switched: false };
-		const modelPolicy = AIError.isModelEntitlementDenial(error, provider, options?.modelId);
+		const modelPolicy = AIError.isModelEntitlementDenial(error, provider);
 		const accountPolicy = modelPolicy || AIError.isAccountPolicyError(error);
 		if (!accountPolicy && (AIError.isUsageLimit(error) || isUsageLimitOutcome(status, message))) {
 			// Thread the provider-specified reset window (e.g. Devin "Your limit

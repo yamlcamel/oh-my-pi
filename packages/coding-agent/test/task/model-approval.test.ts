@@ -443,7 +443,7 @@ describe("per-call model grants", () => {
 		{ order: ["anthropic", "google-vertex"] },
 		{ only: ["anthropic"], allowFallbacks: true },
 	])("does not collapse a parent's routing policy into a grant: %j", routing => {
-		const model = { ...sonnet, compat: { ...sonnet.compat, openRouterRouting: routing } } as Model;
+		const model = { ...sonnet, compat: { ...sonnet.compat, openRouterRouting: routing } } as unknown as Model;
 		expect(parentModelGrantPattern(model)).toBeUndefined();
 	});
 

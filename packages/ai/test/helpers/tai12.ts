@@ -1,8 +1,4 @@
 import type { Context, FetchImpl } from "@oh-my-pi/pi-ai/types";
-import type { UsageFetchContext, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import { claudeUsageProvider } from "@oh-my-pi/pi-ai/usage/claude";
-
-export const CANONICAL_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 
 export function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}): Response {
 	return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
@@ -23,45 +19,6 @@ export function recordingFetch(handler: (url: string, init?: RequestInit) => Res
 		return handler(url, init);
 	}) as FetchImpl;
 	return { fetch, urls, inits };
-}
-
-/** Only the `/usage` poll requests, without the profile/fast-mode side probes. */
-export function plainUsageUrls(urls: readonly string[]): string[] {
-	return urls.filter(url => {
-		const parsed = new URL(url);
-		return parsed.pathname.endsWith("/usage") && parsed.search === "";
-	});
-}
-
-export function claudeParams(baseUrl?: string) {
-	return {
-		provider: "anthropic" as const,
-		credential: {
-			type: "oauth" as const,
-			accessToken: "oat-test",
-			refreshToken: "refresh-test",
-			accountId: "account_test",
-			email: "user@example.com",
-			expiresAt: Date.now() + 60_000,
-		},
-		...(baseUrl === undefined ? {} : { baseUrl }),
-	};
-}
-
-/** Run one Claude usage poll with instant retries. */
-export function claudeUsage(
-	fetch: FetchImpl,
-	options: { baseUrl?: string; signal?: AbortSignal } & Partial<UsageFetchContext> = {},
-): Promise<UsageReport | null> {
-	const { baseUrl, signal, ...ctx } = options;
-	return claudeUsageProvider.fetchUsage(
-		{ ...claudeParams(baseUrl), ...(signal ? { signal } : {}) },
-		{ fetch, retryWait: async () => {}, ...ctx },
-	);
-}
-
-export function previousClaudeReport(metadata: Record<string, unknown>): UsageReport {
-	return { provider: "anthropic", fetchedAt: Date.now() - 60_000, limits: [], metadata };
 }
 
 export type Body = Record<string, unknown>;

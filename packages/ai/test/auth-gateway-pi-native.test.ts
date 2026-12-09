@@ -55,7 +55,6 @@ describe("pi-native parseRequest", () => {
 		expect(
 			parseOptions({
 				temperature: 0.2,
-				cachedContent: "cachedContents/caller-owned-corpus",
 				apiKey: "should-be-stripped",
 				signal: {},
 				fetch: () => {},
@@ -66,7 +65,7 @@ describe("pi-native parseRequest", () => {
 				providerSessionState: new Map(),
 				notARealField: "ignored",
 			}),
-		).toEqual({ temperature: 0.2, cachedContent: "cachedContents/caller-owned-corpus" });
+		).toEqual({ temperature: 0.2 });
 	});
 
 	it("preserves the client-settable stream options", () => {
@@ -87,10 +86,6 @@ describe("pi-native parseRequest", () => {
 			toolChoice: "required",
 			serviceTier: "priority",
 			cacheRetention: "long",
-			guardrailIdentifier: "arn:aws:bedrock:eu-west-1:123456789012:guardrail/example",
-			guardrailVersion: "7",
-			guardrailTrace: "enabled_full",
-			requestMetadata: { team: "growth" },
 		};
 		expect(parseOptions(options)).toEqual(options);
 	});

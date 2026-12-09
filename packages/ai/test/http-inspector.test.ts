@@ -7,7 +7,6 @@ import {
 	finalizeErrorMessage,
 	pruneHttpRequestDumps,
 	type RawHttpRequestDump,
-	rewriteClinePassError,
 	shouldDumpRejectedRequest,
 } from "@oh-my-pi/pi-ai/utils/http-inspector";
 import { TempDir } from "@oh-my-pi/pi-utils/temp";
@@ -102,34 +101,6 @@ describe("HTTP request dumps", () => {
 
 	it("skips errors without an HTTP status", () => {
 		expect(shouldDumpRejectedRequest(new Error("network reset"))).toBe(false);
-	});
-});
-
-describe("rewriteClinePassError", () => {
-	it.each<[string, ...string[]]>([
-		["the user is not subscribed to required model plan", "requires a ClinePass subscription", "free"],
-		["No access to ClinePass subscription models yet. Subscribe to ClinePass", "requires a ClinePass subscription"],
-		[
-			"organization accounts cannot use individual model inference subscriptions",
-			"organization accounts",
-			"personal Cline API key",
-		],
-		["model not found", "removed this model from the roster", "/model"],
-		[
-			"Error 403: deepseek/deepseek-v4-flash is only available via Cline product surfaces. If you are using an old version of Cline, please update to the latest version",
-			"official product surfaces",
-			"/model",
-		],
-	])("adds actionable guidance for %j", (message, ...parts) => {
-		const rewritten = rewriteClinePassError(message, "cline-pass");
-		for (const part of parts) expect(rewritten).toContain(part);
-	});
-
-	it.each([
-		["model not found", "openrouter"],
-		["500 internal server error", "cline-pass"],
-	] as const)("leaves %j untouched on %s", (message, provider) => {
-		expect(rewriteClinePassError(message, provider)).toBe(message);
 	});
 });
 

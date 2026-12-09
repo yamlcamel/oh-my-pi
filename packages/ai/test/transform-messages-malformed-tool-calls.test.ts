@@ -10,11 +10,6 @@ import { assistantMessage, testModel, toolResultMessage } from "./helpers/uai2";
 const model = testModel("anthropic-messages", "anthropic", "claude-sonnet-4-5", {
 	baseUrl: "https://api.anthropic.com",
 });
-const googleModel = testModel("google-generative-ai", "google", "gemini-2.5-pro", {
-	baseUrl: "https://generativelanguage.googleapis.com",
-	reasoning: false,
-});
-
 const user = (content: string): Message => ({ role: "user", content, timestamp: 0 });
 const call = (id: string, name: string): ToolCall => ({ type: "toolCall", id, name, arguments: {} });
 const notFound = (id: string) => toolResultMessage(id, "Tool  not found", { toolName: "", isError: true });
@@ -29,7 +24,7 @@ function callTurn(calls: ToolCall[]): Message[] {
 	];
 }
 
-function survivors(messages: Message[], target: Model<"anthropic-messages" | "google-generative-ai"> = model) {
+function survivors(messages: Message[], target: Model<"anthropic-messages"> = model) {
 	const transformed = transformMessages(messages, target);
 	return {
 		transformed,
@@ -97,30 +92,18 @@ describe("transformMessages drops malformed tool calls", () => {
 	});
 
 	// Regression for #15839: models invent tool names from internal URL schemes
-	// (`proc://*`). Strict targets reject `.` or `:`, while Google accepts them.
+	// (`proc://*`). Strict targets reject `.` or `:`.
 	it("drops invalid tool names and results for the target's charset", () => {
 		const messages = callTurn([
 			call("call_proc", "proc://*"),
 			call("call_history", "history://0-Sub"),
 			call("call_unicode", "lées"),
-			call("call_google", "ns.tool:v1"),
+			call("call_dotted", "ns.tool:v1"),
 			call("call_digit", "2invalid"),
 		]);
-		const google = survivors(messages, googleModel);
-		expect(google.callIds).toEqual(["call_google"]);
-		expect(google.results.map(r => r.toolCallId)).toEqual(["call_google"]);
 		const strict = survivors(messages);
 		expect(strict.callIds).toEqual(["call_digit"]);
 		expect(strict.results.map(r => r.toolCallId)).toEqual(["call_digit"]);
-	});
-
-	it("keeps function names only within the Google function-name length limit", () => {
-		const messages = callTurn([
-			call("call_64", "t".repeat(64)),
-			call("call_65", "t".repeat(65)),
-			call("call_129", "t".repeat(129)),
-		]);
-		expect(survivors(messages, googleModel).callIds).toEqual(["call_64", "call_65"]);
 	});
 
 	// PR #3459 review: a tool-call id can repeat across history (composite Responses

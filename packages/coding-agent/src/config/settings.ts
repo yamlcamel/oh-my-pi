@@ -14,7 +14,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { type GeneratedProvider, getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
 import {
@@ -42,7 +41,6 @@ import { loadCapability } from "../discovery";
 import { AgentStorage, type AgentStorageApi } from "../session/agent-storage";
 import { type CompactionMethod, DEFAULT_COMPACTION_METHOD_ORDER } from "../session/compaction";
 import { writeFileAtomically } from "../utils/atomic-file";
-import { isRegisteredSearchEngine } from "../web/search/provider";
 import { stringifyYamlConfig } from "@oh-my-pi/pi-utils/yaml-config";
 import { reconcileYamlConfig } from "./yaml-reconcile";
 import {
@@ -57,7 +55,6 @@ import {
 	type WarnState,
 } from "./registry";
 // Registers every setting before any instance is read (definitions live next to their domains).
-import "./all-settings";
 import { cfgDisabledProviders, cfgModelRoles, cfgModelRoleStorage } from "./model-settings";
 import { cfgShellPath } from "../exec/settings";
 import { isLightTheme } from "../ui/theme/service";
@@ -3491,11 +3488,7 @@ export class Settings {
 			}
 		}
 
-		// providers.parallelFetch (boolean) replaced by the providers.fetch reader
-		// priority enum. The new default ("auto") supersedes both old values —
-		// Parallel is now a deep fallback in the auto chain rather than the first
-		// choice — so drop the legacy key (flat and nested) and let the enum
-		// default apply.
+		// `providers.parallelFetch` names no setting; drop it, flat and nested.
 		const providersObj = raw.providers as Record<string, unknown> | undefined;
 		if (providersObj && "parallelFetch" in providersObj) {
 			delete providersObj.parallelFetch;
@@ -3835,13 +3828,9 @@ export class Settings {
 				}
 			};
 
-			const legacyWebSearch = legacy(providerSettings, "webSearch", "providers.webSearch");
-			const legacyWebOrder = legacy(providerSettings, "webSearchOrder", "providers.webSearchOrder");
-			const legacyWebExclude = legacy(providerSettings, "webSearchExclude", "providers.webSearchExclude");
-			const legacyGeminiModel = legacy(providerSettings, "webSearchGeminiModel", "providers.webSearchGeminiModel");
-			// Legacy settings named a provider; its swap target is the catalog's
-			// resolved per-model policy (`web-search-model` / `image-model` / tts
-			// seed kind), uniform across that provider's bundled rows.
+			// Legacy provider-named settings: the swap target is the catalog's
+			// resolved per-model policy (tts seed kind), uniform across that
+			// provider's bundled rows.
 			const bundledSelector = (
 				provider: string,
 				pick: (model: Model<Api>) => string | undefined,
@@ -3852,100 +3841,10 @@ export class Settings {
 				}
 				return undefined;
 			};
-			const webSearchSelector = (provider: string): string[] => {
-				const selector = bundledSelector(provider, model => model.webSearchModel);
-				return selector ? [selector] : [];
-			};
-			const geminiSelectors = (model: string): string[] => [`google/${model}`];
-			const webSelectors = (provider: string, geminiModel: string): string[] => {
-				switch (provider) {
-					case "gemini":
-						return geminiSelectors(geminiModel);
-					case "anthropic":
-						return webSearchSelector("anthropic");
-					case "codex":
-						return webSearchSelector("openai-codex");
-					case "xai":
-						return webSearchSelector("xai");
-					case "auto":
-						return [];
-					default:
-						return isRegisteredSearchEngine(provider) ? [`web/${provider}`] : [];
-				}
-			};
-			const geminiModel =
-				typeof legacyGeminiModel === "string" && legacyGeminiModel.trim()
-					? legacyGeminiModel.trim()
-					: (getBundledModels("google").find(model => model.webSearchModel)?.webSearchModel ?? "");
-			const excludedWebProviders = new Set(
-				Array.isArray(legacyWebExclude)
-					? legacyWebExclude.filter(
-							(value): value is string =>
-								typeof value === "string" && webSelectors(value, geminiModel).length > 0,
-						)
-					: [],
-			);
-			const isWebSelectorExcluded = (selector: string): boolean => {
-				if (excludedWebProviders.has("gemini") && geminiSelectors(geminiModel).includes(selector)) return true;
-				if (excludedWebProviders.has("anthropic") && selector.startsWith("anthropic/")) return true;
-				if (excludedWebProviders.has("codex") && selector.startsWith("openai-codex/")) return true;
-				if (excludedWebProviders.has("xai") && (selector.startsWith("xai/") || selector.startsWith("xai-oauth/"))) {
-					return true;
-				}
-				for (const provider of excludedWebProviders) {
-					if (selector === `web/${provider}`) return true;
-				}
-				return false;
-			};
-			const orderedWebProviders = Array.isArray(legacyWebOrder)
-				? legacyWebOrder
-				: typeof legacyWebSearch === "string" && legacyWebSearch !== "auto"
-					? [legacyWebSearch]
-					: [];
-			const orderedWebSelectors = orderedWebProviders.flatMap(value =>
-				typeof value === "string" ? webSelectors(value, geminiModel) : [],
-			);
-			// The Gemini model only shapes an ordered `gemini` entry; the defaults hold no chat models.
-			if (orderedWebSelectors.length > 0 || excludedWebProviders.size > 0) {
-				setRoleChain(
-					"web",
-					dedupe([...orderedWebSelectors, ...roleDefaultModels().web]).filter(
-						selector => !isWebSelectorExcluded(selector),
-					),
-				);
-			}
-
-			const legacyImage = legacy(providerSettings, "image", "providers.image");
-			const legacyImageOrder = legacy(providerSettings, "imageOrder", "providers.imageOrder");
-			const legacyImageProviders: Record<string, string> = {
-				openai: "openai",
-				"openai-codex": "openai-codex",
-				xai: "xai",
-				gemini: "google",
-				deepinfra: "deepinfra",
-			};
-			const imageSelector = (provider: string): string | undefined => {
-				// OpenRouter rows carry no gemini image-model swap (the gemini class
-				// binds to Google transports only), so its legacy target stays literal.
-				if (provider === "openrouter") return "openrouter/google/gemini-nano-banana-3";
-				const catalogProvider = legacyImageProviders[provider];
-				return catalogProvider ? bundledSelector(catalogProvider, model => model.imageModel) : undefined;
-			};
-			const orderedImageProviders = Array.isArray(legacyImageOrder)
-				? legacyImageOrder
-				: typeof legacyImage === "string" && legacyImage !== "auto"
-					? [legacyImage]
-					: [];
-			const orderedImageSelectors = orderedImageProviders.flatMap(value =>
-				typeof value === "string" ? (imageSelector(value) ?? []) : [],
-			);
-			if (orderedImageSelectors.length > 0) {
-				setRoleChain("image", dedupe([...orderedImageSelectors, ...roleDefaultModels().image]));
-			}
 
 			const legacyTtsProvider = legacy(providerSettings, "tts", "providers.tts");
 			const speechSelector =
-				legacyTtsProvider === "local" || legacyTtsProvider === "xai" || legacyTtsProvider === "deepinfra"
+				legacyTtsProvider === "local"
 					? bundledSelector(legacyTtsProvider, model => (modelKind(model) === "tts" ? model.id : undefined))
 					: undefined;
 			if (speechSelector) setRoleChain("speech", [speechSelector]);
@@ -4051,39 +3950,16 @@ export class Settings {
 			}
 		}
 
-		// Consolidate the retired Exa suite toggles onto the sole remaining
-		// provider switch. The old runtime required both `enabled` and
-		// `enableSearch`, so preserve that AND semantics when both are present.
-		// Researcher and Websets were removed with the standalone Exa tools.
-		const exaObj = isRecord(raw.exa) ? raw.exa : undefined;
-		const exaEnabledValues = [
-			exaObj?.enabled,
-			raw["exa.enabled"],
-			exaObj?.enableSearch,
-			raw["exa.enableSearch"],
-		].filter((value): value is boolean => typeof value === "boolean");
-		const hasFlatExaSetting =
-			"exa.enabled" in raw ||
-			"exa.enableSearch" in raw ||
-			"exa.enableResearcher" in raw ||
-			"exa.enableWebsets" in raw;
-		if (exaObj || hasFlatExaSetting) {
-			const exaRoot = exaObj ?? {};
-			if (exaEnabledValues.length > 0) {
-				exaRoot.enabled = exaEnabledValues.every(Boolean);
-			}
-			delete exaRoot.enableSearch;
-			delete exaRoot.enableResearcher;
-			delete exaRoot.enableWebsets;
-			if (Object.keys(exaRoot).length > 0) {
-				raw.exa = exaRoot;
-			} else {
-				delete raw.exa;
-			}
-			delete raw["exa.enabled"];
-			delete raw["exa.enableSearch"];
-			delete raw["exa.enableResearcher"];
-			delete raw["exa.enableWebsets"];
+		// The `exa` and `searxng` groups, `providers.fetch`, and `providers.webKeyless` name no
+		// setting; drop them, flat and nested.
+		for (const group of ["exa", "searxng"]) {
+			delete raw[group];
+			for (const key of Object.keys(raw)) if (key.startsWith(`${group}.`)) delete raw[key];
+		}
+		const fetchProviders = isRecord(raw.providers) ? raw.providers : undefined;
+		for (const key of ["fetch", "webKeyless"]) {
+			if (fetchProviders) delete fetchProviders[key];
+			delete raw[`providers.${key}`];
 		}
 
 		return raw;

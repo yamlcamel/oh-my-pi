@@ -8,8 +8,7 @@
  * provider's outbound fetch (via the shared `withHardTimeout` helper), and
  * an abort re-throw in the provider-fallback loop so the session sees a real
  * cancellation instead of "all providers failed". The provider wiring is
- * spot-checked on anthropic (LLM-backed) and brave (pure search API); the
- * helper itself is exercised directly.
+ * spot-checked on anthropic; the helper itself is exercised directly.
  */
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { AuthStorage, FetchImpl } from "@oh-my-pi/pi-ai";
@@ -24,7 +23,6 @@ import { runSearchQuery } from "@oh-my-pi/pi-coding-agent/web/search";
 import * as provider from "@oh-my-pi/pi-coding-agent/web/search/provider";
 import { searchAnthropic } from "@oh-my-pi/pi-coding-agent/web/search/providers/anthropic";
 import type { SearchParams } from "@oh-my-pi/pi-coding-agent/web/search/providers/base";
-import { searchBrave } from "@oh-my-pi/pi-coding-agent/web/search/providers/brave";
 import { withHardTimeout } from "@oh-my-pi/pi-coding-agent/web/search/providers/utils";
 import {
 	type SearchProviderId,
@@ -79,12 +77,12 @@ describe("withHardTimeout", () => {
 describe("provider hard-timeout wiring", () => {
 	it("hands Anthropic's fetch a composed signal, with or without a caller signal", async () => {
 		const storage = authStorage();
-		storage.keys.setRuntime("anthropic", "sk-test");
+		storage.keys.setRuntime("github-copilot", "copilot-test-token");
 		const modelRegistry = new ModelRegistry(storage);
 		const context = {
 			authStorage: storage,
 			modelRegistry,
-			model: modelRegistry.find("anthropic", "claude-sonnet-4-5")!,
+			model: modelRegistry.find("github-copilot", "claude-sonnet-4.5")!,
 		};
 		const body = { content: [{ type: "text", text: "ok" }], usage: {} };
 
@@ -107,15 +105,6 @@ describe("provider hard-timeout wiring", () => {
 		expect(composed.seen.signal).toBeInstanceOf(AbortSignal);
 		expect(composed.seen.signal).not.toBe(caller.signal);
 	});
-
-	it("reaches non-Anthropic providers: Brave's fetch gets a composed signal", async () => {
-		const storage = authStorage();
-		storage.keys.setRuntime("brave", "brave-test-key");
-		const { fetch, seen } = signalCapture({ web: { results: [] } });
-		await searchBrave({ query: "ping", fetch, authStorage: storage });
-		expect(seen.signal).toBeInstanceOf(AbortSignal);
-		expect(seen.signal?.aborted).toBe(false);
-	});
 });
 
 describe("executeSearch abort propagation", () => {
@@ -128,7 +117,6 @@ describe("executeSearch abort propagation", () => {
 			label: id,
 			isAvailable: () => true,
 			isExplicitlyAvailable: () => true,
-			isKeyless: () => false,
 			search,
 		};
 	}
@@ -143,15 +131,25 @@ describe("executeSearch abort propagation", () => {
 		throw status === undefined ? new Error(message) : new SearchProviderError(id, message, status);
 	};
 
-	/** The web role on the first provider, falling back through the rest; `getSearchProvider` resolves to them. */
+	/** Copilot models that search through each grounding backend. */
+	const GROUNDED_MODELS: Record<SearchProviderId, string> = {
+		anthropic: "github-copilot/claude-sonnet-4.5",
+		openai: "github-copilot/gpt-5.2",
+	};
+
+	/**
+	 * The web role on the first provider's model, falling back through the rest;
+	 * `getGroundedSearchProvider` resolves to them.
+	 */
 	async function chain(providers: provider.SearchProvider[], timeoutSeconds?: number) {
 		const config = await Settings.init({ inMemory: true });
-		config.setModelRole("web", `web/${providers[0]!.id}`);
-		cfgRetryFallbackChains.set(config, { web: providers.slice(1).map(candidate => `web/${candidate.id}`) });
+		config.setModelRole("web", GROUNDED_MODELS[providers[0]!.id]);
+		cfgRetryFallbackChains.set(config, { web: providers.slice(1).map(candidate => GROUNDED_MODELS[candidate.id]) });
 		if (timeoutSeconds !== undefined) cfgProvidersWebSearchTimeoutSeconds.set(config, timeoutSeconds);
 		const storage = authStorage();
+		storage.keys.setRuntime("github-copilot", "copilot-test-token");
 		const modelRegistry = new ModelRegistry(storage, undefined, { settings: config });
-		const getProvider = vi.spyOn(provider, "getSearchProvider").mockImplementation(async id => {
+		const getProvider = vi.spyOn(provider, "getGroundedSearchProvider").mockImplementation(async id => {
 			const match = providers.find(candidate => candidate.id === id);
 			if (!match) throw new Error(`Unexpected provider: ${id}`);
 			return match;
@@ -169,20 +167,23 @@ describe("executeSearch abort propagation", () => {
 		let seen: number | undefined;
 		const search = async (params: SearchParams): Promise<SearchResponse> => {
 			seen = params.timeoutMs;
-			return { provider: "brave", sources: [{ title: "Result", url: "https://example.com/r" }] };
+			return { provider: "openai", sources: [{ title: "Result", url: "https://example.com/r" }] };
 		};
-		const result = await runSearchQuery({ query: "anything" }, await chain([fakeProvider("brave", search)], seconds));
-		expect(result.details.response.provider).toBe("brave");
+		const result = await runSearchQuery(
+			{ query: "anything" },
+			await chain([fakeProvider("openai", search)], seconds),
+		);
+		expect(result.details.response.provider).toBe("openai");
 		expect(seen).toBe(timeoutMs);
 	});
 
 	it("surfaces caller cancellation instead of falling through to the next role candidate", async () => {
 		const fallbackSearch = vi.fn();
 		const context = await chain([
-			fakeProvider("brave", async () => {
+			fakeProvider("openai", async () => {
 				throw new DOMException("aborted", "AbortError");
 			}),
-			fakeProvider("exa", fallbackSearch),
+			fakeProvider("anthropic", fallbackSearch),
 		]);
 		const ac = new AbortController();
 		ac.abort();
@@ -195,92 +196,92 @@ describe("executeSearch abort propagation", () => {
 	it("still reports provider failures when the caller has not aborted", async () => {
 		const result = await runSearchQuery(
 			{ query: "anything" },
-			await chain([fakeProvider("brave", failing("brave", "upstream 500"))]),
+			await chain([fakeProvider("openai", failing("openai", "upstream 500"))]),
 		);
 		expect(result.content[0]?.text).toContain("upstream 500");
 		expect(result.details.error).toContain("upstream 500");
 	});
 
 	it("falls through when the configured role candidate returns no renderable content", async () => {
-		const emptySearch = vi.fn(async (): Promise<SearchResponse> => ({ provider: "searxng", sources: [] }));
-		const fallbackSearch = answering("brave");
-		const context = await chain([fakeProvider("searxng", emptySearch), fakeProvider("brave", fallbackSearch)]);
+		const emptySearch = vi.fn(async (): Promise<SearchResponse> => ({ provider: "anthropic", sources: [] }));
+		const fallbackSearch = answering("openai");
+		const context = await chain([fakeProvider("anthropic", emptySearch), fakeProvider("openai", fallbackSearch)]);
 		const result = await runSearchQuery({ query: "anything" }, context);
 		expect(emptySearch).toHaveBeenCalledTimes(1);
 		expect(fallbackSearch).toHaveBeenCalledTimes(1);
 		expect(result.content[0]?.text).toContain("Fallback result");
-		expect(result.details.response.provider).toBe("brave");
+		expect(result.details.response.provider).toBe("openai");
 	});
 
 	it("stops loading the role chain after the preferred candidate succeeds", async () => {
 		const fallbackSearch = vi.fn();
 		const context = await chain([
-			fakeProvider("exa", answering("exa", "Preferred result")),
-			fakeProvider("brave", fallbackSearch),
+			fakeProvider("anthropic", answering("anthropic", "Preferred result")),
+			fakeProvider("openai", fallbackSearch),
 		]);
 		const result = await runSearchQuery({ query: "anything" }, context);
-		expect(result.details.response.provider).toBe("exa");
-		expect(context.getProvider.mock.calls).toEqual([["exa"]]);
+		expect(result.details.response.provider).toBe("anthropic");
+		expect(context.getProvider.mock.calls).toEqual([["anthropic"]]);
 		expect(fallbackSearch).not.toHaveBeenCalled();
 		expect(result.content[0]?.text).not.toContain("Note: answered by");
 		expect(Object.hasOwn(result.details, "failures")).toBe(false);
 	});
 
 	it("advances through retry.fallbackChains.web after the preferred candidate fails", async () => {
-		const fallbackSearch = answering("brave");
+		const fallbackSearch = answering("openai");
 		const context = await chain([
-			fakeProvider("exa", failing("exa", "Preferred provider failed.", 500)),
-			fakeProvider("brave", fallbackSearch),
+			fakeProvider("anthropic", failing("anthropic", "Preferred provider failed.", 500)),
+			fakeProvider("openai", fallbackSearch),
 		]);
 		const result = await runSearchQuery({ query: "anything" }, context);
-		expect(result.details.response.provider).toBe("brave");
+		expect(result.details.response.provider).toBe("openai");
 		expect(context.getProvider).toHaveBeenCalledTimes(2);
 		expect(fallbackSearch).toHaveBeenCalledTimes(1);
 		expect(result.content[0]?.text).toStartWith(
-			"Note: answered by brave after exa failed (Preferred provider failed)\n",
+			"Note: answered by openai after anthropic failed (Preferred provider failed)\n",
 		);
 		expect(result.details.failures).toEqual([
-			{ provider: "exa", label: "exa", reason: "Preferred provider failed", status: 500 },
+			{ provider: "anthropic", label: "anthropic", reason: "Preferred provider failed", status: 500 },
 		]);
 	});
 
 	it("records every provider in details.failures when all of them fail", async () => {
 		const context = await chain([
-			fakeProvider("exa", failing("exa", "Exa refused.", 204)),
-			fakeProvider("brave", failing("brave", "upstream 500")),
+			fakeProvider("anthropic", failing("anthropic", "Anthropic refused.", 204)),
+			fakeProvider("openai", failing("openai", "upstream 500")),
 		]);
 		const result = await runSearchQuery({ query: "anything" }, context);
 		expect(result.details.error).toContain("All web search providers failed");
 		expect(result.details.failures).toEqual([
-			{ provider: "exa", label: "exa", reason: "Exa refused", status: 204 },
-			{ provider: "brave", label: "brave", reason: "upstream 500" },
+			{ provider: "anthropic", label: "anthropic", reason: "Anthropic refused", status: 204 },
+			{ provider: "openai", label: "openai", reason: "upstream 500" },
 		]);
 	});
 
 	it("flattens and caps a long multi-line failure reason in the fallback note", async () => {
 		const htmlPage = `<html>\n<head><title>502 Bad Gateway</title></head>\n<body>${"x".repeat(2_000)}</body>\n</html>`;
 		const context = await chain([
-			fakeProvider("searxng", failing("searxng", `SearXNG API error (502): ${htmlPage}`, 502)),
-			fakeProvider("brave", answering("brave")),
+			fakeProvider("anthropic", failing("anthropic", `Anthropic API error (502): ${htmlPage}`, 502)),
+			fakeProvider("openai", answering("openai")),
 		]);
 		const result = await runSearchQuery({ query: "anything" }, context);
 		const [note = ""] = (result.content[0]?.text ?? "").split("\n");
 		expect(note).toStartWith(
-			"Note: answered by brave after searxng failed (SearXNG API error (502): <html> <head><title>502 Bad Gateway",
+			"Note: answered by openai after anthropic failed (Anthropic API error (502): <html> <head><title>502 Bad Gateway",
 		);
 		expect(note).toEndWith("…)");
 		expect(note.length).toBeLessThan(320);
 	});
 
 	it("treats a request model override as a single explicit candidate", async () => {
-		const fallbackSearch = answering("brave", "Hidden fallback");
+		const fallbackSearch = answering("openai", "Hidden fallback");
 		const context = await chain([
-			fakeProvider("exa", failing("exa", "Explicit Exa search failed.", 400)),
-			fakeProvider("brave", fallbackSearch),
+			fakeProvider("anthropic", failing("anthropic", "Explicit Anthropic search failed.", 400)),
+			fakeProvider("openai", fallbackSearch),
 		]);
-		const result = await runSearchQuery({ query: "anything", model: "web/exa" }, context);
-		expect(result.details.error).toContain("Explicit Exa search failed.");
-		expect(result.details.response.provider).toBe("exa");
+		const result = await runSearchQuery({ query: "anything", model: "github-copilot/claude-sonnet-4.5" }, context);
+		expect(result.details.error).toContain("Explicit Anthropic search failed.");
+		expect(result.details.response.provider).toBe("anthropic");
 		expect(context.getProvider).toHaveBeenCalledTimes(1);
 		expect(fallbackSearch).not.toHaveBeenCalled();
 	});

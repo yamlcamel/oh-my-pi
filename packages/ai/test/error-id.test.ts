@@ -225,38 +225,6 @@ describe("error-id classification", () => {
 		expect(AIError.retriable(id)).toBe(false);
 	});
 
-	it("classifies only the matching Codex ChatGPT-account model entitlement denial as account policy", () => {
-		const errorMessage =
-			"The 'gpt-daybreak-blue-latest' model is not supported when using Codex with a ChatGPT account. (code=invalid_request_error)";
-		const model = "gpt-daybreak-blue-latest";
-		const denial = message({ ...codex, model, errorStatus: 400, errorMessage });
-		const id = AIError.classifyMessage(denial);
-		expect(AIError.is(id, AIError.Flag.AccountPolicy)).toBe(true);
-		expect(AIError.is(id, AIError.Flag.ContentBlocked)).toBe(true);
-		expect(AIError.retriable(id)).toBe(false);
-		expect(AIError.isModelEntitlementDenial(denial, denial.provider, model)).toBe(true);
-		expect(AIError.isMismatchedModelEntitlementDenial(denial, denial.provider, model)).toBe(false);
-
-		for (const mismatch of [
-			message({ ...denial, errorId: undefined, provider: "openrouter" }),
-			message({ ...denial, errorId: undefined, model: "gpt-5.3-codex" }),
-		]) {
-			expect(AIError.is(AIError.classifyMessage(mismatch), AIError.Flag.AccountPolicy)).toBe(false);
-			expect(AIError.isModelEntitlementDenial(mismatch, mismatch.provider, mismatch.model)).toBe(false);
-			expect(AIError.isMismatchedModelEntitlementDenial(mismatch, mismatch.provider, mismatch.model)).toBe(true);
-		}
-
-		const oversized = "m".repeat(257);
-		for (const [id, text] of [
-			["unsupported", "The 'unsupported' model is not supported. (code=invalid_request_error)"],
-			[oversized, `The '${oversized}' model is not supported when using Codex with a ChatGPT account.`],
-		]) {
-			const unrelated = message({ ...codex, model: id, errorStatus: 400, errorMessage: text });
-			expect(AIError.is(AIError.classifyMessage(unrelated), AIError.Flag.AccountPolicy)).toBe(false);
-			expect(AIError.isMismatchedModelEntitlementDenial(unrelated, unrelated.provider, "other-model")).toBe(false);
-		}
-	});
-
 	it("classifies Anthropic permission and oauth organization policy denials as account policy without content blocked", () => {
 		const errorMessage =
 			'403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}},"request_id":"req_011CfDQosvzzsyor4jWjLsz8"}';

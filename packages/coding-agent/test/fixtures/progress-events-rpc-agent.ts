@@ -11,12 +11,12 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 // Real SDK session and RPC dispatch for the progress-event tests; the model always answers "pong".
 // A `session_before_compact` hook supplies the summary, so a manual compaction commits without a
 // summarizer call.
-const MODEL = getBundledModel("anthropic", "claude-sonnet-4-5");
+const MODEL = getBundledModel("github-copilot", "claude-sonnet-4.5");
 if (!MODEL) throw new Error("bundled test model missing");
 
 const cwd = process.cwd();
 const authStorage = await AuthStorage.create(path.join(cwd, "auth.db"));
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
 const settings = Settings.isolated({ "compaction.keepRecentTokens": 1 });
 

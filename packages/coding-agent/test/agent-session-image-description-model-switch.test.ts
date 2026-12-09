@@ -38,7 +38,6 @@ describe("image descriptions follow the receiving model", () => {
 		startOn: "vision" | "text-only",
 		options: { description?: string; obfuscator?: SecretObfuscator; hold?: boolean } = {},
 	) {
-		vi.spyOn(harness.modelRegistry, "refreshSelectedModelMetadata").mockImplementation(async model => model);
 		const descriptions = createTestImageDescriptions({
 			modelRegistry: harness.modelRegistry,
 			settings: Settings.isolated(),

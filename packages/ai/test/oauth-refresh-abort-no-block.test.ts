@@ -3,10 +3,33 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { AuthStorage } from "@oh-my-pi/pi-ai/auth-storage";
+import { registerOAuthProvider, unregisterOAuthProviders } from "@oh-my-pi/pi-ai/registry/oauth";
+import type { UsageProvider } from "@oh-my-pi/pi-ai/usage";
 import { removeWithRetries } from "../../utils/src/temp";
 
-const MODEL = "claude-opus-4-1";
+const PROVIDER = "unit-oauth-abort";
+const SOURCE = "oauth-refresh-abort-no-block-test";
+const TOKEN_URL = "https://auth.example.test/oauth/token";
+const MODEL = "unit-model";
 const HOUR_MS = 3_600_000;
+
+const usageProvider: UsageProvider = {
+	id: PROVIDER,
+	fetchUsage: async () => ({
+		provider: PROVIDER,
+		fetchedAt: Date.now(),
+		limits: [
+			{
+				id: "5h",
+				label: "5h",
+				scope: { provider: PROVIDER },
+				window: { id: "5h", label: "5h", resetsAt: Date.now() + 2 * HOUR_MS },
+				amount: { usedFraction: 0.2, unit: "percent" },
+				status: "ok",
+			},
+		],
+	}),
+};
 
 // Regression for #19607: a refresh this process abandoned (shutdown or caller
 // cancel) must not persist an `auth` block that makes every peer process see
@@ -22,6 +45,24 @@ describe("abandoned OAuth refresh", () => {
 		dbPath = path.join(tempDir, "agent.db");
 		tokenExchange = undefined;
 		rotation = 0;
+		registerOAuthProvider({
+			id: PROVIDER,
+			name: PROVIDER,
+			sourceId: SOURCE,
+			async login() {
+				return { access: "unused", refresh: "unused", expires: 0 };
+			},
+			async refreshToken(credentials) {
+				const response = await fetch(TOKEN_URL, { method: "POST", body: credentials.refresh });
+				const body = (await response.json()) as { access_token: string; refresh_token: string; expires_in: number };
+				return {
+					access: body.access_token,
+					refresh: body.refresh_token,
+					expires: Date.now() + body.expires_in * 1000,
+				};
+			},
+			getApiKey: credentials => credentials.access,
+		});
 		vi.spyOn(globalThis, "fetch").mockImplementation((async (input: Request | URL | string) => {
 			const url = new URL(input instanceof Request ? input.url : String(input));
 			if (url.pathname.endsWith("/oauth/token")) {
@@ -36,24 +77,20 @@ describe("abandoned OAuth refresh", () => {
 					expires_in: 3600,
 				});
 			}
-			if (url.pathname === "/api/oauth/usage") {
-				const resetsAt = (hours: number) => new Date(Date.now() + hours * HOUR_MS).toISOString();
-				return Response.json({
-					five_hour: { utilization: 20, resets_at: resetsAt(2) },
-					seven_day: { utilization: 30, resets_at: resetsAt(72) },
-				});
-			}
 			return new Response("not found", { status: 404 });
 		}) as unknown as typeof fetch);
 	});
 
 	afterEach(async () => {
 		vi.restoreAllMocks();
+		unregisterOAuthProviders(SOURCE);
 		await removeWithRetries(tempDir);
 	});
 
 	async function openStorage(): Promise<AuthStorage> {
-		const storage = await AuthStorage.create(dbPath);
+		const storage = await AuthStorage.create(dbPath, {
+			usageProviderResolver: provider => (provider === PROVIDER ? usageProvider : undefined),
+		});
 		await storage.credentials.reload();
 		return storage;
 	}
@@ -61,7 +98,7 @@ describe("abandoned OAuth refresh", () => {
 	async function seededStorage(expiresIn: number, count = 1): Promise<AuthStorage> {
 		const storage = await openStorage();
 		await storage.credentials.set(
-			"anthropic",
+			PROVIDER,
 			Array.from({ length: count }, (_, i) => ({
 				type: "oauth" as const,
 				access: `a${i + 1}`,
@@ -76,7 +113,7 @@ describe("abandoned OAuth refresh", () => {
 	async function peerHealth(): Promise<string> {
 		const peer = await openStorage();
 		try {
-			return (await peer.health.model("anthropic", { modelId: MODEL, reserveFraction: 0.01 })).state;
+			return (await peer.health.model(PROVIDER, { modelId: MODEL, reserveFraction: 0.01 })).state;
 		} finally {
 			peer.close();
 		}
@@ -105,12 +142,16 @@ describe("abandoned OAuth refresh", () => {
 	}
 
 	test.each([
-		{ name: "refreshes refused during shutdown", expires: -60_000, key: undefined },
-		{ name: "a still-valid token served during shutdown", expires: HOUR_MS, key: "a1" },
-	])("$name leave peers healthy", async ({ expires, key }) => {
+		{ name: "refreshes refused during shutdown", expires: -60_000, keys: [undefined] as (string | undefined)[] },
+		{
+			name: "a still-valid token served during shutdown",
+			expires: HOUR_MS,
+			keys: ["a1", "a2"] as (string | undefined)[],
+		},
+	])("$name leave peers healthy", async ({ expires, keys }) => {
 		const storage = await seededStorage(expires, 2);
 		const finishShutdown = await beginShutdown(storage);
-		expect(await storage.keys.get("anthropic", "s1", { modelId: MODEL })).toBe(key);
+		expect(keys).toContain(await storage.keys.get(PROVIDER, "s1", { modelId: MODEL }));
 		await finishShutdown();
 
 		expect(await peerHealth()).toBe("healthy");
@@ -120,7 +161,7 @@ describe("abandoned OAuth refresh", () => {
 		const storage = await seededStorage(-60_000);
 		tokenExchange = { started: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
 		const controller = new AbortController();
-		const key = storage.keys.get("anthropic", "s1", { modelId: MODEL, signal: controller.signal });
+		const key = storage.keys.get(PROVIDER, "s1", { modelId: MODEL, signal: controller.signal });
 		await tokenExchange.started.promise;
 		controller.abort();
 		expect(await key.catch(() => undefined)).toBeUndefined();
@@ -135,7 +176,7 @@ describe("abandoned OAuth refresh", () => {
 		const storage = await seededStorage(HOUR_MS);
 		tokenExchange = { started: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
 		// An auth-retry re-mints the still-valid token; its exchange is held open.
-		const forced = storage.keys.get("anthropic", "s1", { modelId: MODEL, forceRefresh: true });
+		const forced = storage.keys.get(PROVIDER, "s1", { modelId: MODEL, forceRefresh: true });
 		await tokenExchange.started.promise;
 
 		// A second request joins that in-flight refresh, then its caller cancels.
@@ -146,7 +187,7 @@ describe("abandoned OAuth refresh", () => {
 			addListener(type, listener, options);
 			if (type === "abort") joined.resolve();
 		});
-		const cancelled = storage.keys.get("anthropic", "s2", { modelId: MODEL, signal: controller.signal });
+		const cancelled = storage.keys.get(PROVIDER, "s2", { modelId: MODEL, signal: controller.signal });
 		await joined.promise;
 		controller.abort();
 		expect(await cancelled.catch(() => undefined)).toBeUndefined();

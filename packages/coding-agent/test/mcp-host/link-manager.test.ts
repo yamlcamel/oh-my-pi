@@ -162,12 +162,7 @@ describe("MCPManager on a scripted host", () => {
 
 	/** A manager whose config discovery finds `config` as the only server. */
 	function discovering(config: MCPHttpServerConfig): MCPManager {
-		return new MCPManager(
-			workDir,
-			async () => ({ configs: { [SERVER]: config }, sources: {}, exaApiKeys: [] }),
-			undefined,
-			host,
-		);
+		return new MCPManager(workDir, async () => ({ configs: { [SERVER]: config }, sources: {} }), undefined, host);
 	}
 
 	it("names a startup server's tools while its first mount runs, never a later reconnect's", async () => {

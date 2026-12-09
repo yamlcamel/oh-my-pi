@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as transcription from "@oh-my-pi/pi-ai/transcription";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
@@ -68,8 +69,8 @@ function sttHarness(
 	apiKey: string,
 	openMic: (onAudio: (error: Error | null, samples: Float32Array) => void) => { stop(): void },
 	settingsOverrides?: Record<string, unknown>,
+	model = getBundledModel(provider, id),
 ) {
-	const model = getBundledModel(provider, id);
 	const settings = Settings.isolated(settingsOverrides);
 	settings.setModelRole("dictation", `${provider}/${id}`);
 	const registry = {
@@ -245,8 +246,21 @@ describe("RpcDictationBridge", () => {
 		const transcribe = vi.spyOn(transcription, "transcribeAudio").mockReturnValue(result.promise);
 		const micStop = vi.fn();
 		let audio: ((error: Error | null, samples: Float32Array) => void) | undefined;
+		const cloudModel = buildModel({
+			id: "whisper-1",
+			name: "Whisper",
+			api: "openai-transcriptions",
+			provider: "speech-host",
+			baseUrl: "https://speech.example/v1",
+			kind: "stt",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 0,
+			maxTokens: 0,
+		});
 		const { bridge, frames, model, registry } = sttHarness(
-			"openai",
+			"speech-host",
 			"whisper-1",
 			"cloud-key",
 			callback => {
@@ -254,6 +268,7 @@ describe("RpcDictationBridge", () => {
 				return { stop: micStop };
 			},
 			{ "stt.submitTrigger": "say-submit" },
+			cloudModel,
 		);
 		await bridge.start("cloud");
 		audio?.(null, new Float32Array([0.1, -0.1]));

@@ -61,7 +61,7 @@ describe("AgentSession bash session ownership", () => {
 		tempDir = TempDir.createSync("pi-bash-session-owner-");
 		await Settings.init({ inMemory: true, cwd: tempDir.path() });
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		additionalManagers = [];
 	});
 
@@ -79,7 +79,7 @@ describe("AgentSession bash session ownership", () => {
 		extensionRunner?: ExtensionRunner,
 		responseContent: () => string[] = () => ["Done"],
 	): AgentSession {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 		const mock = createMockModel({ handler: () => ({ content: responseContent() }) });
 		const agent = new Agent({
@@ -133,7 +133,7 @@ describe("AgentSession bash session ownership", () => {
 	/** A persisted manager a session can switch to; the mock reply's model id is not registered. */
 	async function createSwitchableManager(): Promise<SessionManager> {
 		const manager = SessionManager.create(tempDir.path(), sessionsDir());
-		manager.appendModelChange("anthropic/claude-sonnet-4-5");
+		manager.appendModelChange("github-copilot/claude-sonnet-4.5");
 		manager.appendMessage({ role: "user", content: "seed", timestamp: Date.now() });
 		manager.appendMessage(createAssistantMessage("seed reply"));
 		await manager.ensureOnDisk();

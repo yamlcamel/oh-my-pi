@@ -47,12 +47,12 @@ const costModelSpec = {
 	maxTokens: 1024,
 };
 
-/** A keyless model on a custom API, so the stubbed provider needs no credentials. */
+/** A model on a custom API, served by the stubbed provider. */
 function createCostModel(api: string): Model<Api> {
 	return buildModel({
 		...costModelSpec,
 		api,
-		provider: "llama.cpp",
+		provider: "local-gateway",
 		baseUrl: "http://127.0.0.1:8080/v1",
 	} as ModelSpec<Api>) as Model<Api>;
 }
@@ -179,7 +179,7 @@ describe("job widget authoring", () => {
 		const billed = response(1.2);
 		const spy = vi.spyOn(ai, "completeSimple").mockResolvedValue(billed);
 		const settings = Settings.isolated({ "session.maxCost": 1 });
-		settings.setModelRole("widget", "llama.cpp/cost-gate-model");
+		settings.setModelRole("widget", "local-gateway/cost-gate-model");
 		const modelRegistry = {
 			getAvailable: () => [model],
 			find: () => model,
@@ -313,7 +313,7 @@ describe("cost gate in a running session", () => {
 	}
 
 	function enableRegistryModel(session: AgentSession) {
-		session.modelRegistry.registerProvider("llama.cpp", {
+		session.modelRegistry.registerProvider("local-gateway", {
 			api,
 			baseUrl: "http://127.0.0.1:8080/v1",
 			apiKey: "test-key",
@@ -327,6 +327,7 @@ describe("cost gate in a running session", () => {
 	): Promise<AgentSession> {
 		const tempDir = sessionDirectory();
 		const authStorage = await AuthStorage.create(path.join(tempDir.path(), "auth.db"));
+		authStorage.keys.setRuntime("local-gateway", "test-key");
 		authStorages.push(authStorage);
 		const { session } = await createAgentSession({
 			cwd: tempDir.path(),
@@ -446,7 +447,7 @@ describe("cost gate in a running session", () => {
 		const provider = scriptedProvider(response(1.2));
 		const session = await createSession({
 			"session.maxCost": 1,
-			"modelRoles.tiny": "llama.cpp/cost-gate-model",
+			"modelRoles.tiny": "local-gateway/cost-gate-model",
 		});
 		enableRegistryModel(session);
 
@@ -491,7 +492,7 @@ describe("cost gate in a running session", () => {
 		const tempDir = sessionDirectory();
 		const saved = SessionManager.create(tempDir.path(), tempDir.path());
 		saved.appendMessage({ role: "user", content: "earlier", timestamp: Date.now() });
-		saved.appendMessage({ ...response(2), api, provider: "llama.cpp", model: "cost-gate-model" });
+		saved.appendMessage({ ...response(2), api, provider: "local-gateway", model: "cost-gate-model" });
 		await saved.flush();
 		const savedFile = saved.getSessionFile();
 		await saved.close();

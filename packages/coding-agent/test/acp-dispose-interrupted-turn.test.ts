@@ -38,7 +38,7 @@ describe("AcpAgent.dispose under a running turn", () => {
 	beforeAll(async () => {
 		tempDir = TempDir.createSync("pi-acp-dispose-");
 		authStorage = await AuthStorage.create(":memory:");
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
 	});
 
@@ -48,7 +48,7 @@ describe("AcpAgent.dispose under a running turn", () => {
 	});
 
 	function open(sessionManager: SessionManager, responses: MockHandler[]) {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected bundled Anthropic test model to exist");
 		const mock = createMockModel({ responses });
 		const session = new AgentSession({

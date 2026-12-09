@@ -114,7 +114,7 @@ describe("MCP incremental connectServers", () => {
 			cwd: workDir,
 			manager,
 			session,
-			loadConfigs: async () => ({ configs: { [SERVER_B]: fixtureConfig(400) }, sources: {}, exaApiKeys: [] }),
+			loadConfigs: async () => ({ configs: { [SERVER_B]: fixtureConfig(400) }, sources: {} }),
 		});
 
 		// The toggle's direct refresh must not lose A while delayed B is still starting.

@@ -22,7 +22,6 @@ import {
 } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { cfgTaskMaxConcurrency } from "@oh-my-pi/pi-coding-agent/task/settings";
 import { cfgToolInterceptorRules, DEFAULT_TOOL_INTERCEPTOR_RULES } from "@oh-my-pi/pi-coding-agent/tools/settings";
-import { cfgSearxngBasicPassword, cfgSearxngEndpoint } from "@oh-my-pi/pi-coding-agent/web/settings";
 import { logger } from "@oh-my-pi/pi-utils";
 import { useSettingsSandbox, writeYaml } from "../helpers/tcodingagen35-settings";
 
@@ -37,28 +36,16 @@ const resolved = (setting: { get(s: Settings): unknown; provenance(s: Settings):
 describe("settings registry", () => {
 	const box = useSettingsSandbox();
 
-	it("ranks a runtime override over an override env, that env over persisted layers, and a fallback env only over the default", () => {
+	it("ranks a runtime override over an override env, and that env over persisted layers", () => {
 		Bun.env.PI_EDIT_FUZZY = "0";
-		Bun.env.SEARXNG_ENDPOINT = "https://env.example";
 		const settings = Settings.isolated();
 		cfgEditFuzzyMatch.set(settings, true);
-		cfgSearxngEndpoint.set(settings, "https://cfg.example");
 		expect(resolved(cfgEditFuzzyMatch, settings)).toEqual([false, "env"]);
-		expect(resolved(cfgSearxngEndpoint, settings)).toEqual(["https://cfg.example", "global"]);
 		// A CLI flag or session-only write is more specific than the environment.
 		cfgEditFuzzyMatch.override(settings, true);
 		expect(resolved(cfgEditFuzzyMatch, settings)).toEqual([true, "runtime"]);
 		cfgEditFuzzyMatch.clearOverride(settings);
 		expect(cfgEditFuzzyMatch.get(settings)).toBe(false);
-		expect(resolved(cfgSearxngEndpoint, Settings.isolated())).toEqual(["https://env.example", "env"]);
-
-		// A configured null counts as unset for the fallback env var.
-		const cleared = () => Settings.isolated({ "searxng.basicPassword": null });
-		Bun.env.SEARXNG_BASIC_PASSWORD = "env-secret";
-		expect(resolved(cfgSearxngBasicPassword, cleared())).toEqual(["env-secret", "env"]);
-		delete Bun.env.SEARXNG_BASIC_PASSWORD;
-		expect(cfgSearxngBasicPassword.isConfigured(cleared())).toBe(false);
-		expect(cfgSearxngBasicPassword.provenance(cleared())).toBe("default");
 	});
 
 	it("parses a boolean env var like parseFlag: empty is unset, unlisted text is false", () => {

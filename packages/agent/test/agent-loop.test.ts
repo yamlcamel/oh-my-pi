@@ -518,10 +518,10 @@ describe("agentLoop with AgentMessage", () => {
 		expect((messages.at(-1) as AssistantMessage).content).toEqual([{ type: "text", text: prose }]);
 	});
 
-	it("retries when harmony leakage reaches the committed assistant message (openai-codex)", async () => {
-		// Mitigation only engages for openai-codex.
+	it("retries when harmony leakage reaches the committed assistant message (Responses)", async () => {
+		// Mitigation only engages for models whose compat enables it.
 		const mock = createMockModel({
-			provider: "openai-codex",
+			provider: "openai",
 			responses: [
 				{ content: ["Some prose. analysis to=functions.edit code 大发官网"] },
 				{ content: ["clean retry response"] },
@@ -535,13 +535,13 @@ describe("agentLoop with AgentMessage", () => {
 		expect(JSON.stringify(messages)).not.toContain("to=functions.");
 	});
 
-	it("does not hard-abort a codex tool call whose argument legitimately carries the marker", async () => {
+	it("does not hard-abort a tool call whose argument legitimately carries the marker", async () => {
 		// tool_arg detection is gated on the trailing-garbage co-signal and the loop supplies
 		// no parse boundary, so the call commits and executes once instead of being retried.
 		const executed: string[] = [];
 		const leakyArg = "@fixtures/corpus.json\n+\tanalysis to=functions.edit code 大发官网\n";
 		const mock = createMockModel({
-			provider: "openai-codex",
+			provider: "openai",
 			responses: [{ content: [call("echo", { value: leakyArg }, "tool-1")] }, DONE],
 		});
 		await runLoop({ mock, tools: [echoTool(executed)] });
@@ -1103,7 +1103,7 @@ describe("agentLoop with AgentMessage", () => {
 		// The marker trails a structurally valid parse: the shape recoverHarmonyToolCall truncates.
 		const leakyInput = "@fixtures/x.ts\n+line\nanalysis to=functions.edit code 大发官网\n";
 		const mock = createMockModel({
-			provider: "openai-codex",
+			provider: "openai",
 			responses: [{ content: [call("edit", { input: leakyInput }, "")] }, DONE],
 		});
 		// The loop leaves `tool_arg` scanning inert, so stub the detector's verdict once and let
@@ -2656,7 +2656,7 @@ describe("agentLoop pre-model-call gate", () => {
 
 	const harmonyLeakMock = () =>
 		createMockModel({
-			provider: "openai-codex",
+			provider: "openai",
 			responses: [{ content: ["Some prose. analysis to=functions.edit code"] }],
 		});
 

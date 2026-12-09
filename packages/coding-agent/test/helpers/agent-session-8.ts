@@ -40,8 +40,8 @@ export async function inlineExtensionRunner(
 
 /** The bundled model AgentSession tests run against. */
 export function sonnet(): Model {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
-	if (!model) throw new Error("Expected bundled anthropic/claude-sonnet-4-5");
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
+	if (!model) throw new Error("Expected bundled github-copilot/claude-sonnet-4.5");
 	return model;
 }
 
@@ -49,7 +49,7 @@ export function userMessage(content: UserMessage["content"]): UserMessage {
 	return { role: "user", content, timestamp: Date.now() };
 }
 
-/** A finished anthropic assistant turn; `content` as text or blocks, overrides for stop reason/usage. */
+/** A finished Anthropic Messages assistant turn; `content` as text or blocks, overrides for stop reason/usage. */
 export function assistantMessage(
 	content: string | AssistantMessage["content"] = "Done.",
 	overrides: Partial<AssistantMessage> = {},
@@ -58,8 +58,8 @@ export function assistantMessage(
 		role: "assistant",
 		content: typeof content === "string" ? [{ type: "text", text: content }] : content,
 		api: "anthropic-messages",
-		provider: "anthropic",
-		model: "claude-sonnet-4-5",
+		provider: "github-copilot",
+		model: "claude-sonnet-4.5",
 		stopReason: "stop",
 		usage: {
 			input: 100,
@@ -230,7 +230,7 @@ export function useSessionHarness(): SessionHarness {
 	beforeAll(() => {
 		harness.tempDir = TempDir.createSync("pi-session-8-");
 		harness.authStorage = createInMemoryAuthStorage();
-		harness.authStorage.keys.setRuntime("anthropic", "test-key");
+		harness.authStorage.keys.setRuntime("github-copilot", "test-key");
 		harness.modelRegistry = new ModelRegistry(harness.authStorage, path.join(harness.cwd, "models.yml"));
 	});
 	afterEach(async () => {

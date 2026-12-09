@@ -5,35 +5,13 @@
  */
 
 /**
- * Display label for every search implementation: `web/*` engines and the
- * chat-model groundings. Keys are the ids providers report in
- * {@link SearchResponse.provider} and search errors.
+ * Display label for every search implementation: the chat-model groundings.
+ * Keys are the ids providers report in {@link SearchResponse.provider} and
+ * search errors.
  */
 export const SEARCH_PROVIDER_LABELS = {
-	parallel: "Parallel",
-	perplexity: "Perplexity",
-	gemini: "Gemini",
 	anthropic: "Anthropic",
-	codex: "OpenAI Codex",
 	openai: "OpenAI API",
-	xai: "xAI",
-	openrouter: "OpenRouter",
-	zai: "Z.AI",
-	exa: "Exa",
-	tinyfish: "TinyFish",
-	keenable: "Keenable",
-	sofya: "Sofya",
-	jina: "Jina",
-	kagi: "Kagi",
-	tavily: "Tavily",
-	firecrawl: "Firecrawl",
-	brave: "Brave",
-	deepseek: "DeepSeek",
-	kimi: "Kimi",
-	synthetic: "Synthetic",
-	ollama: "Ollama",
-	searxng: "SearXNG",
-	hackernews: "Hacker News",
 } as const;
 
 /** Id of a search implementation; see {@link SEARCH_PROVIDER_LABELS}. */
@@ -69,7 +47,7 @@ export interface SearchUsage {
 	outputTokens?: number;
 	/** Anthropic: number of web search requests made */
 	searchRequests?: number;
-	/** Perplexity: combined token count */
+	/** Combined token count, when the provider reports one */
 	totalTokens?: number;
 }
 

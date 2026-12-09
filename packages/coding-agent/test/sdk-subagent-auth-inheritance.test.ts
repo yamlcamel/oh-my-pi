@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { Model, OAuthCredential, UsageReport } from "@oh-my-pi/pi-ai";
 import { resolveApiKeyOnce } from "@oh-my-pi/pi-ai/auth-retry";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -18,7 +19,18 @@ import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const PARENT = "parent-provider-session";
-const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+const model = buildModel({
+	id: "claude-sonnet-4-5",
+	name: "Claude Sonnet 4.5",
+	api: "anthropic-messages",
+	provider: "anthropic",
+	baseUrl: "https://api.anthropic.com",
+	reasoning: true,
+	input: ["text", "image"],
+	cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+	contextWindow: 200_000,
+	maxTokens: 64_000,
+});
 
 function oauthCredential(suffix: string, orgId?: string): OAuthCredential {
 	return {
@@ -187,7 +199,7 @@ describe("task subagent OAuth pin inheritance", () => {
 	it("keeps inherited credentials and metadata on the parent's account affinity", async () => {
 		const auth = createInMemoryAuthStorage();
 		const { open, pin } = await env(auth);
-		auth.keys.setRuntime("openai", "openai-key");
+		auth.keys.setRuntime("github-copilot", "copilot-key");
 		pin("b");
 		const dispatched = recordTaskDispatch();
 		const parent = await open({ providerSessionId: PARENT, toolNames: ["task"] });
@@ -212,7 +224,7 @@ describe("task subagent OAuth pin inheritance", () => {
 		};
 		const child = await openChild(dispatched[0]!, "child-provider-session-1");
 		await openChild(dispatched[1]!, "child-provider-session-2");
-		expect(await keyOf(child, getBundledModel("openai", "gpt-5-mini"))).toBe("openai-key");
+		expect(await keyOf(child, getBundledModel("github-copilot", "gpt-5.4-nano"))).toBe("copilot-key");
 
 		await runTasks(child, "Grandchild");
 		expect(dispatched[2]?.getApiKey).toBeUndefined();
@@ -253,7 +265,7 @@ describe("task subagent OAuth pin inheritance", () => {
 		const child = await open({
 			sessionManager,
 			credentialSourceSessionId: PARENT,
-			oauthAccountPools: pool ? { anthropic: ["email:b@example.com"] } : undefined,
+			oauthAccountPools: pool ? { anthropic: ["account:account-b"] } : undefined,
 		});
 		expect(await keyOf(child)).toBe(expected);
 	});
@@ -284,7 +296,7 @@ describe("task subagent OAuth pin inheritance", () => {
 
 	it("restricts a spawned agent to its task.agentAccountPools entry over the parent's pin", async () => {
 		const auth = createInMemoryAuthStorage();
-		const pool = ["email:c@example.com|org:org-c"];
+		const pool = ["account:account-c"];
 		const accountsAB = [oauthCredential("a", "org-a"), oauthCredential("b", "org-b")];
 		const { open, pin } = await env(auth, { "task.agentAccountPools": { task: { anthropic: pool } } }, [
 			...accountsAB,
@@ -326,7 +338,7 @@ describe("task subagent OAuth pin inheritance", () => {
 		const dispatched = recordTaskDispatch();
 		const pooled = await open({
 			providerSessionId: "pooled-provider-session",
-			oauthAccountPools: { anthropic: ["email:c@example.com|org:org-c"] },
+			oauthAccountPools: { anthropic: ["account:account-c"] },
 			toolNames: ["task"],
 		});
 		// Side requests (title generation, skill compression) mint their own provider

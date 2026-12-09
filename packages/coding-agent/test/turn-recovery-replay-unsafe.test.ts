@@ -27,9 +27,9 @@ function bundled(provider: string, id: string): Model {
 	return found;
 }
 
-const model = bundled("anthropic", "claude-sonnet-4-5");
-const mini = bundled("openai", "gpt-4o-mini");
-const codex = bundled("openai-codex", "gpt-6.1-sol");
+const model = bundled("github-copilot", "claude-sonnet-4.5");
+const mini = bundled("github-copilot", "gpt-4o");
+const other = bundled("cursor", "gpt-6.1-sol");
 const SONNET = `${model.provider}/${model.id}`;
 const MINI = `${mini.provider}/${mini.id}`;
 const CHAIN = { [SONNET]: [MINI] };
@@ -100,10 +100,10 @@ function msg(content: Block[], extra: Partial<AssistantMessage> = {}, from: Mode
 	};
 }
 
-function codexQuota(content: Block[] = []): AssistantMessage {
-	const failed = msg(content, { errorMessage: QUOTA }, codex);
+function otherQuota(content: Block[] = []): AssistantMessage {
+	const failed = msg(content, { errorMessage: QUOTA }, other);
 	(failed as AssistantMessage & { [kUsageLimitRequestProvider]?: string })[kUsageLimitRequestProvider] =
-		codex.provider;
+		other.provider;
 	return failed;
 }
 
@@ -176,7 +176,6 @@ function createHost(current: Model = model, options: HostOptions = {}): TurnReco
 		resolveActiveEditMode: () => "hashline",
 		syncAfterModelChange: async () => {},
 		resetCurrentResponsesProviderSession: () => {},
-		maybeAutoRedeemReset: async () => ({ restored: false }),
 		runAutoCompaction: async () => ({ continuationScheduled: false }) as RecoveryCompactionResult,
 		shakeForRequestBodyReadTimeout: async () => options.shakeSucceeds === true,
 		withBashBranchTransition: <T>(operation: () => T): T => operation(),
@@ -200,7 +199,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		tempDir = TempDir.createSync("pi-turn-recovery-replay-");
 		authStorage = await AuthStorage.create(tempDir.join("testauth.db"));
 		// Live-role resolution filters by provider auth; pin a runtime key so host env credentials don't matter.
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"), { settings: Settings.isolated() });
 	});
 
@@ -316,14 +315,6 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		expect(rec().isRetryableError(createProviderErrorMessage(model, new Error("fetch failed")))).toBe(true);
 	});
 
-	it("keeps only output-free Fireworks Fast failures eligible for Fast→base fallback", () => {
-		const fast = bundled("fireworks", "kimi-k3-fast");
-		const recovery = rec({}, fast);
-		expect(recovery.isFireworksFastFallbackEligible(msg([TEXT], {}, fast))).toBe(false);
-		expect(recovery.isFireworksFastFallbackEligible(msg([], {}, fast))).toBe(true);
-		expect(recovery.isFireworksFastFallbackEligible(msg([{ type: "text", text: "   \n" }], {}, fast))).toBe(true);
-	});
-
 	const OMLX =
 		"oMLX prefill memory guard rejected this prompt: Prefill context too large for available memory (pre-chunk guard at 0 tokens, kv_len=10620): predicted peak would exceed prefill safety cap 105.1GB. Free system memory, or reduce context length.";
 	it.each<[string, string, Partial<AssistantMessage>, HostOptions, Model, boolean]>([
@@ -365,18 +356,6 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		const message = msg([], { errorMessage, ...extra }, current);
 		message.errorId ??= AIError.classifyMessage(message);
 		expect(rec({ fallbackChains: CHAIN, ...options }, current).isHardErrorFallbackEligible(message)).toBe(expected);
-	});
-
-	it("does not replay a long OpenCode Go usage limit after committed text", () => {
-		const go = bundled("opencode-go", "deepseek-v4-flash");
-		const message = msg(
-			[TEXT],
-			{ errorMessage: "429 Weekly usage limit reached. type=GoUsageLimitError retry-after-ms=3242000" },
-			go,
-		);
-		expect(rec({ fallbackChains: { [`${go.provider}/${go.id}`]: [MINI] } }, go).isRetryableError(message)).toBe(
-			false,
-		);
 	});
 
 	describe("Responses request-body read timeout", () => {
@@ -425,21 +404,19 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 				if (event.type === "auto_retry_start") delays.push(event.delayMs);
 			};
 			const recovery = new TurnRecovery(host);
-			const redeem = spyOn(host, "maybeAutoRedeemReset").mockResolvedValue({ restored: false });
 			const cooldown = spyOn(recovery, "noteRetryFallbackCooldown").mockImplementation(() => {});
-			return { host, recovery, delays, redeem, cooldown };
+			return { host, recovery, delays, cooldown };
 		}
 
 		it.each([true, false])(
 			"retries a delayed old-provider quota error promptly without blocking the healthy provider (recorded: %p)",
 			async record => {
-				const { recovery, delays, redeem, cooldown } = quotaHost(model);
+				const { recovery, delays, cooldown } = quotaHost(model);
 				const mark = spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-				const failed = codexQuota();
+				const failed = otherQuota();
 				if (record) await recovery.recordUsageLimitOutcome(failed);
 				expect(mark).not.toHaveBeenCalled();
 				expect(await recovery.handleRetryableError(failed)).toBe(true);
-				expect(redeem).not.toHaveBeenCalled();
 				expect(cooldown).not.toHaveBeenCalled();
 				expect(delays[0] ?? Infinity).toBeLessThan(60_000);
 			},
@@ -452,7 +429,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 				errorModelScoped: true,
 			});
 			expect(await rec().recordUsageLimitOutcome(failed)).toBe(true);
-			expect(mark).toHaveBeenCalledWith("anthropic", "test-session", {
+			expect(mark).toHaveBeenCalledWith("github-copilot", "test-session", {
 				retryAfterMs: expect.any(Number),
 				providerTimed: true,
 				modelScoped: true,
@@ -463,8 +440,8 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		});
 
 		it("ignores old-provider quota policy when the model changes during marking", async () => {
-			const { host, recovery, delays, redeem, cooldown } = quotaHost(codex);
-			let active = codex;
+			const { host, recovery, delays, cooldown } = quotaHost(other);
+			let active = other;
 			host.model = () => active;
 			const entered = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<{ switched: boolean }>();
@@ -472,46 +449,22 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 				entered.resolve();
 				return release.promise;
 			});
-			const failed = codexQuota();
+			const failed = otherQuota();
 			const recording = recovery.recordUsageLimitOutcome(failed);
 			await entered.promise;
 			active = model;
 			release.resolve({ switched: false });
 			await recording;
-			expect(mark).toHaveBeenCalledWith("openai-codex", "test-session", expect.any(Object));
+			expect(mark).toHaveBeenCalledWith("cursor", "test-session", expect.any(Object));
 			expect(await recovery.handleRetryableError(failed)).toBe(true);
-			expect(redeem).not.toHaveBeenCalled();
 			expect(cooldown).not.toHaveBeenCalled();
-			expect(delays[0] ?? Infinity).toBeLessThan(60_000);
-		});
-
-		it("does not treat an old reset as current credential recovery after an awaited switch", async () => {
-			const { host, recovery, delays, redeem, cooldown } = quotaHost(codex);
-			let active = codex;
-			host.model = () => active;
-			spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-			const entered = Promise.withResolvers<void>();
-			const release = Promise.withResolvers<{ restored: boolean }>();
-			redeem.mockImplementation(async () => {
-				entered.resolve();
-				return release.promise;
-			});
-			const failed = codexQuota();
-			await recovery.recordUsageLimitOutcome(failed);
-			const retrying = recovery.handleRetryableError(failed);
-			await entered.promise;
-			active = model;
-			release.resolve({ restored: true });
-			expect(await retrying).toBe(true);
-			expect(cooldown).not.toHaveBeenCalled();
-			expect(delays[0]).toBeGreaterThan(0);
 			expect(delays[0] ?? Infinity).toBeLessThan(60_000);
 		});
 
 		it("does not replay visible output or block the healthy provider for an old quota error", async () => {
 			const recovery = rec();
 			const mark = spyOn(authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-			const failed = codexQuota([TEXT]);
+			const failed = otherQuota([TEXT]);
 			expect(recovery.isRetryableError(failed)).toBe(false);
 			await recovery.recordUsageLimitOutcome(failed);
 			expect(mark).not.toHaveBeenCalled();
@@ -571,7 +524,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		const cursor = (errorMessage: string): Partial<AssistantMessage> => ({ provider: "cursor", errorMessage });
 		// Production persists the Transient flag that ProviderResponseError(kind: "incomplete-stream") attaches.
 		const gateway = (errorMessage: string): Partial<AssistantMessage> => ({
-			provider: "opencode-go",
+			provider: "github-copilot",
 			errorMessage,
 			errorId: AIError.create(AIError.Flag.Transient),
 		});
@@ -580,8 +533,8 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 			"Codex error event: peer closed connection without sending complete message body (incomplete chunked read) (code=api_error)",
 		];
 		const python = (errorMessage: string): Partial<AssistantMessage> => ({
-			api: "openai-codex-responses",
-			provider: "openai-codex",
+			api: "openai-responses",
+			provider: "github-copilot",
 			errorId: 0,
 			errorMessage,
 		});
@@ -820,23 +773,6 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		).result();
 		const { recovery, continues } = continuationHost(message);
 		expect(recovery.handleCommittedTextStreamStall(message)).toBe(true);
-		expect(continues).toEqual(["stream-stall-continue"]);
-	});
-
-	it("continues a Codex turn the native lane dropped over omp's steer after committed text", () => {
-		const astra = bundled("openai-codex", "gpt-6-astra");
-		const message = msg(
-			[{ type: "text", text: "RoboOMP's attribution is already in. I'll squash" }],
-			{
-				errorMessage:
-					"Codex error event: The experimental native turn lane cannot accept stateful WebSocket messages while a native turn is running. Start a new independent response.create turn instead. (code=unsupported_native_inflight_message)",
-			},
-			astra,
-		);
-		const { recovery, messages, continues } = continuationHost(message, {}, astra);
-		expect(recovery.isRetryableError(message)).toBe(false);
-		expect(recovery.handleCommittedTextStreamStall(message)).toBe(true);
-		expect(messages[0]).toBe(message);
 		expect(continues).toEqual(["stream-stall-continue"]);
 	});
 

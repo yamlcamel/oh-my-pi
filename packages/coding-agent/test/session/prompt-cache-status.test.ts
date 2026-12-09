@@ -12,7 +12,8 @@ import { useSessionHarness } from "../helpers/agent-session-9";
 const SHORT_TTL_MS = 300_000;
 /** 90% of the 5-minute lifetime: when the warmer refreshes. */
 const REFRESH_DELAY_MS = 270_000;
-const sonnet = () => getBundledModel("anthropic", "claude-sonnet-4-5") as Model;
+const sonnet = () =>
+	({ ...getBundledModel("github-copilot", "claude-sonnet-4.5"), promptCache: { short: 300, long: 3600 } }) as Model;
 const expired = (at: number) => ({ state: "cold", reason: { kind: "expired", at } });
 
 function usage({ cacheRead = 0, cacheWrite = 0, cttl }: Partial<Pick<Usage, "cacheRead" | "cacheWrite" | "cttl">>) {
@@ -71,6 +72,11 @@ describe("AgentSession prompt-cache status", () => {
 			},
 		});
 		session = harness.create({ model, settings, cacheWarmer: warmer }).session;
+		// The registry resolves the session model as declared here, with its cache lifetimes.
+		const find = session.modelRegistry.find.bind(session.modelRegistry);
+		vi.spyOn(session.modelRegistry, "find").mockImplementation((provider, id) =>
+			provider === model.provider && id === model.id ? model : find(provider, id),
+		);
 	}
 
 	/** One main-loop request to `model` whose response wrote the prompt cache. */
@@ -102,10 +108,11 @@ describe("AgentSession prompt-cache status", () => {
 	afterEach(() => {
 		warmer.cancel();
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 	});
 
 	describe("for a request this process sent", () => {
-		const opus = () => getBundledModel("anthropic", "claude-opus-4-5") as Model;
+		const opus = () => getBundledModel("github-copilot", "claude-opus-4.5") as Model;
 		const toolChange = (change: object) => ({
 			name: `a same-name tool with ${Object.keys(change)[0]} changed`,
 			before: () => session.agent.setTools([LOOKUP_TOOL]),
@@ -282,12 +289,6 @@ describe("AgentSession prompt-cache status", () => {
 			await tick(0);
 		});
 
-		it("keeps a logged-in Codex entry warm across any gap", async () => {
-			createSession(getBundledModel("openai-codex", "gpt-5.6-sol") as Model);
-			session.setCacheWarmingMode("off");
-			expectStatus(send() + 24 * 3_600_000, { state: "warm", ttlMs: undefined });
-		});
-
 		it("shows nothing for a model without a cache lifetime, another session's entry, or after /clear", async () => {
 			session.setCacheWarmingMode("off");
 			user();
@@ -308,7 +309,7 @@ describe("AgentSession prompt-cache status", () => {
 	});
 
 	describe("for a transcript this process has not sent (a reopened session)", () => {
-		// The bundled model declares both tiers.
+		// The model declares both tiers.
 		beforeEach(() => createSession(sonnet()));
 
 		it.each([

@@ -32,7 +32,7 @@ function customMessage(
 
 const png = (data: string): ImageContent => ({ type: "image", data, mimeType: "image/png" });
 const COLLAB_IMAGE = png("aGVsbG8=");
-const QUOTED_THINKING_READER = getBundledModel("openai", "gpt-5.2");
+const QUOTED_THINKING_READER = getBundledModel("github-copilot", "gpt-5.2");
 
 /** A writable-collab peer's prompt (the web Inbox's first instruction) as `CollabHost` submits it. */
 function collabPrompt(content: CustomMessage["content"], attribution: "agent" | "user" = "user"): CustomMessage {

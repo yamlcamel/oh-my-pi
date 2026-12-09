@@ -3,20 +3,28 @@ import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-response
 import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai/types";
 import { createOpenAIResponsesHistoryPayload } from "@oh-my-pi/pi-ai/utils";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { seedModels } from "@oh-my-pi/pi-catalog/compat/providers";
 import { type ResponsesWireEvent, sse, textEvents } from "./fixtures/openai-responses-server";
 import { assistantMessage, scriptedFetch, toolResult, type WireItem } from "./helpers/tai4";
 
-// Meta answers this 400 for a replayed blob it no longer honors (key rotation,
-// another credential, idle resume); OpenCode's gateway wraps the same refusal.
-const META_REFUSAL = "reasoning `encrypted_content` was not issued to this caller";
-const GATEWAY_REFUSAL = `Upstream request failed: [invalid_request_error] ${META_REFUSAL}`;
+// A provider answers this 400 for a replayed blob it no longer honors (key rotation,
+// another credential, idle resume); a gateway wraps the same refusal.
+const STALE_REFUSAL = "reasoning `encrypted_content` was not issued to this caller";
+const GATEWAY_REFUSAL = `Upstream request failed: [invalid_request_error] ${STALE_REFUSAL}`;
 // A gateway in front of Bedrock refuses a blob from another account without naming `encrypted_content`.
 const BEDROCK_REFUSAL = "Bedrock us-east-1: encrypted reasoning was created for a different account or provider";
 
-const model: Model<"openai-responses"> = buildModel(
-	seedModels<"openai-responses">("meta").find(spec => spec.id === "muse-spark-1.3")!,
-);
+const model: Model<"openai-responses"> = buildModel({
+	id: "reasoning-model",
+	name: "Reasoning Model",
+	api: "openai-responses",
+	provider: "responses-gateway",
+	baseUrl: "https://gateway.example.test/v1",
+	reasoning: true,
+	input: ["text"],
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	contextWindow: 200_000,
+	maxTokens: 32_000,
+});
 
 /** A tool-call turn and an answer turn, both carrying encrypted reasoning the server no longer honors. */
 function staleHistory(): Context {
@@ -104,8 +112,8 @@ describe("Responses replay of refused encrypted reasoning", () => {
 	test("surfaces a second refusal after exactly one retry", async () => {
 		const { result, inputs } = await run(
 			staleHistory(),
-			() => refusal(META_REFUSAL),
-			() => refusal(META_REFUSAL),
+			() => refusal(STALE_REFUSAL),
+			() => refusal(STALE_REFUSAL),
 		);
 		expect(result.stopReason).toBe("error");
 		expect(result.errorMessage).toContain("was not issued to this caller");
@@ -121,7 +129,7 @@ describe("Responses replay of refused encrypted reasoning", () => {
 	});
 
 	test("recovers an in-stream refusal only while no output has streamed", async () => {
-		const inStreamRefusal = { type: "error", code: "invalid_request_error", message: META_REFUSAL, param: null };
+		const inStreamRefusal = { type: "error", code: "invalid_request_error", message: STALE_REFUSAL, param: null };
 
 		const before = await run(staleHistory(), () => sse([inStreamRefusal]), recovered);
 		expect(before.result.stopReason).toBe("stop");
@@ -137,7 +145,7 @@ describe("Responses replay of refused encrypted reasoning", () => {
 
 	test("later turns of a recovered session no longer replay the refused blobs", async () => {
 		const history = staleHistory();
-		const first = await run(history, () => refusal(META_REFUSAL), recovered);
+		const first = await run(history, () => refusal(STALE_REFUSAL), recovered);
 		expect(first.result.stopReason).toBe("stop");
 
 		// A fresh call with no provider session state, as after a restart or resume.

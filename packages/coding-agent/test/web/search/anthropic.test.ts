@@ -240,7 +240,6 @@ describe("Anthropic search request body", () => {
 	});
 
 	it.each([
-		{ id: "claude-opus-5-5", baseUrl: OFFICIAL_BASE_URL, expected: true },
 		{ id: "claude-haiku-5-5", baseUrl: OFFICIAL_BASE_URL, expected: false },
 		{ id: "claude-opus-5-5", baseUrl: SELECTED_BASE_URL, expected: false },
 	])("asks for server-side refusal fallback for $id at $baseUrl: $expected", async ({ id, baseUrl, expected }) => {

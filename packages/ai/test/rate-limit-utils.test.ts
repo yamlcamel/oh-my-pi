@@ -13,9 +13,6 @@ import {
 	matchesUsageLimitText,
 	parseRateLimitReason,
 } from "@oh-my-pi/pi-ai/error/rate-limit";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
-import type { FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
 
 // MiniMax CN Token Plan exhaustion (2067): phrased 用量上限, not 使用上限 like Zhipu.
 const MINIMAX_CN =
@@ -134,28 +131,6 @@ const perMinute = {
 	quotaMetric: "Generate Content API requests",
 };
 const perDay = { quotaId: "GenerateContentRequestsPerDayPerProject", quotaMetric: "Generate Content API requests" };
-
-const googleModel: Model<"google-generative-ai"> = buildModel({
-	id: "gemini-3-flash",
-	name: "Gemini 3 Flash",
-	api: "google-generative-ai",
-	provider: "google",
-	baseUrl: "https://generativelanguage.example/v1beta",
-	reasoning: false,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 200_000,
-	maxTokens: 32_000,
-});
-
-function runGoogle(response: () => Response) {
-	const fetch: FetchImpl = Object.assign(async () => response(), { preconnect: globalThis.fetch.preconnect });
-	return streamGoogle(
-		googleModel,
-		{ messages: [{ role: "user", content: "hi", timestamp: 1 }] },
-		{ apiKey: "test-key", fetch },
-	).result();
-}
 
 describe("parseRateLimitReason", () => {
 	it.each([
@@ -284,44 +259,6 @@ describe("parseRateLimitReason", () => {
 			false,
 		);
 		expect(isBillingCapUsageLimit(429, googleError({ reason: "INSUFFICIENT_G1_CREDITS_BALANCE" }))).toBe(true);
-	});
-
-	it("preserves structured Google 429 details through streamGoogle error extraction", async () => {
-		const json429 = (options: GoogleRpcOptions) => () =>
-			new Response(JSON.stringify(googleRpc429(options)), {
-				status: 429,
-				headers: { "content-type": "application/json" },
-			});
-		const capacity = await runGoogle(json429({ reason: "MODEL_CAPACITY_EXHAUSTED", retryDelay: "10s" }));
-		const zeroEntitlement = await runGoogle(
-			json429({
-				reason: "RATE_LIMIT_EXCEEDED",
-				violations: [{ ...perMinute, quotaValue: "0" }],
-				message: "Quota exceeded",
-			}),
-		);
-		for (const [result, usageLimit] of [
-			[capacity, false],
-			[zeroEntitlement, true],
-		] as const) {
-			expect(result.stopReason).toBe("error");
-			expect(result.errorStatus).toBe(429);
-			expect(is(result.errorId ?? 0, Flag.UsageLimit)).toBe(usageLimit);
-			expect(isUsageLimitOutcome(result.errorStatus, result.errorMessage)).toBe(usageLimit);
-		}
-	});
-
-	it("preserves in-band SSE error chunk details on streamGoogle", async () => {
-		const result = await runGoogle(
-			() =>
-				new Response(`data: ${JSON.stringify(googleRpc429({ reason: "MODEL_CAPACITY_EXHAUSTED" }))}\n\n`, {
-					status: 200,
-					headers: { "content-type": "text/event-stream" },
-				}),
-		);
-		expect(result.stopReason).toBe("error");
-		expect(parseRateLimitReason(result.errorMessage ?? "")).toBe("MODEL_CAPACITY_EXHAUSTED");
-		expect(isUsageLimitOutcome(result.errorStatus, result.errorMessage)).toBe(false);
 	});
 });
 

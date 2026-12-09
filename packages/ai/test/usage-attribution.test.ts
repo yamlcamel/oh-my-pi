@@ -22,19 +22,6 @@ const OPENAI_MODEL: Model<"openai-completions"> = buildModel({
 	maxTokens: 8_192,
 });
 
-const OPENROUTER_MODEL: Model<"openai-completions"> = buildModel({
-	id: "deepseek/deepseek-v4-flash",
-	name: "DeepSeek V4 Flash",
-	api: "openai-completions",
-	provider: "openrouter",
-	baseUrl: "https://openrouter.ai/api/v1",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0.098, output: 0.196, cacheRead: 0.02, cacheWrite: 0 },
-	contextWindow: 1_048_576,
-	maxTokens: 384_000,
-});
-
 describe("OpenAI-compatible usage attribution", () => {
 	it("counts reasoning as a subset of completion tokens", () => {
 		const usage = parseChunkUsage(
@@ -126,21 +113,6 @@ describe("OpenAI-compatible usage attribution", () => {
 	it("omits reasoningTokens when no reasoning_tokens are reported", () => {
 		const usage = parseChunkUsage({ prompt_tokens: 50, completion_tokens: 25 }, OPENAI_MODEL, undefined);
 		expect(usage.reasoningTokens).toBeUndefined();
-	});
-
-	it("uses OpenRouter's reported account charge instead of the catalog estimate", () => {
-		const usage = parseChunkUsage(
-			{
-				prompt_tokens: 1_000_000,
-				completion_tokens: 100_000,
-				cost: 0.42,
-			},
-			OPENROUTER_MODEL,
-			undefined,
-		);
-
-		expect(usage.cost.total).toBe(0.42);
-		expect(usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite).toBeCloseTo(0.42);
 	});
 
 	it("treats zero provider cache-write as present when native fields pass through", () => {

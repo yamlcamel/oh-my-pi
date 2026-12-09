@@ -228,7 +228,7 @@ describe("InteractiveMode rebuild renders each tool call once", () => {
 
 	beforeEach(() => {
 		tempDir = TempDir.createSync("pi-rebuild-tool-once-");
-		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
+		const model = modelRegistry.find("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 test model");
 
 		session = new AgentSession({

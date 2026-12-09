@@ -5,13 +5,14 @@ import { useSessionHarness } from "./helpers/agent-session-9";
 // Regression (#3260, PR #3236): a /model switch must evict
 // `openai-completions:<provider>:<baseUrl>:<modelId>` provider session entries of the old
 // backend, or its strict-tools disable scopes and reasoning-effort fallbacks survive forever.
-const h = useSessionHarness({ deepseek: "k", moonshot: "k", cerebras: "k" });
+const h = useSessionHarness({ "github-copilot": "k", cursor: "k" });
 
 function completionsModel(provider: string, id: string): Model {
 	const model = h.registry.find(provider, id)!;
 	expect(model.api).toBe("openai-completions");
 	return model;
 }
+const otherProviderModel = (): Model => h.registry.find("cursor", "gpt-5.5")!;
 const keyOf = (model: Model) => `openai-completions:${model.provider}:${model.baseUrl ?? ""}:${model.id}`;
 
 /** Start on `from` with cached provider state under `keys`, switch to `to`; returns which keys survived and which were closed. */
@@ -28,31 +29,27 @@ async function switchWith(from: Model, to: Model, keys: string[]) {
 }
 
 it("evicts every cached entry under the old provider prefix and leaves unrelated state", async () => {
-	const pro = completionsModel("deepseek", "deepseek-v4-pro");
-	const flash = completionsModel("deepseek", "deepseek-v4-flash");
+	const pro = completionsModel("github-copilot", "gpt-4o");
+	const flash = completionsModel("github-copilot", "gpt-4.1");
 	const unrelated = "openai-completions:other-provider:https://other.example/v1:other-model";
 
-	const result = await switchWith(pro, completionsModel("cerebras", "llama3.1-8b"), [
-		keyOf(pro),
-		keyOf(flash),
-		unrelated,
-	]);
+	const result = await switchWith(pro, otherProviderModel(), [keyOf(pro), keyOf(flash), unrelated]);
 
 	expect(result).toEqual({ kept: [unrelated], closed: [keyOf(pro), keyOf(flash)] });
 });
 
 it("evicts entries whose base URL was resolved at request time", async () => {
-	const moonshot = completionsModel("moonshot", "kimi-k2-thinking");
-	const resolved = `openai-completions:${moonshot.provider}:https://api.moonshot.cn/v1:${moonshot.id}`;
+	const from = completionsModel("github-copilot", "kimi-k3");
+	const resolved = `openai-completions:${from.provider}:https://resolved.example/v1:${from.id}`;
 
-	const result = await switchWith(moonshot, completionsModel("cerebras", "llama3.1-8b"), [resolved]);
+	const result = await switchWith(from, otherProviderModel(), [resolved]);
 
 	expect(result).toEqual({ kept: [], closed: [resolved] });
 });
 
 it("keeps cached state when switching models on the same (provider, baseUrl)", async () => {
-	const pro = completionsModel("deepseek", "deepseek-v4-pro");
-	const flash = completionsModel("deepseek", "deepseek-v4-flash");
+	const pro = completionsModel("github-copilot", "gpt-4o");
+	const flash = completionsModel("github-copilot", "gpt-4.1");
 	expect(pro.baseUrl).toBe(flash.baseUrl);
 
 	expect(await switchWith(pro, flash, [keyOf(pro)])).toEqual({ kept: [keyOf(pro)], closed: [] });

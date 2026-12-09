@@ -6,7 +6,7 @@ import { useSessionHarness } from "./helpers/agent-session-9";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 
 const COOLDOWN_MS = 5 * 60 * 1000; // matches UNKNOWN reason cooldown in noteRetryFallbackCooldown
-const h = useSessionHarness({ anthropic: "k", openai: "k", google: "k" });
+const h = useSessionHarness({ "github-copilot": "k", cursor: "k" });
 afterEach(() => vi.restoreAllMocks());
 
 /**
@@ -15,7 +15,7 @@ afterEach(() => vi.restoreAllMocks());
  * as soon as its cooldown expired mid-saga, repeating forever.
  */
 it("does not revert to the primary model while an automatic retry saga is in flight", async () => {
-	const fallbacks = [getBundledModel("openai", "gpt-4o-mini")!, getBundledModel("google", "gemini-2.0-flash")!];
+	const fallbacks = [getBundledModel("github-copilot", "gpt-4o")!, getBundledModel("cursor", "gemini-2.5-flash")!];
 	const requestedModels: string[] = [];
 	const mock = createMockModel();
 	// Instant backoff sleeps that still advance the monotonic clock, plus a wall clock pushed past
@@ -49,6 +49,6 @@ it("does not revert to the primary model while an automatic retry saga is in fli
 	await session.waitForIdle();
 	await promptPromise;
 
-	expect(requestedModels.filter(m => m === "anthropic/claude-sonnet-4-5")).toHaveLength(1);
+	expect(requestedModels.filter(m => m === "github-copilot/claude-sonnet-4.5")).toHaveLength(1);
 	expect(retryEnds.find(e => e.success === false)?.finalError).toContain("Unable to connect");
 });

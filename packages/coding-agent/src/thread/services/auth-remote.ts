@@ -25,7 +25,6 @@ import type {
 	HealthApi,
 	KeysApi,
 	LimitsApi,
-	ListResetCreditsOptions,
 	OAuthAccountIdentity,
 	OAuthApi,
 	OAuthCredential,
@@ -33,10 +32,6 @@ import type {
 	OAuthLoginIdentity,
 	OAuthProviderId,
 	Provider,
-	RedeemResetCreditOptions,
-	ResetCreditAccountStatus,
-	ResetCreditRedeemOutcome,
-	ResetsApi,
 	SessionRestrictionLease,
 	SessionsApi,
 	StoredOAuthRefreshOptions,
@@ -493,32 +488,6 @@ class RemoteLimits
 	)
 	implements LimitsApi {}
 
-class RemoteResets implements ResetsApi {
-	readonly #remote: AuthRemote;
-	readonly #availability: RemoteAuthAvailability;
-
-	constructor(remote: AuthRemote, availability: RemoteAuthAvailability) {
-		this.#remote = remote;
-		this.#availability = availability;
-	}
-
-	list(options?: ListResetCreditsOptions): Promise<ResetCreditAccountStatus[]> {
-		if (!options) return this.#remote.call("resets.list", undefined);
-		const { baseUrlResolver, ...rest } = options;
-		return this.#remote.call("resets.list", {
-			...rest,
-			baseUrls: baseUrlTable(this.#availability, baseUrlResolver, options.provider),
-		});
-	}
-	redeem(options: RedeemResetCreditOptions): Promise<ResetCreditRedeemOutcome> {
-		const { baseUrlResolver, ...rest } = options;
-		return this.#remote.call("resets.redeem", {
-			...rest,
-			baseUrls: baseUrlTable(this.#availability, baseUrlResolver, options.target.provider),
-		});
-	}
-}
-
 class RemoteBlocks
 	extends remoteClass<AuthStorageProtocol>()(
 		{ list: "callSync", upsert: "notify", delete: "notify", deleteAll: "notify" },
@@ -543,7 +512,6 @@ export class RemoteAuthStorageBackend
 	readonly usage: UsageApi;
 	readonly health: HealthApi;
 	readonly limits: LimitsApi;
-	readonly resets: ResetsApi;
 	readonly blocks: BlocksApi;
 
 	constructor(remote: AuthRemote) {
@@ -556,7 +524,6 @@ export class RemoteAuthStorageBackend
 		this.usage = new RemoteUsage(remote, availability);
 		this.health = new RemoteHealth(remote, availability);
 		this.limits = new RemoteLimits(remote);
-		this.resets = new RemoteResets(remote, availability);
 		this.blocks = new RemoteBlocks(remote);
 	}
 

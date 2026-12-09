@@ -9,7 +9,6 @@ import type { TspPickerProps } from "@oh-my-pi/pi-wire";
 import { DEBUG_TOOLS } from "../src/debug/menu";
 import { executeBuiltinSlashCommand } from "../src/slash-commands/builtin-registry";
 import { HistorySearch } from "../src/ui/overlays/pickers/history-search";
-import { ResetUsageSelector } from "../src/ui/overlays/pickers/reset-usage-selector";
 import { TreeSelector, type TreeSelectorNode } from "../src/ui/overlays/pickers/tree-selector";
 import { nativeShell } from "./helpers/native-shell";
 import { useModeHarness } from "./helpers/tcodingagen19";
@@ -25,10 +24,10 @@ const ESCAPE = "\x1b[27u";
 
 describe("inline selectors in a Tern terminal", () => {
 	const h = useModeHarness();
-	/** Two signed-in Anthropic OAuth accounts, `org-a` and `org-b`. */
+	/** Two signed-in GitHub Copilot OAuth accounts, `org-a` and `org-b`. */
 	const signInTwoAccounts = () =>
 		h.authStorage.credentials.set(
-			"anthropic",
+			"github-copilot",
 			["org-a", "org-b"].map(orgId => ({
 				type: "oauth" as const,
 				access: `token-${orgId}`,
@@ -123,9 +122,9 @@ describe("inline selectors in a Tern terminal", () => {
 		await h.mode.showOAuthSelector("logout");
 		const providers = sheet(ui);
 		expect(providers.title).toBe("Sign out");
-		expect(providers.items!.map(item => item.id)).toEqual(["anthropic"]);
+		expect(providers.items!.map(item => item.id)).toEqual(["github-copilot"]);
 
-		await h.mode.showOAuthSelector("logout", "anthropic");
+		await h.mode.showOAuthSelector("logout", "github-copilot");
 		const accounts = sheet(ui);
 		expect(accounts.items).toHaveLength(2);
 		ui.type(ESCAPE);
@@ -147,7 +146,7 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(has(ui, "picker")).toBe(false);
 		expect(has(ui, "editor")).toBe(true);
 		expect(
-			h.authStorage.oauth.accounts("anthropic", h.session.sessionId).find(account => account.active)?.orgId,
+			h.authStorage.oauth.accounts("github-copilot", h.session.sessionId).find(account => account.active)?.orgId,
 		).toBe("org-b");
 	});
 
@@ -155,17 +154,17 @@ describe("inline selectors in a Tern terminal", () => {
 		await signInTwoAccounts();
 		const status = vi.spyOn(h.mode, "showStatus");
 		const runtime = { ctx: h.mode, draftDetached: true };
-		const pinned = h.authStorage.oauth.accounts("anthropic", h.session.sessionId).find(a => a.orgId === "org-b");
+		const pinned = h.authStorage.oauth.accounts("github-copilot", h.session.sessionId).find(a => a.orgId === "org-b");
 		expect(h.session.pinCurrentProviderOAuthAccount(pinned!.credentialId)).toBe(true);
 
 		await executeBuiltinSlashCommand("/session unpin", runtime);
 		expect(status.mock.lastCall?.[0]).toBe(
-			"Unpinned org-b@example.test (org-b); Anthropic (Claude Pro/Max) account selection is automatic again.",
+			"Unpinned org-b@example.test (org-b); GitHub Copilot account selection is automatic again.",
 		);
-		expect(h.authStorage.oauth.accounts("anthropic", h.session.sessionId).some(a => a.active)).toBe(false);
+		expect(h.authStorage.oauth.accounts("github-copilot", h.session.sessionId).some(a => a.active)).toBe(false);
 
 		await executeBuiltinSlashCommand("/session unpin", runtime);
-		expect(status.mock.lastCall?.[0]).toBe("No Anthropic (Claude Pro/Max) account is pinned to this session.");
+		expect(status.mock.lastCall?.[0]).toBe("No GitHub Copilot account is pinned to this session.");
 	});
 
 	it("/effort is a hoisted picker whose row click highlights and whose confirm applies the level", async () => {
@@ -183,7 +182,7 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(String(h.session.configuredThinkingLevel())).toBe(target.id);
 	});
 
-	it("history search, the session tree and the reset picker are hoisted pickers in the composer's place", async () => {
+	it("history search, and the session tree are hoisted pickers in the composer's place", async () => {
 		await using ui = await nativeShell(h.mode.shell);
 		const entries = [
 			{ id: 1, prompt: "first prompt", created_at: 1_700_000_000 },
@@ -257,25 +256,6 @@ describe("inline selectors in a Tern terminal", () => {
 		expect(ui.node("code").p).toMatchObject({ text: "alpha\nbeta", wrap: true });
 		tree.close();
 
-		const reset = h.mode.showEditorAreaDialog(() => (
-			<ResetUsageSelector
-				accounts={[
-					{
-						label: "one@example.test",
-						provider: "anthropic",
-						providerLabel: "Claude",
-						availableCount: 2,
-						redeemableCount: 2,
-						target: { credentialId: 1, provider: "anthropic" },
-						active: true,
-					},
-				]}
-				onSelect={() => {}}
-				onCancel={() => {}}
-			/>
-		));
-		expect(sheet(ui)).toMatchObject({ title: "Rate-limit resets", size: "md" });
-		reset.close();
 		expect(has(ui, "picker")).toBe(false);
 		expect(has(ui, "editor")).toBe(true);
 	});

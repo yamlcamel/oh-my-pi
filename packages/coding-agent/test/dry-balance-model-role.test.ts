@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { type Api, type FetchImpl, type Model, type OAuthAccess, streamSimple } from "@oh-my-pi/pi-ai";
 import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { type DryBalanceModelRegistry, runDryBalanceCommand } from "@oh-my-pi/pi-coding-agent/cli/dry-balance-cli";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 
@@ -41,33 +40,25 @@ const run = (
 		...overrides,
 	});
 
-const router = "openrouter/z-ai/glm-4.7";
-test.each([
-	{ name: "bare task role", selector: "task", roles: { task: fallback }, enabled: [], expected: fallback },
-	{
-		name: "conflicting pin",
-		roles: { default: `${router}@sambanova` },
-		enabled: [fallback, `${router}@cerebras`],
-		expected: fallback,
-	},
-	{ name: "unrestricted pin", roles: { default: `${router}@sambanova` }, enabled: [], expected: router },
-])("dry-balance resolves $name with a legacy registry", async row => {
-	const routed = getBundledModel("openrouter", "z-ai/glm-4.7") as Model<Api>;
-	const source = registry(
-		{
-			oauth: {
-				access: async () => ({ accessToken: "test-token", email: "test@example.com" }) as unknown as OAuthAccess,
-				accessAll: async () => [],
-				accessById: async () => undefined,
+test.each([{ name: "bare task role", selector: "task", roles: { task: fallback }, enabled: [], expected: fallback }])(
+	"dry-balance resolves $name with a legacy registry",
+	async row => {
+		const source = registry(
+			{
+				oauth: {
+					access: async () => ({ accessToken: "test-token", email: "test@example.com" }) as unknown as OAuthAccess,
+					accessAll: async () => [],
+					accessById: async () => undefined,
+				},
 			},
-		},
-		[model, routed],
-	);
-	const settings = Settings.isolated({ enabledModels: row.enabled, modelRoles: row.roles });
-	const summary = await run({ flags: { model: row.selector, count: 1, json: true } }, source, settings);
-	expect(summary.model).toBe(row.expected);
-	expect(summary.success.total).toBe(1);
-});
+			[model],
+		);
+		const settings = Settings.isolated({ enabledModels: row.enabled, modelRoles: row.roles });
+		const summary = await run({ flags: { model: row.selector, count: 1, json: true } }, source, settings);
+		expect(summary.model).toBe(row.expected);
+		expect(summary.success.total).toBe(1);
+	},
+);
 
 test("dry-balance samples leave no session pins in the credential store", async () => {
 	const store = await SqliteAuthCredentialStore.open(":memory:");

@@ -971,11 +971,7 @@ describe("loopGuardLevel", () => {
 		["custom", "openai/gemini-pro", "semantic"],
 		["custom", "openai/deepseek-r1", "semantic"],
 		["custom", "openai/grok-4.6", "semantic"],
-		["minimax", "MiniMax-M3.1-Flash", "semantic"],
-		["minimax-cn", "MiniMax-M4", "semantic"],
-		["minimax-code", "MiniMax-M4", "semantic"],
-		["minimax-code-cn", "MiniMax-M4", "semantic"],
-		// Third-party MiniMax gateways keep exact-cycle detection until verified there.
+		// MiniMax on third-party gateways keeps exact-cycle detection until verified there.
 		["commandcode", "minimax/minimax-m4", "exact"],
 		["openrouter", "minimax/minimax-m4", "exact"],
 		// Ember 1.1's reworded-plan loops are a lineage trait: semantic on every host, earlier revisions exact.

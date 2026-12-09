@@ -144,7 +144,7 @@ it.each([
 
 it("does not record a late advisor turn into a /btw branch", async () => {
 	const { session } = await btwSession();
-	session.settings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
+	session.settings.setModelRole("advisor", "github-copilot/claude-sonnet-4.5");
 	session.toggleAdvisorEnabled();
 	const createBranchedSession = session.sessionManager.createBranchedSession.bind(session.sessionManager);
 	vi.spyOn(session.sessionManager, "createBranchedSession").mockImplementation(parentId => {

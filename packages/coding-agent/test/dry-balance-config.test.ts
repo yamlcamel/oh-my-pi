@@ -81,15 +81,15 @@ test("omp dry-balance resolves credential-scoped models from the model cache", a
 	const cacheDbPath = getModelDbPath(tempDir.path());
 	await fs.mkdir(path.dirname(cacheDbPath), { recursive: true });
 	writeModelCache(
-		resolveModelCacheProviderId("opencode-go", { apiKey }),
+		resolveModelCacheProviderId("cursor", { apiKey }),
 		Date.now(),
 		[
 			buildModel({
 				id: modelId,
 				name: "Cached Dry Balance Model",
-				provider: "opencode-go",
-				api: "openai-completions",
-				baseUrl: "https://opencode.ai/zen/go/v1",
+				provider: "cursor",
+				api: "cursor-agent",
+				baseUrl: "https://api2.cursor.sh",
 				reasoning: false,
 				input: ["text"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -101,9 +101,10 @@ test("omp dry-balance resolves credential-scoped models from the model cache", a
 		"",
 		cacheDbPath,
 	);
-	// No OAuth account is stored; resolving the cached model is the contract.
-	const { result } = await dryBalance(tempDir, `opencode-go/${modelId}`, ["--count", "1"], {
-		OPENCODE_API_KEY: apiKey,
-	});
-	expect(result.model).toBe(`opencode-go/${modelId}`);
+	// Only an API key is stored; resolving the cached model is the contract.
+	const authStorage = await AuthStorage.create(path.join(tempDir.path(), "agent.db"));
+	await authStorage.credentials.set("cursor", { type: "api_key", key: apiKey });
+	authStorage.close();
+	const { result } = await dryBalance(tempDir, `cursor/${modelId}`, ["--count", "1"]);
+	expect(result.model).toBe(`cursor/${modelId}`);
 });

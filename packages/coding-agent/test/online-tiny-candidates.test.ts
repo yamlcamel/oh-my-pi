@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { getRoleInfo } from "@oh-my-pi/pi-coding-agent/config/model-roles";
-import { formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
 	collectOnlineTinyCandidates,
@@ -9,9 +8,9 @@ import {
 } from "@oh-my-pi/pi-coding-agent/tiny/online-candidates";
 
 const localTiny = getBundledModel("local", "lfm2.5-230m")!;
-const primary = getBundledModel("google", "gemini-3.5-flash")!;
-const secondary = getBundledModel("openai", "gpt-4o-mini")!;
-const fallback = getBundledModel("google-vertex", "gemini-3.5-flash")!;
+const primary = getBundledModel("github-copilot", "gemini-3.8-flash")!;
+const secondary = getBundledModel("github-copilot", "gpt-4o")!;
+const fallback = getBundledModel("cursor", "gemini-3.8-flash")!;
 const models = [primary, secondary, fallback];
 const primarySelector = `${primary.provider}/${primary.id}`;
 const localTinySelector = `${localTiny.provider}/${localTiny.id}`;
@@ -19,8 +18,6 @@ const secondarySelector = `${secondary.provider}/${secondary.id}`;
 const fallbackSelector = `${fallback.provider}/${fallback.id}`;
 
 const roles = ["tiny", "smol"];
-const routed = getBundledModel("openrouter", "google/gemini-3.5-flash")!;
-const openrouter = "openrouter/google/gemini-3.5-flash";
 
 function candidates(
 	chains: Record<string, string[]>,
@@ -34,11 +31,6 @@ function candidates(
 		"retry.fallbackChains": chains,
 	});
 	return collectOnlineTinyCandidates(roles, settings, models).map(candidate => candidate.model);
-}
-
-function routedCandidates(chains: Record<string, string[]>, tiny: string, smol?: string) {
-	const settings = Settings.isolated({ modelRoles: smol ? { tiny, smol } : { tiny }, "retry.fallbackChains": chains });
-	return collectOnlineTinyCandidates(smol ? roles : ["tiny"], settings, [...models, routed]);
 }
 
 describe("online tiny fallback candidates", () => {
@@ -82,7 +74,7 @@ describe("online tiny fallback candidates", () => {
 			{ [primarySelector]: [fallbackSelector], tiny: [secondarySelector], default: [] },
 			models,
 		],
-		["wildcard uses current model id", { tiny: ["google-vertex/*"] }, models],
+		["wildcard uses current model id", { tiny: ["cursor/*"] }, models],
 		[
 			"ignore default if both role chains exist",
 			{ tiny: [secondarySelector], smol: [], default: [fallbackSelector] },
@@ -113,33 +105,6 @@ describe("online tiny fallback candidates", () => {
 		expect(collectOnlineTinyCandidates(["smol"], settings, models).map(candidate => candidate.model)).toEqual([
 			secondary,
 			fallback,
-		]);
-	});
-
-	it("uses the most specific wildcard key for a routed model", () => {
-		const matches = routedCandidates(
-			{ "openrouter/*": [secondarySelector], "openrouter/google/*": ["google-vertex/*"] },
-			`${openrouter}@cerebras`,
-		);
-		expect(matches.map(candidate => formatModelStringWithRouting(candidate.model))).toEqual([
-			`${openrouter}@cerebras`,
-			fallbackSelector,
-		]);
-	});
-
-	it("keeps distinct routes for the same aggregator model", () => {
-		const matches = routedCandidates({}, `${openrouter}@cerebras`, `${openrouter}@openai`);
-		expect(matches.map(candidate => [candidate.role, formatModelStringWithRouting(candidate.model)])).toEqual([
-			["tiny", `${openrouter}@cerebras`],
-			["smol", `${openrouter}@openai`],
-		]);
-	});
-
-	it("resolves an upstream route on a fallback selector", () => {
-		const matches = routedCandidates({ tiny: [`${openrouter}@cerebras`] }, primarySelector);
-		expect(matches.map(candidate => formatModelStringWithRouting(candidate.model))).toEqual([
-			primarySelector,
-			`${openrouter}@cerebras`,
 		]);
 	});
 

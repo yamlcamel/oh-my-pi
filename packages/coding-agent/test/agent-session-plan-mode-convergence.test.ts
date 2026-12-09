@@ -132,7 +132,7 @@ describe("AgentSession plan-mode convergence", () => {
 		const { session, mock, advisorMock } = createPlanSession([], {
 			advisorResponses: [call("advise", { note: "tighten the plan", severity: "concern" })],
 		});
-		session.settings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
+		session.settings.setModelRole("advisor", "github-copilot/claude-sonnet-4.5");
 		expect(session.setAdvisorEnabled(true)).toBe(true);
 
 		const advisor = session.getAdvisorAgent()!;

@@ -54,7 +54,7 @@ describe("a session's task tool after another session in its directory discovere
 				"compaction.enabled": false,
 				"retry.enabled": false,
 			}),
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			toolNames: ["task"],
 			spawns: "*",
 			skills: [],
@@ -114,7 +114,7 @@ describe("a session's task tool after another session in its directory discovere
 		}
 		await Bun.write(tempDir.join("project/README.md"), "The shared directory.\n");
 		authStorage = await AuthStorage.create(tempDir.join("auth.db"));
-		authStorage.keys.setRuntime("openai", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
 		// The first task tool built in the directory: merge mode, with the explicit root.
 		first = await build({ additionalExtensionPaths: [tempDir.join("explicit-root")] });

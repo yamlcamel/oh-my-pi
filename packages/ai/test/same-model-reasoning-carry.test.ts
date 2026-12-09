@@ -1,6 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { gunzipSync } from "node:zlib";
-import { streamDevin } from "@oh-my-pi/pi-ai/providers/devin";
 import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { stream } from "@oh-my-pi/pi-ai/stream";
@@ -9,12 +7,6 @@ import { testModel } from "./helpers/uai2";
 import { mockFetch } from "./helpers/fetch-mock";
 import { assistant } from "./helpers/tai7";
 import { deltaChunk, sseResponse } from "./helpers/tai8";
-import {
-	GetChatMessageRequestSchema,
-	GetChatMessageResponseSchema,
-	GetUserJwtResponseSchema,
-} from "@oh-my-pi/pi-catalog/discovery/devin-proto";
-import { create, fromBinary, toBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
 
 const TRACE = "Earlier reasoning: read foo.ts, then patch bar().";
 const THINK = `<think>\n${TRACE}\n</think>`;
@@ -66,17 +58,15 @@ function completionsAssistant(model: Model<"openai-completions">, messages: Mess
  * network call.
  */
 async function responsesAssistantItems(
-	model: Model<"openrouter">,
+	model: Model<"openai-responses">,
 	messages: Message[],
 	options: { filterReasoningHistory?: boolean } = {},
 ): Promise<unknown[]> {
 	const { promise, resolve } = Promise.withResolvers<unknown>();
 	const controller = new AbortController();
 	controller.abort();
-	// OpenRouter's default wire is the Responses transport.
-	const responsesModel = model as unknown as Model<"openai-responses">;
 	streamOpenAIResponses(
-		responsesModel,
+		model,
 		{ messages },
 		{
 			apiKey: "test-key",
@@ -98,25 +88,8 @@ async function responsesAssistantItems(
 	);
 }
 
-/** Captures the Cascade request omp's Devin provider sends, without a model call. */
-async function devinRequest(model: Model<"devin-agent">, messages: Message[]) {
-	const authPayload = toBinary(GetUserJwtResponseSchema, create(GetUserJwtResponseSchema, { userJwt: "jwt" }));
-	let requestPayload: Uint8Array | undefined;
-	const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-		if (String(input).includes("GetUserJwt")) return new Response(authPayload);
-		requestPayload = new Uint8Array(init?.body as ArrayBuffer);
-		return new Response(new Uint8Array());
-	}) as typeof fetch;
-	await streamDevin(model, { messages }, { apiKey: "token", fetch: fetchImpl }).result();
-	if (!requestPayload) throw new Error("Devin chat request was not captured");
-	const view = new DataView(requestPayload.buffer, requestPayload.byteOffset, requestPayload.byteLength);
-	// Connect envelope: flag byte (bit 0 = gzip; small bodies go uncompressed), u32 length, message.
-	const body = requestPayload.subarray(5, 5 + view.getUint32(1, false));
-	return fromBinary(GetChatMessageRequestSchema, (requestPayload[0] & 1) !== 0 ? gunzipSync(body) : body);
-}
-
 const moonshotK3 = () => target("openai-completions", "moonshot", "kimi-k3");
-const openRouterK3 = () => target("openrouter", "openrouter", "moonshotai/kimi-k3");
+const openRouterK3 = () => target("openai-responses", "openrouter", "moonshotai/kimi-k3");
 const factoryK3: Source = { provider: "factory-droid", api: "openai-completions", model: "kimi-k3" };
 const fieldSignature = { thinkingSignature: "reasoning_content" };
 
@@ -136,7 +109,7 @@ describe("same-model reasoning carry", () => {
 			content: [{ type: "reasoning_text", text: TRACE }],
 			summary: [],
 		});
-		const source: Source = { provider: "openrouter", api: "openrouter", model: "moonshotai/kimi-k3" };
+		const source: Source = { provider: "openrouter", api: "openai-responses", model: "moonshotai/kimi-k3" };
 
 		const wire = completionsAssistant(
 			moonshotK3(),
@@ -167,15 +140,6 @@ describe("same-model reasoning carry", () => {
 		});
 
 		expect(JSON.stringify(items)).toContain(`"text":${JSON.stringify(THINK)}`);
-	});
-
-	it("sends carried reasoning in Devin's thinking field", async () => {
-		const request = await devinRequest(
-			target("devin-agent", "devin", "kimi-k3"),
-			history(priorTurn(factoryK3, fieldSignature)),
-		);
-
-		expect(request.chatMessagePrompts[1]).toMatchObject({ prompt: "Patched.", thinking: TRACE, signature: "" });
 	});
 
 	it("still demotes on a host whose encoder drops its own reasoning", () => {
@@ -214,7 +178,7 @@ describe("same-model reasoning carry", () => {
 		};
 
 		const items = await responsesAssistantItems(
-			target("openrouter", "openrouter", "z-ai/glm-5.2"),
+			target("openai-responses", "openrouter", "z-ai/glm-5.2"),
 			history(priorTurn(abliterated)),
 		);
 
@@ -222,7 +186,7 @@ describe("same-model reasoning carry", () => {
 	});
 
 	it("never carries a provider-written summary", () => {
-		const source: Source = { provider: "openrouter", api: "openrouter", model: "moonshotai/kimi-k3" };
+		const source: Source = { provider: "openrouter", api: "openai-responses", model: "moonshotai/kimi-k3" };
 
 		const wire = completionsAssistant(moonshotK3(), history(priorTurn(source, { summary: true })));
 
@@ -233,7 +197,7 @@ describe("same-model reasoning carry", () => {
 	it.each(["signature", "item id", "native history only", "reparented"] as const)(
 		"demotes unconfirmed legacy reasoning stored as %s",
 		where => {
-			const source: Source = { provider: "openrouter", api: "openrouter", model: "moonshotai/kimi-k3" };
+			const source: Source = { provider: "openrouter", api: "openai-responses", model: "moonshotai/kimi-k3" };
 			const summaryItem = { id: "rs_legacy", type: "reasoning", summary: [{ type: "summary_text", text: TRACE }] };
 			const prior = priorTurn(source, {
 				summary: undefined,
@@ -260,9 +224,8 @@ describe("same-model reasoning carry", () => {
 	});
 
 	it("judges a routed turn by the model that actually served it", () => {
-		const devinK3: Source = { provider: "devin", api: "devin-agent", model: "kimi-k3" };
-		const servedElsewhere = { ...priorTurn(devinK3), upstreamModel: "MODEL_GOOGLE_GEMINI_3_PRO" };
-		const servedByK3 = { ...priorTurn(devinK3), upstreamModel: "kimi-k3" };
+		const servedElsewhere = { ...priorTurn(factoryK3), upstreamModel: "MODEL_GOOGLE_GEMINI_3_PRO" };
+		const servedByK3 = { ...priorTurn(factoryK3), upstreamModel: "kimi-k3" };
 
 		expect(completionsAssistant(moonshotK3(), history(servedElsewhere)).content).toBe(DEMOTED);
 		expect(completionsAssistant(moonshotK3(), history(servedByK3)).reasoning_content).toBe(TRACE);
@@ -272,7 +235,7 @@ describe("same-model reasoning carry", () => {
 		["deepseek-v4-flash", true],
 		["deepseek-v4.1-flash", false],
 	] as const)("carries DeepSeek reasoning to %s only on the same revision", (id, same) => {
-		const source: Source = { provider: "openrouter", api: "openrouter", model: "deepseek/deepseek-v4-flash" };
+		const source: Source = { provider: "openrouter", api: "openai-responses", model: "deepseek/deepseek-v4-flash" };
 		const wire = completionsAssistant(
 			target("openai-completions", "deepseek", id),
 			history(priorTurn(source, fieldSignature)),
@@ -288,7 +251,7 @@ describe("same-model reasoning carry", () => {
 		const terra: Source = { provider: "openai-codex", api: "openai-codex-responses", model: "gpt-5.6-terra" };
 
 		const items = await responsesAssistantItems(
-			target("openrouter", "openrouter", "openai/gpt-5.6-sol"),
+			target("openai-responses", "openrouter", "openai/gpt-5.6-sol"),
 			history(priorTurn(terra)),
 		);
 		const wire = JSON.stringify(items);
@@ -362,7 +325,7 @@ describe("Responses reasoning provenance is recorded at parse time", () => {
 	});
 });
 
-describe("chat-completions and Devin parsers confirm their reasoning as the trace", () => {
+describe("chat-completions parser confirms its reasoning as the trace", () => {
 	it("carries a Moonshot reasoning_content turn to OpenRouter", async () => {
 		const fetch = mockFetch(() =>
 			sseResponse([
@@ -376,30 +339,5 @@ describe("chat-completions and Devin parsers confirm their reasoning as the trac
 		expect(prior.content[0]).toMatchObject({ type: "thinking", thinking: TRACE, summary: false });
 		const items = await responsesAssistantItems(openRouterK3(), history(prior));
 		expect(items[0]).toEqual({ type: "reasoning", summary: [], content: [{ type: "reasoning_text", text: TRACE }] });
-	});
-
-	it("carries a Devin thinking turn to Moonshot", async () => {
-		const authPayload = toBinary(GetUserJwtResponseSchema, create(GetUserJwtResponseSchema, { userJwt: "jwt" }));
-		const frame = (fields: { deltaThinking?: string; deltaText?: string }) => {
-			const payload = toBinary(
-				GetChatMessageResponseSchema,
-				create(GetChatMessageResponseSchema, { messageId: "m1", ...fields }),
-			);
-			const out = new Uint8Array(5 + payload.length);
-			new DataView(out.buffer).setUint32(1, payload.length, false);
-			out.set(payload, 5);
-			return out;
-		};
-		const body = new Uint8Array([...frame({ deltaThinking: TRACE }), ...frame({ deltaText: "Patched." })]);
-		const fetchImpl = (async (input: string | URL | Request) =>
-			new Response(String(input).includes("GetUserJwt") ? authPayload : body)) as typeof fetch;
-		const prior = await streamDevin(
-			target("devin-agent", "devin", "kimi-k3"),
-			{ messages: [{ role: "user", content: "fix the bug", timestamp: 0 }] },
-			{ apiKey: "token", fetch: fetchImpl },
-		).result();
-
-		expect(prior.content[0]).toMatchObject({ type: "thinking", thinking: TRACE, summary: false });
-		expect(completionsAssistant(moonshotK3(), history(prior)).reasoning_content).toBe(TRACE);
 	});
 });

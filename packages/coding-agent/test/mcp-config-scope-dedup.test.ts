@@ -48,7 +48,7 @@ describe("MCP scope filtering precedes connection-equivalence deduplication", ()
 	] as const)("%s", async (_name, enableProjectConfig, project, user, winner, level) => {
 		await writeMcpJson(path.join(dirs.project, ".omp"), project);
 		await writeMcpJson(dirs.agent, user);
-		const result = await loadAllMCPConfigs(dirs.project, { enableProjectConfig, filterExa: false });
+		const result = await loadAllMCPConfigs(dirs.project, { enableProjectConfig });
 		expect(Object.keys(result.configs)).toEqual([winner]);
 		expect(result.sources[winner]?.level).toBe(level);
 	});
@@ -59,7 +59,7 @@ describe("MCP scope filtering precedes connection-equivalence deduplication", ()
 			await writeMcpJson(path.join(dirs.project, ".omp"), { project: enabled });
 			await fs.mkdir(dirs.agent, { recursive: true });
 			await Bun.write(path.join(dirs.agent, "mcp.json"), content);
-			const result = await loadAllMCPConfigs(dirs.project, { enableProjectConfig: true, filterExa: false });
+			const result = await loadAllMCPConfigs(dirs.project, { enableProjectConfig: true });
 			expect(Object.keys(result.configs)).toEqual(["project"]);
 			expect(result.sources.project?.level).toBe("project");
 		},
@@ -74,12 +74,11 @@ describe("MCP scope filtering precedes connection-equivalence deduplication", ()
 		);
 
 		const withEffectiveRoots = await loadAllMCPConfigs(dirs.project, {
-			filterExa: false,
 			extensionRoots: { explicit: [extensionDir], mode: "merge", configured: [], configuredLevel: "user" },
 		});
 		expect(withEffectiveRoots.configs.extensionserver).toMatchObject({ command: "extension-mcp" });
 
-		const diskOnly = await loadAllMCPConfigs(dirs.project, { filterExa: false });
+		const diskOnly = await loadAllMCPConfigs(dirs.project, {});
 		expect(diskOnly.configs.extensionserver).toBeUndefined();
 	});
 });

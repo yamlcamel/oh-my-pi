@@ -132,8 +132,8 @@ describe("routing hint failure caching and shutdown", () => {
 	function modelCompressor(stopReason: AssistantMessage["stopReason"]): SkillDescriptionCompressor {
 		const authStorage = createInMemoryAuthStorage();
 		authStorages.push(authStorage);
-		authStorage.keys.setRuntime("anthropic", "test-key");
-		const settings = Settings.isolated({ modelRoles: { smol: "anthropic/claude-sonnet-4-5" } });
+		authStorage.keys.setRuntime("github-copilot", "test-key");
+		const settings = Settings.isolated({ modelRoles: { smol: "github-copilot/claude-sonnet-4.5" } });
 		const registry = new ModelRegistry(authStorage, path.join(tempDir, "models.yml"), { settings });
 		vi.spyOn(agentCore, "instrumentedCompleteSimple").mockResolvedValue({
 			...createAssistantMessage(compressed),
@@ -451,7 +451,7 @@ function registerModel(registry: ModelRegistry, provider: string, id: string) {
 function modelFixture(authStorages: AuthStorage[], modelRoles: Record<string, string>) {
 	const authStorage = createInMemoryAuthStorage();
 	authStorages.push(authStorage);
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const settings = Settings.isolated({ modelRoles });
 	const registry = new ModelRegistry(authStorage, path.join(os.tmpdir(), `omp-skill-models-${Snowflake.next()}.yml`), {
 		settings,
@@ -473,25 +473,25 @@ describe("skill description compressor model selection", () => {
 	}
 
 	it("does not materialize unrelated catalogs for the first exact role selection", () => {
-		const { registry, compressor } = fixture({ default: "anthropic/claude-opus-4-5" });
+		const { registry, compressor } = fixture({ default: "github-copilot/claude-opus-4.5" });
 		const all = spyOn(registry, "getAvailable").mockImplementation(() => {
 			throw new Error("Unrelated catalogs must stay lazy");
 		});
 		const scoped = spyOn(registry, "getAvailableForProviders");
-		expect(compressor.modelKey()).toBe("anthropic/claude-opus-4-5");
-		expect(compressor.modelKey()).toBe("anthropic/claude-opus-4-5");
-		expect(scoped).toHaveBeenCalledWith(new Set(["anthropic"]));
+		expect(compressor.modelKey()).toBe("github-copilot/claude-opus-4.5");
+		expect(compressor.modelKey()).toBe("github-copilot/claude-opus-4.5");
+		expect(scoped).toHaveBeenCalledWith(new Set(["github-copilot"]));
 		expect(all).not.toHaveBeenCalled();
 	});
 
 	it("keeps complete selector and fallback precedence when a scoped exact match misses", () => {
 		const { registry, settings, compressor } = fixture({});
-		registerModel(registry, "skill-custom", "anthropic/claude-opus-4-5:high");
+		registerModel(registry, "skill-custom", "github-copilot/claude-opus-4.5:high");
 		for (const selector of [
-			"anthropic/claude-opus-4-5:high",
-			"missing-provider/missing,anthropic/claude-haiku-4-5",
-			"claude-haiku-4-5",
-			"skill-custom/anthropic/claude-opus-4-5:high",
+			"github-copilot/claude-opus-4.5:high",
+			"missing-provider/missing,github-copilot/claude-haiku-4.5",
+			"claude-haiku-4.5",
+			"skill-custom/github-copilot/claude-opus-4.5:high",
 			"missing-provider/missing",
 		]) {
 			settings.setModelRole("smol", selector);
@@ -501,23 +501,23 @@ describe("skill description compressor model selection", () => {
 				resolveRoleSelection(["tiny"], settings, available)?.model;
 			expect(compressor.modelKey()).toBe(expected ? `${expected.provider}/${expected.id}` : undefined);
 		}
-		settings.setModelRole("smol", "anthropic/claude-opus-4-5:high");
-		expect(compressor.modelKey()).toBe("skill-custom/anthropic/claude-opus-4-5:high");
+		settings.setModelRole("smol", "github-copilot/claude-opus-4.5:high");
+		expect(compressor.modelKey()).toBe("skill-custom/github-copilot/claude-opus-4.5:high");
 	});
 
 	it("observes live role, disabled-provider and runtime catalog changes after a scoped lookup", () => {
-		const { registry, settings, compressor } = fixture({ smol: "anthropic/claude-haiku-4-5" });
-		expect(compressor.modelKey()).toBe("anthropic/claude-haiku-4-5");
-		settings.setModelRole("smol", "anthropic/claude-opus-4-5");
-		expect(compressor.modelKey()).toBe("anthropic/claude-opus-4-5");
-		cfgDisabledProviders.set(settings, ["anthropic"]);
+		const { registry, settings, compressor } = fixture({ smol: "github-copilot/claude-haiku-4.5" });
+		expect(compressor.modelKey()).toBe("github-copilot/claude-haiku-4.5");
+		settings.setModelRole("smol", "github-copilot/claude-opus-4.5");
+		expect(compressor.modelKey()).toBe("github-copilot/claude-opus-4.5");
+		cfgDisabledProviders.set(settings, ["github-copilot"]);
 		const available = registry.getAvailable();
 		const expected =
 			resolveRoleChain("smol", settings, available)[0]?.model ??
 			resolveRoleSelection(["tiny"], settings, available)?.model;
 		expect(compressor.modelKey()).toBe(expected ? `${expected.provider}/${expected.id}` : undefined);
 		cfgDisabledProviders.set(settings, []);
-		expect(compressor.modelKey()).toBe("anthropic/claude-opus-4-5");
+		expect(compressor.modelKey()).toBe("github-copilot/claude-opus-4.5");
 
 		settings.setModelRole("smol", "skill-runtime/first");
 		registerModel(registry, "skill-runtime", "first");
@@ -529,14 +529,17 @@ describe("skill description compressor model selection", () => {
 
 	it("prefers a configured smol role over the configured default", () => {
 		expect(
-			fixture({ default: "anthropic/claude-opus-4-5", smol: "anthropic/claude-haiku-4-5" }).compressor.modelKey(),
-		).toBe("anthropic/claude-haiku-4-5");
+			fixture({
+				default: "github-copilot/claude-opus-4.5",
+				smol: "github-copilot/claude-haiku-4.5",
+			}).compressor.modelKey(),
+		).toBe("github-copilot/claude-haiku-4.5");
 	});
 
 	it("keeps offline requests on the session model's provider, and sends none without one", () => {
 		const { registry, settings } = fixture({ smol: "skill-offline/probe" });
 		registerModel(registry, "skill-offline", "probe");
-		let sessionProvider: string | undefined = "anthropic";
+		let sessionProvider: string | undefined = "github-copilot";
 		const compressor = createSkillDescriptionCompressor(registry, settings, {
 			getSessionProvider: () => sessionProvider,
 		});
@@ -548,8 +551,8 @@ describe("skill description compressor model selection", () => {
 			throw new Error("Offline selection must not read every catalog");
 		});
 		const scoped = spyOn(registry, "getAvailableForProviders");
-		expect(compressor.modelKey()).toStartWith("anthropic/");
-		expect(scoped.mock.calls.map(([providers]) => [...providers])).toEqual([["anthropic"]]);
+		expect(compressor.modelKey()).toStartWith("github-copilot/");
+		expect(scoped.mock.calls.map(([providers]) => [...providers])).toEqual([["github-copilot"]]);
 		expect(all).not.toHaveBeenCalled();
 		sessionProvider = "skill-offline";
 		expect(compressor.modelKey()).toBe("skill-offline/probe");

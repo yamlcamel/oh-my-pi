@@ -11,7 +11,6 @@ import {
 	clearAnthropicFastModeFallback,
 	isAnthropicFastModeFallbackDisabled,
 } from "@oh-my-pi/pi-ai/providers/anthropic-state";
-import { isFireworksFastModelId } from "@oh-my-pi/pi-catalog/fireworks-model-id";
 import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
@@ -65,7 +64,7 @@ import { formatRoleModelValue, resolveRoleModelFull } from "./role-models";
 import { EPHEMERAL_MODEL_CHANGE_ROLE, PREWALK_MODEL_CHANGE_ROLE, TEMPORARY_MODEL_CHANGE_ROLE } from "./session-entries";
 import type { SessionManager } from "./session-manager";
 
-import { cfgDefaultThinkingLevel, cfgProvidersFireworksTier, cfgTiers } from "./settings";
+import { cfgDefaultThinkingLevel, cfgTiers } from "./settings";
 import { cfgDisabledProviders, cfgEnabledModels } from "../config/model-settings";
 
 /**
@@ -116,20 +115,13 @@ export function resolveRoleModelCycle(
 
 /**
  * Effective wire service tier for a request to `model` under the per-family
- * `tiers`. Fireworks models take the Priority serving path only when the
- * Providers › Fireworks Tier setting is `"priority"` (and never for `-fast`
- * variants, whose Fast serving path is mutually exclusive with Priority).
+ * `tiers`.
  */
 export function serviceTierForModel(
 	settings: Settings,
 	model: Model,
 	tiers: ServiceTierByFamily,
 ): ServiceTier | undefined {
-	if (model.provider === "fireworks") {
-		return cfgProvidersFireworksTier.get(settings) === "priority" && !isFireworksFastModelId(model.id)
-			? "priority"
-			: undefined;
-	}
 	return resolveModelServiceTier(tiers, model);
 }
 
@@ -303,7 +295,7 @@ export class ModelControls {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
-		const targetModel = await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
+		const targetModel = model;
 
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
 		this.#host.clearActiveRetryFallback();
@@ -348,10 +340,7 @@ export class ModelControls {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
-		// A caller that loaded the metadata ahead of time (auto-prewalk, while its judge ran) skips the second probe.
-		const targetModel = options?.metadataResolved
-			? model
-			: await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
+		const targetModel = model;
 		if (isCurrent?.() === false) return false;
 
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
@@ -854,8 +843,7 @@ export class ModelControls {
 
 	/**
 	 * True when the active model's family has selected `priority` or `ultrafast`.
-	 * Returns false when there is no model or service-tier family, e.g. Fireworks
-	 * (which has its own Providers › Fireworks Tier toggle).
+	 * Returns false when there is no model or service-tier family.
 	 *
 	 * For "is a fast tier actually applied to the next request?" use
 	 * {@link isFastModeActive} instead.
@@ -879,7 +867,7 @@ export class ModelControls {
 	/**
 	 * True when a fast tier is actually realized on the wire for the currently
 	 * selected model: `priority` (OpenAI/Google `service_tier`, direct Anthropic
-	 * fast mode, or Fireworks priority), or `ultrafast` where the model offers
+	 * fast mode), or `ultrafast` where the model offers
 	 * it. Returns false for tiers the active model can't realize and when no
 	 * model is selected.
 	 */
@@ -908,11 +896,8 @@ export class ModelControls {
 	}
 
 	/**
-	 * Effective wire service-tier for a request to `model`. Fireworks models take
-	 * the Priority serving path only when the Providers › Fireworks Tier setting
-	 * is `"priority"` (and never for `-fast` variants, whose Fast serving path is
-	 * mutually exclusive with Priority). Every other model resolves the live
-	 * per-family tier map down to the entry for its family.
+	 * Effective wire service-tier for a request to `model`: the live per-family
+	 * tier map resolved down to the entry for its family.
 	 */
 	effectiveServiceTier(model: Model | undefined = this.#model): ServiceTier | undefined {
 		return model ? serviceTierForModel(this.#host.settings, model, this.#serviceTierByFamily) : undefined;

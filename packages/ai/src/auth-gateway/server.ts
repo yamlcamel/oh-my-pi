@@ -18,8 +18,7 @@
  *   POST /v1/messages                      → Anthropic messages in/out
  *   POST /v1/responses                     → OpenAI Responses in/out
  *   POST /v1/pi/stream                     → native pi-ai stream in/out
- *   POST /v1/systemone | /alpha/decisions  → TypeSafe System One judgments (routes/systemone)
- *   POST /v1/images[/generations|/edits]   → image generation, OpenAI/OpenRouter wire (routes/images)
+ *   POST /v1/images[/generations|/edits]   → image generation, OpenAI wire (routes/images)
  *   POST /v1/audio/speech                  → text-to-speech, raw audio out (routes/speech)
  *   POST /v1/audio/transcriptions          → speech-to-text, multipart or JSON base64 in (routes/transcriptions)
  *
@@ -73,12 +72,9 @@ import {
 } from "./http";
 import { handleEmbeddings } from "./routes/embeddings";
 import { handleImageEdits, handleImageGenerations } from "./routes/images";
-import { handleRerank } from "./routes/rerank";
 import { handleSpeech } from "./routes/speech";
 import { handleSpotlight } from "./routes/spotlight";
-import { handleSystemOne } from "./routes/systemone";
 import { handleTranscriptions } from "./routes/transcriptions";
-import { handleVideoContent, handleVideoPoll, handleVideoSubmit } from "./routes/video";
 import { type AuthGatewaySessionStateLease, AuthGatewaySessionStateStore } from "./session-state";
 import type {
 	AuthGatewayServerHandle,
@@ -327,13 +323,10 @@ function clientClosedResponse(route: { module: FormatModule }): Response {
 
 /** Route that serves each non-chat catalog kind the gateway advertises. */
 const KIND_ROUTES: Partial<Record<ModelKind, string>> = {
-	judge: "POST /v1/systemone",
 	image: "POST /v1/images/generations",
 	tts: "POST /v1/audio/speech",
 	stt: "POST /v1/audio/transcriptions",
 	embedding: "POST /v1/embeddings",
-	rerank: "POST /v1/rerank",
-	video: "POST /v1/videos",
 };
 
 /** Chat routes cannot drive a non-chat model; name the route that does, or `undefined` for chat models. */
@@ -535,10 +528,7 @@ async function handleFormatEndpoint(
 		return route.module.formatError(400, "invalid_request_error", responseFormatUnsupported(model));
 	}
 
-	const supportsOpenAIImageFileReferences =
-		model.api === "openai-responses" ||
-		model.api === "azure-openai-responses" ||
-		model.api === "openai-codex-responses";
+	const supportsOpenAIImageFileReferences = model.api === "openai-responses";
 	if (
 		route.label === "openai-responses" &&
 		!supportsOpenAIImageFileReferences &&
@@ -859,26 +849,19 @@ function handlePiNativeModelsList(opts: AuthGatewayRouteOptions): Response {
 	return json(200, body);
 }
 
-/** `GET /v1/videos/:id` (poll) and `GET /v1/videos/:id/content` (download); group 1 = id, group 2 = `/content`. */
-const VIDEO_JOB_PATH = /^\/v1\/videos\/([^/]+)(\/content)?$/;
-
 // Only exact static routes are safe to include in unauthorized request logs.
-// Dynamic video IDs and unknown paths may carry credentials.
+// Unknown paths may carry credentials.
 const LOGGABLE_PATHS: Record<string, true> = {
 	"/v1/usage": true,
 	"/v1/credentials/check": true,
 	"/v1/pi/stream": true,
-	"/v1/systemone": true,
-	"/alpha/decisions": true,
 	"/v1/images/generations": true,
 	"/v1/images": true,
 	"/v1/images/edits": true,
 	"/v1/audio/speech": true,
 	"/v1/audio/transcriptions": true,
 	"/v1/embeddings": true,
-	"/v1/rerank": true,
 	"/v1/spotlight": true,
-	"/v1/videos": true,
 	"/v1/models": true,
 	"/v1/pi/models": true,
 };
@@ -966,15 +949,8 @@ export function createAuthGatewayRouter(hostOpts: AuthGatewayRouteOptions): Auth
 				return await handlePiNative(opts, req, peer, sessionStates);
 			}
 
-			// TypeSafe System One judgments (jev). TypeSafe SDKs and omp's own
-			// judge point `TYPESAFE_BASE_URL` at the gateway; OpenRouter SDKs
-			// reach the same handler through their Decisions path.
-			if (req.method === "POST" && (pathname === "/v1/systemone" || pathname === "/alpha/decisions")) {
-				return await handleSystemOne(opts, req, peer);
-			}
-
-			// Image generation: OpenAI `/v1/images/generations` + OpenRouter `/v1/images`
-			// (JSON), and OpenAI multipart / OpenRouter JSON edits.
+			// Image generation: OpenAI `/v1/images/generations` and `/v1/images`
+			// (JSON), and OpenAI multipart edits.
 			if (req.method === "POST" && (pathname === "/v1/images/generations" || pathname === "/v1/images")) {
 				return await handleImageGenerations(opts, req, peer);
 			}
@@ -997,28 +973,10 @@ export function createAuthGatewayRouter(hostOpts: AuthGatewayRouteOptions): Auth
 				return await handleEmbeddings(opts, req, peer);
 			}
 
-			// Rerank, OpenRouter wire.
-			if (req.method === "POST" && pathname === "/v1/rerank") {
-				return await handleRerank(opts, req, peer);
-			}
-
 			// Stencil Spotlight ranking: no catalog model, forwarded to Stencil Cloud
 			// under the gateway's stencil.so credential.
 			if (req.method === "POST" && pathname === "/v1/spotlight") {
 				return await handleSpotlight(opts, req, peer);
-			}
-
-			// Video generation, OpenRouter's asynchronous wire: submit, then poll
-			// and download by the gateway-issued job id (stateless — the id
-			// encodes provider, model, and upstream job).
-			if (req.method === "POST" && pathname === "/v1/videos") {
-				return await handleVideoSubmit(opts, req, peer);
-			}
-			const videoJob = req.method === "GET" ? VIDEO_JOB_PATH.exec(pathname) : null;
-			if (videoJob) {
-				const gatewayId = decodeURIComponent(videoJob[1]);
-				const handler = videoJob[2] ? handleVideoContent : handleVideoPoll;
-				return await handler(opts, req, peer, gatewayId);
 			}
 
 			// Model catalog.

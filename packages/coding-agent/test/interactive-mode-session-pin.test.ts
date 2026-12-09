@@ -35,7 +35,7 @@ describe("InteractiveMode session pin indicator", () => {
 			cwd: dir.path(),
 			agentDir: dir.path(),
 			modelRegistry: registry,
-			model: getBundledModel("openai", "gpt-4o-mini"),
+			model: getBundledModel("github-copilot", "gpt-4o"),
 			sessionManager: SessionManager.create(dir.path(), dir.path()),
 			settings: Settings.isolated({ "compaction.enabled": false, ...(band && { "composer.shape": "band" }) }),
 			disableExtensionDiscovery: true,

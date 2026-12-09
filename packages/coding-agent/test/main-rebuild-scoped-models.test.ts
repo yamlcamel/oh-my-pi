@@ -5,7 +5,7 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { formatModelStringWithRouting, resolveModelScope } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { resolveModelScope } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { cfgEnabledModels, cfgModelProviderOrder } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import {
@@ -100,21 +100,6 @@ describe("watchScopedModelSettings", () => {
 			for (const dispose of session.disposers) dispose();
 		}
 	}
-
-	it("replaces the scope when an enabled model changes only its upstream pin", async () => {
-		const source = "openrouter/z-ai/glm-4.7@sambanova";
-		const target = "openrouter/z-ai/glm-4.7@cerebras";
-		const settings = Settings.isolated();
-		cfgEnabledModels.set(settings, [source]);
-		const registry = new FakeRegistry([getBundledModel("openrouter", "z-ai/glm-4.7")!]);
-		const session = new FakeSession(await startupScope([source], registry, settings));
-		const routed = () => session.scopedModels.map(entry => formatModelStringWithRouting(entry.model));
-		expect(routed()).toEqual([source]);
-
-		await watch(session, registry, settings, () => cfgEnabledModels.set(settings, [target]));
-		expect(session.setCalls).toBe(1);
-		expect(routed()).toEqual([target]);
-	});
 
 	it("re-resolves an enabledModels role alias when the role is reassigned", async () => {
 		const settings = Settings.isolated({ enabledModels: ["@slow"] });
@@ -240,7 +225,7 @@ describe("buildSessionOptions --models scope selection", () => {
 	});
 
 	const registry = () => new ModelRegistry(authStorage, tempDir.join("models.yml"));
-	const anthropic = (id: string) => getBundledModel("anthropic", id);
+	const copilot = (id: string) => getBundledModel("github-copilot", id);
 
 	/** `--models` resolved against `available` (empty when the scope resolved nothing), then session options built. */
 	async function options(argv: string[], available: Model<Api>[], settings = Settings.isolated()) {
@@ -278,42 +263,26 @@ describe("buildSessionOptions --models scope selection", () => {
 		},
 		{
 			label: "keeps the --model thinking level when that model starts outside the scope",
-			argv: ["--model", "anthropic/claude-opus-4-5:medium", "--models", "anthropic/claude-sonnet-4-5:low"],
-			available: () => [anthropic("claude-sonnet-4-5")],
-			id: "claude-opus-4-5",
+			argv: ["--model", "github-copilot/claude-opus-4.5:medium", "--models", "github-copilot/claude-sonnet-4.5:low"],
+			available: () => [copilot("claude-sonnet-4.5")],
+			id: "claude-opus-4.5",
 			level: Effort.Medium,
 		},
 		{
 			label: "keeps the --model thinking level over the scope entry for the same model",
 			argv: [
 				"--model",
-				"anthropic/claude-opus-4-5:medium",
+				"github-copilot/claude-opus-4.5:medium",
 				"--models",
-				"anthropic/claude-sonnet-4-5:low,anthropic/claude-opus-4-5:high",
+				"github-copilot/claude-sonnet-4.5:low,github-copilot/claude-opus-4.5:high",
 			],
-			available: () => [anthropic("claude-sonnet-4-5"), anthropic("claude-opus-4-5")],
-			id: "claude-opus-4-5",
+			available: () => [copilot("claude-sonnet-4.5"), copilot("claude-opus-4.5")],
+			id: "claude-opus-4.5",
 			level: Effort.Medium,
 		},
 	])("$label", async ({ argv, available, settings, id, level }) => {
 		const result = await options([...argv], available(), settings?.());
 		expect(result.model?.id).toBe(id);
 		expect(result.thinkingLevel).toBe(level);
-	});
-
-	it("starts on the remembered free variant and its pin when --models also allows the paid model", async () => {
-		const paid = "openrouter/qwen/qwen3-coder";
-		const saved = `${paid}:free@cerebras`;
-		const parsed = parseArgs(["--models", `${paid},${paid}:free`]);
-		const settings = Settings.isolated({ modelRoles: { default: saved } });
-		const modelRegistry = registry();
-		authStorage.keys.setRuntime("openrouter", "test-key");
-		try {
-			const scoped = await resolveScopedModels(parsed, modelRegistry, settings);
-			const result = await buildSessionOptions(parsed, scoped, SessionManager.inMemory(), modelRegistry, settings);
-			expect(result.model && formatModelStringWithRouting(result.model)).toBe(saved);
-		} finally {
-			authStorage.keys.removeRuntime("openrouter");
-		}
 	});
 });

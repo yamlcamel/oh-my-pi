@@ -31,13 +31,6 @@ describe("AuthStorage.keys.source", () => {
 		});
 	});
 
-	test("env origin omits the variable name for computed resolvers", async () => {
-		// anthropic resolves through $pickenv(...) — no single variable describes it.
-		await withEnv({ ...SUPPRESS_ENV, ANTHROPIC_API_KEY: "sk-fake" }, () => {
-			expect(fixture.auth.keys.source("anthropic")).toEqual({ kind: "env", concrete: true });
-		});
-	});
-
 	test("a stored OAuth credential outranks an env var", async () => {
 		await withEnv({ ...SUPPRESS_ENV, COPILOT_GITHUB_TOKEN: "ghp_fake" }, async () => {
 			await fixture.auth.credentials.set("github-copilot", [
@@ -60,11 +53,15 @@ describe("AuthStorage.keys.source", () => {
 
 	test("an explicit env var outranks a stored api key", async () => {
 		// Regression: a live env var is the user's current choice and must win over a stored
-		// static api_key (e.g. a stale broker-migrated copy) so `GEMINI_API_KEY` etc. take effect.
-		await withEnv({ ...SUPPRESS_ENV, OPENAI_API_KEY: "sk-env" }, async () => {
-			await fixture.auth.credentials.set("openai", [{ type: "api_key", key: "sk-stored" }]);
-			expect(fixture.auth.keys.source("openai")).toEqual({ kind: "env", envVar: "OPENAI_API_KEY", concrete: true });
-			expect(await fixture.auth.keys.get("openai")).toBe("sk-env");
+		// static api_key (e.g. a stale broker-migrated copy) so `COPILOT_GITHUB_TOKEN` etc. take effect.
+		await withEnv({ ...SUPPRESS_ENV, COPILOT_GITHUB_TOKEN: "ghp-env" }, async () => {
+			await fixture.auth.credentials.set("github-copilot", [{ type: "api_key", key: "ghp-stored" }]);
+			expect(fixture.auth.keys.source("github-copilot")).toEqual({
+				kind: "env",
+				envVar: "COPILOT_GITHUB_TOKEN",
+				concrete: true,
+			});
+			expect(await fixture.auth.keys.get("github-copilot")).toBe("ghp-env");
 		});
 	});
 

@@ -72,7 +72,6 @@ test.each([
 test.each([
 	["gateway", "flux-1", 0],
 	["gateway", "flux-1", 1],
-	["xai", "grok-imagine-image", 0],
 ] as const)("preserves legacy JSON response_format on %s/%s with %d inputs", async (provider, id, count) => {
 	let body: Record<string, unknown> | undefined;
 	await generate(
@@ -85,7 +84,6 @@ test.each([
 		count,
 	);
 	expect(body?.response_format).toBe("b64_json");
-	if (provider === "xai") expect(body?.resolution).toBe("1k");
 });
 
 test("preserves legacy response_format for multipart DALL-E edits", async () => {

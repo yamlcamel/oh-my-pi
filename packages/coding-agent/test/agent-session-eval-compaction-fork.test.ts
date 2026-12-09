@@ -88,7 +88,7 @@ it("keeps the compacted eval context in the fork's provider prefix", async () =>
 
 // Counting the eval snapshot up front spares a whole-file rewrite, also with no kept tail or a session_compact message.
 it("counts the eval snapshot in an auto-compaction's tokensAfter without rewriting the session file", async () => {
-	const model = pinnedModel("anthropic", "claude-haiku-5-5", 100_000);
+	const model = pinnedModel("github-copilot", "claude-haiku-5.5", 100_000);
 	const settings = Settings.isolated({
 		"compaction.methodOrder": ["soft"],
 		"compaction.thresholdPercent": 40,

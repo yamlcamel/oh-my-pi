@@ -72,7 +72,7 @@ describe("createAgentSession job widgets", () => {
 
 	beforeAll(async () => {
 		authStorage = await AuthStorage.create(":memory:");
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -100,9 +100,9 @@ describe("createAgentSession job widgets", () => {
 			cwd: tempDir,
 			agentDir: path.join(tempDir, "agent"),
 			modelRegistry,
-			model: getBundledModel("anthropic", "claude-sonnet-4-5"),
+			model: getBundledModel("github-copilot", "claude-sonnet-4.5"),
 			sessionManager: SessionManager.inMemory(tempDir),
-			settings: Settings.isolated({ modelRoles: { widget: "anthropic/claude-sonnet-4-5" }, ...overrides }),
+			settings: Settings.isolated({ modelRoles: { widget: "github-copilot/claude-sonnet-4.5" }, ...overrides }),
 			hasUI,
 		}));
 		const manager = session.asyncJobManager!;

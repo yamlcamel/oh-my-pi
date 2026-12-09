@@ -26,11 +26,6 @@ interface CorpusNegative {
 const positives = corpus.positives as CorpusPositive[];
 const negatives = corpus.negatives as CorpusNegative[];
 
-// Mitigation is a provider-wide rule (`providers/openai-codex.kdl`), so any
-// Codex id resolves it; a bare spec keeps this independent of the bundled roster.
-const codexModel = testModel("openai-codex-responses", "openai-codex", "gpt-5.5", {
-	baseUrl: "https://chatgpt.com/backend-api/codex",
-});
 const anthropicModel = testModel("anthropic-messages", "anthropic", "claude-sonnet-4-5", {
 	baseUrl: "https://api.anthropic.com",
 });
@@ -65,8 +60,6 @@ function expectAbortSentinel(recovered: AssistantMessage | undefined): string {
 const wholePayloadTrailing = () => 0;
 
 it("isHarmonyLeakMitigationTarget follows the resolved compatibility policy", () => {
-	expect(codexModel.compat).toMatchObject({ harmonyLeakMitigation: true });
-	expect(isHarmonyLeakMitigationTarget(codexModel)).toBe(true);
 	expect(isHarmonyLeakMitigationTarget(anthropicModel)).toBe(false);
 });
 
@@ -188,7 +181,7 @@ describe("createHarmonyAuditEvent", () => {
 		const event = createHarmonyAuditEvent({
 			action: "truncate_resume",
 			detection,
-			model: codexModel,
+			model: anthropicModel,
 			retryN: 0,
 			removed: recovered!.removed,
 		});

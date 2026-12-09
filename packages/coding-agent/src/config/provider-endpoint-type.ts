@@ -1,8 +1,7 @@
 /**
  * Endpoint types: the serving engine or gateway behind a provider. models.yml
  * names one with provider-level `type`; otherwise a discovery protocol or the
- * provider's own name implies it, else a cached fingerprint of the endpoint
- * (`@oh-my-pi/pi-catalog/compat/endpoint-detection`). Each value is a catalog provider id declared
+ * provider's own name implies it. Each value is a catalog provider id declared
  * with `endpoint-type` in its `providers/<id>.kdl`; models of the provider
  * carry it as `providerType`, so that provider's catalog rules apply under any
  * provider name.
@@ -27,8 +26,6 @@ export function impliedEndpointType(discoveryType: string): string | undefined {
  * with (`X-…`), or ends with (`…-X`). A name carrying two different types
  * carries neither.
  *
- * @example endpointTypeOfName("acme-sglang") // "sglang"
- * @example endpointTypeOfName("aphrodite-prod") // "vllm"
  */
 export function endpointTypeOfName(name: string): string | undefined {
 	const carries = (label: string) => name === label || name.startsWith(`${label}-`) || name.endsWith(`-${label}`);
@@ -54,36 +51,17 @@ export function closestEndpointType(value: string): string | undefined {
 
 /**
  * A provider's endpoint type: its explicit `type`, else the one its discovery
- * protocol implies, else the one its name carries, else `detected` (the
- * cached fingerprint of a provider {@link endpointTypeProbeBaseUrl} admits).
- * Catalog providers (e.g. `ollama-cloud`) keep their own rules, so their names
- * imply nothing.
+ * protocol implies, else the one its name carries. Catalog providers keep
+ * their own rules, so their names imply nothing.
  */
 export function resolveProviderEndpointType(
 	provider: string,
 	config: { type?: string; discovery?: { type: string } },
-	detected?: string,
 ): string | undefined {
 	if (config.type !== undefined) return config.type;
 	const discovered = config.discovery ? impliedEndpointType(config.discovery.type) : undefined;
 	if (discovered !== undefined) return discovered;
-	return (providerEntry(provider) === undefined ? endpointTypeOfName(provider) : undefined) ?? detected;
-}
-
-/**
- * The base URL to fingerprint a provider's endpoint type at, or `undefined`
- * when it may not be detected: only a custom (non-catalog) provider serving
- * OpenAI chat completions over http(s) whose config, discovery and name imply
- * no type is probed.
- */
-export function endpointTypeProbeBaseUrl(
-	provider: string,
-	config: { type?: string; discovery?: { type: string }; api?: Api; baseUrl?: string },
-): string | undefined {
-	const { baseUrl } = config;
-	if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) return undefined;
-	if (providerEntry(provider) !== undefined || resolveProviderApi(config) !== "openai-completions") return undefined;
-	return resolveProviderEndpointType(provider, config) === undefined ? baseUrl : undefined;
+	return providerEntry(provider) === undefined ? endpointTypeOfName(provider) : undefined;
 }
 
 /** Provider-level api; an explicit endpoint `type` defaults it to OpenAI chat completions. */

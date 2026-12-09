@@ -55,7 +55,7 @@ describe("SDK workpool yield schema", () => {
 		registryDir = path.join(os.tmpdir(), `pi-workpool-yield-${Snowflake.next()}`);
 		fs.mkdirSync(registryDir, { recursive: true });
 		authStorage = await AuthStorage.create(path.join(registryDir, "auth.db"));
-		authStorage.keys.setRuntime("openai", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 
@@ -77,7 +77,7 @@ describe("SDK workpool yield schema", () => {
 				modelRegistry,
 				sessionManager: SessionManager.inMemory(),
 				settings: Settings.isolated({ ...toolSettings, inlineToolDescriptors: "on" }),
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getBundledModel("github-copilot", "gpt-4o"),
 				requireYieldTool: true,
 				toolNames: ["yield"],
 				outputSchema: {

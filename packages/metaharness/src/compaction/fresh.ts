@@ -11,7 +11,7 @@
  * Variants (see {@link FreshOptions}):
  * - the recent tail always stays (`tailChars`);
  * - `index` lists every archived turn in one line inside the pointer message;
- * - `keep` scores older turns (e.g. a Jev judge, `jev.ts`) and keeps the most
+ * - `keep` scores older turns (e.g. Spotlight, `spotlight.ts`) and keeps the most
  *   probable ones verbatim, in session order, within `keep.budgetChars`.
  *
  * Example (not runnable here):

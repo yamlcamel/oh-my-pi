@@ -28,6 +28,7 @@ const MODEL = buildModel({
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 200_000,
 	maxTokens: 8_192,
+	compat: { supportsMessageThreads: true },
 });
 
 const COMPACTION_MODEL = buildModel({
@@ -41,6 +42,8 @@ const COMPACTION_MODEL = buildModel({
 	cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
 	contextWindow: 1_000_000,
 	maxTokens: 128_000,
+	compat: { supportsMessageThreads: true, supportsServerCompaction: true },
+	remoteCompaction: { api: "anthropic-messages", enabled: true },
 });
 
 const TOOLS: Context["tools"] = [

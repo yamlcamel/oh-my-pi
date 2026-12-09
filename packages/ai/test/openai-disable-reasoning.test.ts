@@ -9,7 +9,7 @@ interface CapturedPayload {
 	reasoning_effort?: string;
 }
 
-type RouteApi = "openai-completions" | "openrouter";
+type RouteApi = "openai-completions";
 
 const context = userContext("hello");
 
@@ -37,7 +37,6 @@ async function capturePayload(model: Model<RouteApi>, options: SimpleStreamOptio
 }
 
 const chatCompletions = fixture("openai-completions", "openai", "https://api.openai.com/v1", "gpt-5.1");
-const openRouter = fixture("openrouter", "openrouter", "https://openrouter.ai/api/v1", "openai/gpt-5.1");
 
 describe("OpenAI route reasoning disablement", () => {
 	it("drops reasoning effort on a forced-off chat-completions request", async () => {
@@ -49,13 +48,5 @@ describe("OpenAI route reasoning disablement", () => {
 		// pays for reasoning.
 		const forcedOff = await capturePayload(chatCompletions, { reasoning: Effort.Medium, forceReasoningOff: true });
 		expect(forcedOff.reasoning_effort).toBeUndefined();
-	});
-
-	it("sends effort none for a forced-off OpenRouter responses request", async () => {
-		const active = await capturePayload(openRouter, { reasoning: Effort.Medium });
-		expect(active.reasoning?.effort).toBe(Effort.Medium);
-
-		const forcedOff = await capturePayload(openRouter, { reasoning: Effort.Medium, forceReasoningOff: true });
-		expect(forcedOff.reasoning).toEqual({ effort: "none" });
 	});
 });

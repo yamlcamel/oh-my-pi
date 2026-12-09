@@ -9,7 +9,7 @@ import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { EditStore, hashlineFileHash } from "@oh-my-pi/pi-natives";
 import { LeanSessionKit } from "./helpers/sdk-lean-session";
 
-const ADVISOR_MODEL = "anthropic/claude-sonnet-4-5";
+const ADVISOR_MODEL = "github-copilot/claude-sonnet-4.5";
 const ADVISOR_ROSTER = [{ name: "reviewer", model: ADVISOR_MODEL }];
 
 /** The tool session a tool runs against: the sdk-built host context, not the AgentSession's own lazy field. */
@@ -21,7 +21,7 @@ describe("sdk edit-store session reset", () => {
 	let kit: LeanSessionKit;
 	let file: string;
 	beforeEach(() => {
-		kit = new LeanSessionKit("omp-edit-store-reset-", { keys: ["anthropic"] });
+		kit = new LeanSessionKit("omp-edit-store-reset-", { keys: ["github-copilot"] });
 		file = kit.dir.join("a.rs");
 	});
 	afterEach(() => kit[Symbol.asyncDispose](), 60_000);
@@ -37,7 +37,7 @@ describe("sdk edit-store session reset", () => {
 			sessionManager: SessionManager.create(dir, dir),
 			agentRegistry: new AgentRegistry(),
 			settings,
-			model: getBundledModel("anthropic", "claude-sonnet-4-5"),
+			model: getBundledModel("github-copilot", "claude-sonnet-4.5"),
 			workspaceTree: { rootPath: dir, rendered: "", truncated: false, totalLines: 0, agentsMdFiles: [] },
 			skipPythonPreflight: undefined,
 		});

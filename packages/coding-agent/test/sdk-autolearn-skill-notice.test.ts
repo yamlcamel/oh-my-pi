@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
@@ -10,6 +10,18 @@ import { captureFetchBodies, LeanSessionKit } from "./helpers/sdk-lean-session";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
 const SKILL = "pickup-watch";
+const CHAT_MODEL = buildModel({
+	id: "chat-model",
+	name: "Chat model",
+	api: "openai-completions",
+	provider: "chat-host",
+	baseUrl: "https://chat.example/v1",
+	reasoning: false,
+	input: ["text"],
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	contextWindow: 128_000,
+	maxTokens: 8_192,
+});
 const wireMessages = (body: string): Array<{ role: string; content: unknown }> => JSON.parse(body).messages;
 const systemPrompt = (body: string) => JSON.stringify(wireMessages(body).filter(message => message.role === "system"));
 /** Non-system messages that mention the skill: the notice, and nothing else in these tests. */
@@ -31,7 +43,7 @@ describe("auto-learn skill notice", () => {
 		delete process.env.CLAUDE_CONFIG_DIR;
 		delete Bun.env.CLAUDE_CONFIG_DIR;
 		originalAgentDir = getAgentDir();
-		kit = new LeanSessionKit("omp-skill-notice-", { keys: ["venice"] });
+		kit = new LeanSessionKit("omp-skill-notice-", { keys: ["chat-host"] });
 		cwd = kit.dir.join("work");
 		fs.mkdirSync(cwd);
 		spyOn(os, "homedir").mockReturnValue(kit.dir.path());
@@ -52,7 +64,7 @@ describe("auto-learn skill notice", () => {
 			agentDir: getAgentDir(),
 			sessionManager,
 			settings: Settings.isolated({ "compaction.enabled": false, "autolearn.enabled": true }),
-			model: getBundledModel("venice", "deepseek-v4-1-flash"),
+			model: CHAT_MODEL,
 			skills: undefined,
 			...(toolNames ? { toolNames } : {}),
 		});

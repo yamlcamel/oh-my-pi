@@ -234,6 +234,13 @@ function apiFamily(api?: Api): ApiFamily {
 	}
 }
 
+/** Conservative per-frame token estimate for sizing archives whose frame price
+ *  is not billing-verified, and for frames of unknown size — the upper bound
+ *  across shapes: high-res Claude frames hit the 4,784 visual-token cap, billed
+ *  at +5% margin (ceil(4784 * 1.05)). Keeps the overflow guard from
+ *  undercounting a high-res archive at the raised {@link MAX_FRAMES_DEFAULT}. */
+export const FRAME_TOKEN_ESTIMATE = 5024;
+
 /**
  * How a reader is billed per frame: its catalog `image-tokenization` rule
  * (the model's lineage, else its wire API's fallback) and the `detail` hint
@@ -482,13 +489,6 @@ export const MAX_FRAMES_DEFAULT = 80;
  *  foveated archive — the session head (oldest) and the slice just before the
  *  text region (newest) — with the denser low-quality tier filling the middle. */
 export const HQ_EDGE_FRAMES = 3;
-
-/** Conservative per-frame token estimate for sizing archives whose frame price
- *  is not billing-verified, and for frames of unknown size — the upper bound
- *  across shapes: high-res Claude frames hit the 4,784 visual-token cap, billed
- *  at +5% margin (ceil(4784 * 1.05)). Keeps the overflow guard from
- *  undercounting a high-res archive at the raised {@link MAX_FRAMES_DEFAULT}. */
-export const FRAME_TOKEN_ESTIMATE = 5024;
 
 /** Conservative upper bound for one persisted frame's base64 payload. The
  *  measured high-res Anthropic `8x13`/`11on16` PNG frames sit around 159 KB;

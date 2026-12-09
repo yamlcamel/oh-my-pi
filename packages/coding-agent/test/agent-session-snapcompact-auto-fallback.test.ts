@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import * as ai from "@oh-my-pi/pi-ai";
-import type { Context, Message, OneshotRetryInfo, OneshotRetryOptions } from "@oh-my-pi/pi-ai";
-import { type GeneratedProvider, getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import type { Context, Message, Model, OneshotRetryInfo, OneshotRetryOptions } from "@oh-my-pi/pi-ai";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import type { CompactionMethod } from "@oh-my-pi/pi-coding-agent/session/compaction";
 import { cfgCompaction } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import { SessionMaintenance } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
@@ -12,22 +13,48 @@ import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { assistantMsg, userMsg } from "./utilities";
 
 const UNRENDERABLE = "\u{378}".repeat(100);
-const QWEN = "alibaba/qwen3-coder-480b-a35b-instruct";
-const AIML_CLAUDE = "claude-sonnet-4-5-20250929";
+const copilot = (id: string): Model => getBundledModel("github-copilot", id)!;
+/** Text-only: snapcompact is unavailable. */
+const TEXT_ONLY = copilot("grok-code-fast-1");
+/** A vision model that is not on an OpenAI Responses lane. */
+const VISION = copilot("claude-sonnet-4.5");
+/** Declares image input, but its wire drops images (`compat.stripImageInput`). */
+const STRIPPED = buildModel({
+	id: "stripped-vision",
+	name: "stripped-vision",
+	api: "openai-completions",
+	provider: "test",
+	baseUrl: "https://example.invalid/v1",
+	reasoning: false,
+	input: ["text", "image"],
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	contextWindow: 128_000,
+	maxTokens: 8192,
+	compat: { stripImageInput: true },
+});
+/** An OpenAI Responses model with server compaction. */
+const RESPONSES: Model = { ...copilot("gpt-5"), remoteCompaction: { enabled: true, api: "openai-responses" } };
+/** An Anthropic Messages model with native compaction. */
+const CLAUDE: Model = (() => {
+	const model = getBundledModel<"anthropic-messages">("github-copilot", "claude-sonnet-4.6")!;
+	return {
+		...model,
+		remoteCompaction: { api: "anthropic-messages", enabled: true },
+		compat: { ...model.compat, supportsServerCompaction: true },
+	};
+})();
 
 interface HarnessOptions {
-	provider: GeneratedProvider;
-	id: string;
+	model: Model;
 	seed?: Message[];
 	/** Null leaves compaction.methodOrder at its schema default. */
 	methodOrder?: readonly CompactionMethod[] | null;
 	settings?: Record<string, unknown>;
 }
 
-function createHarness({ provider, id, seed, methodOrder = ["snapcompact", "soft"], settings }: HarnessOptions) {
-	const model = getBundledModel(provider, id)!;
-	const registry = createTestRegistry("aimlapi");
-	for (const key of ["anthropic", "openai", "fireworks"]) registry.authStorage.keys.setRuntime(key, "test-key");
+function createHarness({ model, seed, methodOrder = ["snapcompact", "soft"], settings }: HarnessOptions) {
+	const registry = createTestRegistry("github-copilot");
+	registry.authStorage.keys.setRuntime("test", "test-key");
 	const sessionManager = SessionManager.inMemory();
 	for (const message of seed ?? [{ role: "user", content: "hello", timestamp: Date.now() }]) {
 		sessionManager.appendMessage(message);
@@ -45,7 +72,7 @@ function createHarness({ provider, id, seed, methodOrder = ["snapcompact", "soft
 			...(methodOrder && { "compaction.methodOrder": [...methodOrder] }),
 			// A 1-token recent window makes the cut always summarize the seeded history snapcompact preflights.
 			"compaction.keepRecentTokens": 1,
-			modelRoles: { vision: `aimlapi/${AIML_CLAUDE}` },
+			modelRoles: { vision: `${VISION.provider}/${VISION.id}` },
 			...settings,
 		},
 	});
@@ -159,16 +186,16 @@ afterEach(async () => {
 describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 	// Soft fallbacks: snapcompact unavailable, wire strips images (`compat.stripImageInput`), or unrenderable glyphs.
 	it.each([
-		["soft when snapcompact is unavailable", "aimlapi", QWEN, undefined, "context-full", 1, undefined],
-		["soft when the wire strips images", "fireworks", "deepseek-v4-flash", undefined, "context-full", 1, undefined],
-		["snapcompact for a non-OpenAI vision model", "aimlapi", AIML_CLAUDE, null, "snapcompact", 0, undefined],
-		["OpenAI server compaction first by default", "openai", "gpt-5", null, "remote", 1, undefined],
-		["snapcompact after a failed OpenAI server compaction", "openai", "gpt-5", null, "snapcompact", 1, "reject"],
-		["soft when glyphs make snapcompact unsafe", "aimlapi", AIML_CLAUDE, undefined, "context-full", 1, "glyphs"],
-	] as const)("uses %s", async (_name, provider, id, methodOrder, action, calls, variant) => {
+		["soft when snapcompact is unavailable", TEXT_ONLY, undefined, "context-full", 1, undefined],
+		["soft when the wire strips images", STRIPPED, undefined, "context-full", 1, undefined],
+		["snapcompact for a non-OpenAI vision model", VISION, null, "snapcompact", 0, undefined],
+		["OpenAI server compaction first by default", RESPONSES, null, "remote", 1, undefined],
+		["snapcompact after a failed OpenAI server compaction", RESPONSES, null, "snapcompact", 1, "reject"],
+		["soft when glyphs make snapcompact unsafe", VISION, undefined, "context-full", 1, "glyphs"],
+	] as const)("uses %s", async (_name, model, methodOrder, action, calls, variant) => {
 		const seed: Message[] | undefined =
 			variant === "glyphs" ? [{ role: "user", content: UNRENDERABLE, timestamp: Date.now() }] : undefined;
-		const harness = createHarness({ provider, id, methodOrder, seed });
+		const harness = createHarness({ model, methodOrder, seed });
 		if (variant === "reject") harness.compact.mockRejectedValue(new Error("server compaction unavailable"));
 		harness.triggerThreshold();
 
@@ -200,7 +227,7 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 			7_200_000,
 		],
 	] as const)("Anthropic native compaction %s", async (_name, methodOrder, settings, error, waited) => {
-		const harness = createHarness({ provider: "anthropic", id: "claude-sonnet-4-6", methodOrder, settings });
+		const harness = createHarness({ model: CLAUDE, methodOrder, settings });
 		const wait = mockSchedulerWaitWithClock();
 		harness.compact.mockRejectedValueOnce(new compactionModule.NativeCompactionError(new Error(error)));
 		harness.triggerThreshold();
@@ -227,8 +254,7 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 		{ transportRetried: false, remote: [true, true] },
 	])("native transport failure with a later method ($transportRetried)", async ({ transportRetried, remote }) => {
 		const harness = createHarness({
-			provider: "anthropic",
-			id: "claude-sonnet-4-6",
+			model: CLAUDE,
 			methodOrder: ["remote", "soft"],
 			seed: [userMsg("first question"), assistantMsg("first answer"), userMsg("second question")],
 			settings: { "contextPromotion.enabled": false },
@@ -247,7 +273,7 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 	});
 
 	it("surfaces the Anthropic error when no preferred method remains", async () => {
-		const harness = createHarness({ provider: "anthropic", id: "claude-sonnet-4-6", methodOrder: ["remote"] });
+		const harness = createHarness({ model: CLAUDE, methodOrder: ["remote"] });
 		const wait = mockSchedulerWaitWithClock();
 		harness.compact.mockRejectedValue(new compactionModule.NativeCompactionError(new Error(`${RATE_LIMIT}60144000`)));
 		const end = Promise.withResolvers<string | undefined>();
@@ -265,7 +291,7 @@ describe("AgentSession auto-snapcompact local-blocker fallback", () => {
 			{ role: "user", content: UNRENDERABLE, timestamp: 1 },
 			{ role: "user", content: "Keep this turn.", timestamp: 2 },
 		];
-		const harness = createHarness({ provider: "aimlapi", id: AIML_CLAUDE, seed });
+		const harness = createHarness({ model: VISION, seed });
 		expect((await harness.session.compact()).summary).toBe("compacted");
 		expect(harness.compact).toHaveBeenCalledTimes(1);
 		expect(harness.notices.some(m => m.includes("no installed font covers the whole transcript"))).toBe(true);
@@ -277,13 +303,12 @@ describe("automatic soft-compaction summary retry ownership", () => {
 
 	it("advances a long usage-limit failure to the next candidate without an inner retry", async () => {
 		const harness = createHarness({
-			provider: "anthropic",
-			id: "claude-sonnet-4-6",
+			model: CLAUDE,
 			methodOrder: ["soft"],
 			settings: { "models.offline": true, "retry.maxDelayMs": 100 },
 		});
 		const current = harness.session.model!;
-		const fallback = getBundledModel("anthropic", "claude-opus-4-6")!;
+		const fallback = getBundledModel("github-copilot", "claude-opus-4.6")!;
 		vi.spyOn(harness.registry.modelRegistry, "getAvailable").mockReturnValue([current, fallback]);
 		vi.spyOn(SessionMaintenance.prototype, "resolveCompactionModelCandidates").mockReturnValue([current, fallback]);
 		const wait = mockSchedulerWaitWithClock();
@@ -301,8 +326,7 @@ describe("automatic soft-compaction summary retry ownership", () => {
 
 	it("advances a long usage-limit failure to the next method without an inner retry", async () => {
 		const harness = createHarness({
-			provider: "anthropic",
-			id: "claude-sonnet-4-6",
+			model: CLAUDE,
 			methodOrder: ["soft", "snapcompact"],
 			settings: { "models.offline": true, "retry.maxDelayMs": 100 },
 		});
@@ -324,8 +348,7 @@ describe("automatic soft-compaction summary retry ownership", () => {
 
 	it("leaves an over-cap usage reset to the outer wait policy", async () => {
 		const harness = createHarness({
-			provider: "anthropic",
-			id: "claude-sonnet-4-6",
+			model: CLAUDE,
 			methodOrder: ["soft"],
 			settings: {
 				"models.offline": true,
@@ -355,8 +378,7 @@ describe("automatic soft-compaction summary retry ownership", () => {
 
 	it("recovers a final soft summary through a 12-second outage with the configured retry budget", async () => {
 		const harness = createHarness({
-			provider: "anthropic",
-			id: "claude-sonnet-4-6",
+			model: CLAUDE,
 			methodOrder: ["soft"],
 			settings: {
 				"models.offline": true,

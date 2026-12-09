@@ -101,8 +101,8 @@ describe("eval prelude runtime", () => {
 			expect(calls).toHaveLength(1);
 			// The cell's timeout reaches the prelude, which sizes calls that set no timeout from it.
 			expect(calls[0]).toMatchObject({ cellTimeoutMs: 45_000 });
-			const model = getBundledModels("openai")[0];
-			if (!model) throw new Error("Missing bundled OpenAI model");
+			const model = getBundledModels("github-copilot").find(candidate => candidate.api === "openai-responses");
+			if (!model) throw new Error("Missing bundled Responses model");
 			const messages: Message[] = [
 				{
 					role: "toolResult",

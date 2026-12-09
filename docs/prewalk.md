@@ -40,7 +40,7 @@ For example:
 ```bash
 omp --prewalk
 omp --prewalk-into @smol
-omp --prewalk-into openai/gpt-5-mini
+omp --prewalk-into github-copilot/gpt-5.4-nano
 ```
 
 At startup, OMP resolves the target with the normal model-role and model-matching rules, trying configured role candidates in order for an authenticated, enabled provider. Extension-provided targets may resolve after extension registration. If no usable target remains, OMP prints a warning and starts with prewalk unarmed.
@@ -114,7 +114,7 @@ Run `suggest` for a while to see how it judges your prompts, then set `auto: on`
 ```yaml
 prewalk:
    auto: escalate
-   from: "anthropic/claude-opus-4-5"
+   from: "github-copilot/claude-opus-4.5"
    autoTarget: "@initial"
 ```
 
@@ -126,7 +126,7 @@ Only a task `escalate` can move waits for the judge before setup starts, so then
 
 ### Requirements
 
-Auto-prewalk needs the `judge` model role to resolve first to a native judgment backend, the same condition as `find.enabled: auto`. It uses the existing judge-role provider support, including TypeSafe `jev`, OpenRouter, OpenAI Decisions, and Workers AI Clef. It relies on calibrated probabilities and never executes a prompted on-device or chat judge, even if the judge-role cache predates a login or discovery change. Without a native judge nothing is classified, and nothing is reported.
+Auto-prewalk needs the `judge` model role to resolve first to a native judgment backend, the same condition as `find.enabled: auto`. None of the supported providers offers a native judgment backend, so auto-prewalk classifies nothing unless one is configured. It relies on calibrated probabilities and never executes a prompted on-device or chat judge, even if the judge-role cache predates a login or discovery change. Without a native judge nothing is classified, and nothing is reported.
 
 ### What it decides
 
@@ -185,7 +185,7 @@ Those controls arm unconditionally. `task.agentPrewalkAuto` lets the judge decid
 task:
    agentPrewalkAuto:
       task: "on"
-      builder: "openai/gpt-5-mini"
+      builder: "github-copilot/gpt-5.4-nano"
 ```
 
 Each entry maps an agent name to `"on"` (hand off to `prewalk.autoTarget`), `"off"`, or a target model pattern or role. A missing entry behaves like `"off"`.

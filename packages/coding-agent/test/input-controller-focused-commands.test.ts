@@ -7,7 +7,7 @@
  * `/trace`, `/share`, `/dirs`, `/todo`, `/advisor status`, `/memory view`,
  * `/rename`, `/changelog`) run their text handler bound to the viewed session.
  * Host-only, workspace-relocation, main-mode and mutating forms (`/compact`,
- * `/usage reset`, `/jobs kill`, `/session delete`) still require returning to main.
+ * `/jobs kill`, `/session delete`) still require returning to main.
  */
 import { afterEach, describe, expect, it, spyOn, vi } from "bun:test";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
@@ -36,7 +36,6 @@ function createFocused<V extends object = object, S extends object = object>(
 		handleUsageCommand: vi.fn(async () => {}),
 		handleExportCommand: vi.fn(async (_text: string) => {}),
 		handleJobsCommand: vi.fn(async (_options: unknown) => {}),
-		showResetUsageSelector: vi.fn(async () => {}),
 	};
 	const t = createInputContext({
 		ctx: {
@@ -188,13 +187,13 @@ describe("focused subagent view slash commands", () => {
 		expect(main.cycleRoleModels).not.toHaveBeenCalled();
 	});
 
-	it.each(["/compact", "/usage reset", "/usage reset anthropic/active", "/jobs kill all", "/jobs kill job-1"])(
+	it.each(["/compact", "/jobs kill all", "/jobs kill job-1"])(
 		"keeps %p gated to the main session, draft intact",
 		async text => {
 			const t = await submitFocused(text);
 			expect(t.editor.text()).toBe(text);
 			expect(t.view.prompt).not.toHaveBeenCalled();
-			for (const handler of ["showResetUsageSelector", "handleUsageCommand", "handleJobsCommand"] as const)
+			for (const handler of ["handleUsageCommand", "handleJobsCommand"] as const)
 				expect(t.mocks[handler]).not.toHaveBeenCalled();
 			if (text.startsWith("/jobs")) expect(t.ctx.showStatus).toHaveBeenCalled();
 		},

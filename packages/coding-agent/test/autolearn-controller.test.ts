@@ -10,7 +10,6 @@ import type {
 	ToolResultMessage,
 	Usage,
 } from "@oh-my-pi/pi-ai";
-import { streamGoogle } from "@oh-my-pi/pi-ai/providers/google";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import type { ResponseInput, ResponseOutputItem } from "@oh-my-pi/pi-ai/providers/openai-responses-wire";
@@ -25,7 +24,6 @@ import {
 } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { restoreEnvValue } from "./helpers/settings-test-state";
 
 import { cfgAutolearnEnabled } from "@oh-my-pi/pi-coding-agent/autolearn/settings";
 
@@ -109,13 +107,13 @@ function sse(events: object[]): Response {
 	});
 }
 
-function googleInteractionsModel(): Model<"google-generative-ai"> {
+function captureModel(): Model<"openai-responses"> {
 	return buildModel({
-		id: "gemini-3.5-flash",
-		name: "Gemini 3.5 Flash",
-		api: "google-generative-ai",
-		provider: "google",
-		baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+		id: "gpt-5-mini",
+		name: "Capture test",
+		api: "openai-responses",
+		provider: "capture-test",
+		baseUrl: "https://example.invalid/v1",
 		reasoning: true,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -127,9 +125,9 @@ function googleInteractionsModel(): Model<"google-generative-ai"> {
 function storedAssistant(responseId: string): AssistantMessage {
 	return {
 		role: "assistant",
-		api: "google-generative-ai",
-		provider: "google",
-		model: "gemini-3.5-flash",
+		api: "openai-responses",
+		provider: "capture-test",
+		model: "gpt-5-mini",
 		content: [{ type: "text", text: "Primary answer" }],
 		usage: ZERO_USAGE,
 		stopReason: "stop",
@@ -137,24 +135,6 @@ function storedAssistant(responseId: string): AssistantMessage {
 		responseId,
 		providerPayload: { type: "openaiResponsesHistory", items: [{ id: "primary-native-item" }] },
 	};
-}
-
-function interactionsResponse(): Response {
-	const events = [
-		{ event_type: "interaction.created", interaction: { id: "capture-interaction", status: "in_progress" } },
-		{ event_type: "step.start", index: 0, step: { type: "model_output" } },
-		{ event_type: "step.delta", index: 0, delta: { type: "text", text: "Captured." } },
-		{ event_type: "step.stop", index: 0 },
-		{
-			event_type: "interaction.completed",
-			interaction: {
-				id: "capture-interaction",
-				status: "completed",
-				usage: { total_input_tokens: 10, total_output_tokens: 2, total_tokens: 12 },
-			},
-		},
-	];
-	return sse(events);
 }
 
 describe("AutoLearnController", () => {
@@ -409,7 +389,6 @@ describe("isolated auto-learn capture", () => {
 
 	const replayCases = [
 		{ api: "openai-responses", history: "native" },
-		{ api: "openrouter", history: "native" },
 		{ api: "openai-responses", history: "signature-only" },
 		{ api: "openai-responses", history: "cross-model" },
 	] as const;
@@ -534,14 +513,7 @@ describe("isolated auto-learn capture", () => {
 				sourceAgent,
 				[learnTool, manageSkillTool],
 			);
-			const env = "PI_OPENROUTER_RESPONSES";
-			const previous = Bun.env[env];
-			if (api === "openrouter") Bun.env[env] = "1";
-			try {
-				await runCapture("Record the lesson");
-			} finally {
-				if (api === "openrouter") restoreEnvValue(env, previous);
-			}
+			await runCapture("Record the lesson");
 			expect(requests).toHaveLength(2);
 			const [first, second] = requests;
 			expect(second.input.slice(0, first.input.length)).toEqual(first.input);
@@ -568,64 +540,6 @@ describe("isolated auto-learn capture", () => {
 			expect(sourceAgent.state.messages).toEqual(original);
 		});
 	}
-
-	it("advertises the primary tools and sends full Google context without the primary anchor", async () => {
-		const model = googleInteractionsModel();
-		const primaryAssistant = storedAssistant("primary-interaction");
-		const sourceProviderState = new Map<string, ProviderSessionState>();
-		const sourceAgent = source(model, [readTool, manageSkillTool], { providerSessionState: sourceProviderState }, [
-			{ role: "user", content: "Earlier task", timestamp: 1 },
-			primaryAssistant,
-		]);
-		const queuedUserMessage: AgentMessage = {
-			role: "user",
-			content: "Concurrent user correction",
-			timestamp: 3,
-		};
-		sourceAgent.steer(queuedUserMessage);
-		let primaryEvents = 0;
-		sourceAgent.subscribe(() => primaryEvents++);
-
-		let requestBody = "";
-		const fetchMock: FetchImpl = async (_input, init) => {
-			requestBody = String(init?.body ?? "");
-			return interactionsResponse();
-		};
-		Object.assign(fetchMock, { preconnect: fetch.preconnect });
-		let captureOptions: AgentOptions | undefined;
-		const runCapture = captureRunner(
-			(_model, context, options) =>
-				streamGoogle(model, context, { ...options, apiKey: "test-key", fetch: fetchMock }),
-			sourceAgent,
-			[manageSkillTool],
-			{
-				onCreate: options => {
-					captureOptions = options;
-				},
-			},
-		);
-		await runCapture("Automated capture prompt");
-
-		expect(captureOptions?.sessionId).not.toBe(sourceAgent.sessionId);
-		expect(captureOptions?.providerSessionState).not.toBe(sourceProviderState);
-		expect(captureOptions?.providerSessionState?.size).toBe(0);
-		const detached = captureOptions?.initialState?.messages?.find(message => message.role === "assistant");
-		expect(detached?.responseId).toBeUndefined();
-		expect(detached?.providerPayload).toBeUndefined();
-		expect(requestBody).not.toContain("previous_interaction_id");
-		expect(requestBody).toContain("Earlier task");
-		expect(requestBody).toContain("Automated capture prompt");
-		expect(requestBody).toContain("manage_skill");
-		expect(requestBody).not.toContain('"name":"learn"');
-		expect(requestBody).toContain('"name":"read"');
-		expect(sourceAgent.state.messages).toHaveLength(2);
-		const sourceAssistant = sourceAgent.state.messages.find(
-			(message): message is AssistantMessage => message.role === "assistant",
-		);
-		expect(sourceAssistant?.responseId).toBe("primary-interaction");
-		expect(sourceAgent.peekSteeringQueue()).toEqual([queuedUserMessage]);
-		expect(primaryEvents).toBe(0);
-	});
 
 	it("keeps source credentials and account metadata while using a fresh transport session", async () => {
 		const captureMock = createMockModel({
@@ -666,7 +580,7 @@ describe("isolated auto-learn capture", () => {
 	});
 
 	it("aborts a blocked detached capture and closes its provider state", async () => {
-		const model = googleInteractionsModel();
+		const model = captureModel();
 		const sourceAgent = source(model, [manageSkillTool]);
 		const streamStarted = Promise.withResolvers<void>();
 		const captureMock = createMockModel({

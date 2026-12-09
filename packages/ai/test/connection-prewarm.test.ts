@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { buildAnthropicClientOptions } from "@oh-my-pi/pi-ai/providers/anthropic";
-import { resolveAnthropicPrewarmTarget } from "@oh-my-pi/pi-ai/providers/anthropic-http-options";
 import { prewarmModelConnection, resetConnectionPrewarmForTesting } from "@oh-my-pi/pi-ai/providers/connection-prewarm";
 import type { FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { resetDispatchOriginsForTesting, transportFetch } from "@oh-my-pi/pi-ai/utils/transport-fetch";
 import type { Api } from "@oh-my-pi/pi-catalog/types";
-import { withEnv, withOfficialAnthropicEndpoint } from "./helpers";
+import { withOfficialAnthropicEndpoint } from "./helpers";
 import { testModel } from "./helpers/uai7";
 
 function model<TApi extends Api>(provider: string, api: TApi, baseUrl: string): Model<TApi> {
@@ -96,31 +95,11 @@ describe("prewarmModelConnection", () => {
 		const overridden = model("openai", "openai-responses", "https://gateway.internal.example/v1");
 		await dispatch(overridden, "https://gateway.internal.example/v1/responses");
 		await prewarmModelConnection(overridden, { fetch });
-		// Bundled xAI row rerouted at dispatch (XAI_BASE_URL).
-		const rerouted = model("xai", "openai-completions", "https://api.x.ai/v1");
-		await dispatch(rerouted, "https://xai-proxy.example/v1/chat/completions");
+		// Bundled Copilot row rerouted at dispatch.
+		const rerouted = model("github-copilot", "openai-completions", "https://api.githubcopilot.com");
+		await dispatch(rerouted, "https://copilot-proxy.example/chat/completions");
 		await prewarmModelConnection(rerouted, { fetch });
 		await prewarmModelConnection(model("anthropic", "anthropic-messages", "https://opencode.ai/zen"), { fetch });
-		await withEnv({ ANTHROPIC_BASE_URL: "https://llm-gateway.corp.example" }, () =>
-			prewarmModelConnection(ANTHROPIC, { fetch }),
-		);
-
-		expect(calls).toHaveLength(0);
-	});
-
-	it("settles quietly when resolving Anthropic's TLS options throws", async () => {
-		const { calls, fetch } = captureFetch();
-		await withEnv(
-			{
-				CLAUDE_CODE_USE_FOUNDRY: "1",
-				FOUNDRY_BASE_URL: undefined,
-				CLAUDE_CODE_CLIENT_CERT: "/nonexistent/client.pem",
-			},
-			async () => {
-				expect(() => resolveAnthropicPrewarmTarget(ANTHROPIC)).toThrow();
-				await expect(prewarmModelConnection(ANTHROPIC, { fetch })).resolves.toBeUndefined();
-			},
-		);
 
 		expect(calls).toHaveLength(0);
 	});

@@ -9,7 +9,6 @@ import {
 	isUnexpectedStopCandidate,
 } from "@oh-my-pi/pi-coding-agent/session/unexpected-stop-classifier";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
-import { asGlobalFetch } from "./helpers/fetch-mock";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -52,7 +51,7 @@ describe("isUnexpectedStopCandidate", () => {
 
 describe("classifyUnexpectedStop", () => {
 	it("uses a reasoning-safe online classifier budget when the catalog disables reasoning", async () => {
-		const baseModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const baseModel = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!baseModel) throw new Error("Expected bundled Claude Sonnet 4.5 model");
 		const model = { ...baseModel, reasoning: false };
 		const settings = Settings.isolated({ modelRoles: { judge: `${model.provider}/${model.id}` } });
@@ -80,55 +79,6 @@ describe("classifyUnexpectedStop", () => {
 		// effort) still satisfies `max_tokens > thinking.budget_tokens` (issue #8610).
 		expect(options?.disableReasoning).toBe(true);
 		expect(options?.maxTokens).toBeGreaterThan(1024);
-	});
-
-	it("uses the selected TypeSafe judge and thresholds the yes-probability", async () => {
-		const jev = {
-			id: "jev-preview",
-			name: "JEV Preview",
-			api: "typesafe",
-			provider: "typesafe",
-			baseUrl: "https://judge.example.test/",
-			kind: "judge",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 128_000,
-			maxTokens: 4096,
-		} as Model<Api>;
-		const settings = Settings.isolated({ modelRoles: { judge: "typesafe/jev-preview" } });
-		const registry = makeRegistry([jev], { typesafe: "ts-key" });
-		const completeSimpleMock = vi.spyOn(ai, "completeSimple");
-		const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
-			asGlobalFetch(async (url, init) => {
-				expect(String(url)).toBe("https://judge.example.test/v1/systemone");
-				const body = JSON.parse(String(init?.body)) as {
-					model: string;
-					questions: Record<string, { type: string }>;
-				};
-				expect(body.model).toBe("jev-preview");
-				expect(body.questions.stopped.type).toBe("noul");
-				expect(new Headers(init?.headers).get("authorization")).toBe("Bearer ts-key");
-				return Response.json({
-					model: "jev-latest",
-					answers: { stopped: { type: "noul", noul: 0.31 } },
-					usage: { input_tokens: 10, output_tokens: 1 },
-				});
-			}),
-		);
-
-		const result = await classifyUnexpectedStop(
-			{ message: "Let me run the tests next." },
-			{
-				settings,
-				registry,
-				sessionId: "session-1",
-			},
-		);
-
-		expect(result).toBe(false);
-		expect(fetchMock).toHaveBeenCalledTimes(1);
-		expect(completeSimpleMock).not.toHaveBeenCalled();
 	});
 
 	it("returns undefined instead of throwing when every judge fails", async () => {

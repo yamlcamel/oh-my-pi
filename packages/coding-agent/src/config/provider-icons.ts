@@ -136,10 +136,6 @@ export const TERN_LOGOS: readonly string[] = [
 	"lm-studio",
 	"llama-cpp",
 	"vllm",
-	"exa",
-	"tavily",
-	"kagi",
-	"parallel",
 ];
 
 /**

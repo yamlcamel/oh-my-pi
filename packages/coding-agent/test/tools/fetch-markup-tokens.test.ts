@@ -44,7 +44,7 @@ const RULED_PAGE = `<!doctype html><html><body>
 </body></html>`;
 
 describe("read URL: local rendering keeps only the head metadata a reader uses", () => {
-	async function readPage(html: string, jinaResponse?: () => Response) {
+	async function readPage(html: string) {
 		const url = "https://example.com/page";
 		const readerCalls: string[] = [];
 		const cwd = process.cwd();
@@ -56,16 +56,11 @@ describe("read URL: local rendering keeps only the head metadata a reader uses",
 				id: "test",
 				path: path.join(artifactsDir, `test.log`),
 			}),
-			settings: Settings.isolated({
-				"fetch.enabled": true,
-				"providers.fetch": jinaResponse ? "jina" : "local",
-				"providers.webKeyless": true,
-			}),
+			settings: Settings.isolated({ "fetch.enabled": true }),
 			fetch: mockFetch(input => {
 				const target = String(input);
 				if (target === url) return new Response(html, { headers: { "content-type": "text/html" } });
 				if (new URL(target).origin !== new URL(url).origin) readerCalls.push(target);
-				if (target.startsWith("https://r.jina.ai/") && jinaResponse) return jinaResponse();
 				return new Response(null, { status: 404 });
 			}),
 		});
@@ -124,14 +119,5 @@ describe("read URL: local rendering keeps only the head metadata a reader uses",
 
 		expect(text).toContain("meta-viewport: KEPT_AS_BODY_TEXT");
 		expect(text).not.toMatch(/\n---\n(?:title|description|author|published|canonical):/);
-	});
-
-	it("leaves another reader's output as it came", async () => {
-		const markdown = `---\nlicense: Do not redistribute\nmeta-og:title: Example\n---\n\n# Example\n\n${PROSE}`;
-		const { text, method } = await readPage(DOCS_PAGE, () => new Response(`Markdown Content:\n${markdown}`));
-
-		expect(method).toBe("jina");
-		// Every read is finalized, which trims the trailing space PROSE ends with.
-		expect(text).toContain(markdown.trimEnd());
 	});
 });

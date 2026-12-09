@@ -2,17 +2,21 @@ import { describe, expect, it } from "bun:test";
 import { type OpenAICompletionsOptions, streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
 import type { AssistantMessage, Context, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai/types";
-import { resolveModelPolicy } from "@oh-my-pi/pi-catalog/compat/resolve";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { assistantMessage, deltaStream, recordingFetch, toolResult, userContext } from "./helpers/tai8";
 
-const responsesModel = getBundledModel<"openai-responses">("openai", "gpt-5.6");
-const { compat: _compat, remoteCompaction: _remote, ...spec } = responsesModel;
-const model: Model<"openai-completions"> = {
-	...spec,
+const model: Model<"openai-completions"> = buildModel({
+	id: "gpt-5.6",
+	name: "GPT-5.6",
 	api: "openai-completions",
-	compat: resolveModelPolicy({ ...spec, api: "openai-completions" }).compat,
-};
+	provider: "openai",
+	baseUrl: "https://api.openai.com/v1",
+	reasoning: true,
+	input: ["text", "image"],
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	contextWindow: 400_000,
+	maxTokens: 128_000,
+});
 
 async function send(
 	context: Context,

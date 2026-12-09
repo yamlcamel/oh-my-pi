@@ -136,7 +136,7 @@ describe("AgentSession per-turn prune persistence", () => {
 	/** Advisor enabled; `reviewedTurn` runs a real primary turn (advisor delta + prune pass). */
 	function advisorSetup() {
 		const harness = setup();
-		harness.session.settings.setModelRole("advisor", "anthropic/claude-sonnet-4-5");
+		harness.session.settings.setModelRole("advisor", "github-copilot/claude-sonnet-4.5");
 		expect(harness.session.setAdvisorEnabled(true)).toBe(true);
 		const reviewedTurn = async (text: string) => {
 			await harness.session.agent.prompt(text);

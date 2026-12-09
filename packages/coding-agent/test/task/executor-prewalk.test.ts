@@ -37,8 +37,8 @@ import {
 	yieldingSession,
 } from "../helpers/ucodingagen9";
 
-const primary = bundledModel("anthropic", "claude-sonnet-4-5");
-const target = bundledModel("anthropic", "claude-sonnet-4-6");
+const primary = bundledModel("github-copilot", "claude-sonnet-4.5");
+const target = bundledModel("github-copilot", "claude-sonnet-4.6");
 const P = selectorOf(primary);
 const T = selectorOf(target);
 
@@ -320,25 +320,23 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 		restrictToolNames?: boolean;
 		/** `models.noJudge`: the judge must share the subagent's provider. */
 		noJudge?: boolean;
-		/** Start on OpenRouter and use its native judge instead of TypeSafe. */
-		openRouter?: boolean;
 		smol?: string;
 	}
 
 	function autoSpawn(options: FixtureOptions) {
 		authStorage = createInMemoryAuthStorage();
-		const judgeProvider = options.openRouter ? "openrouter" : "typesafe";
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		const judgeProvider = "typesafe";
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		if (options.judge !== false) authStorage.keys.setRuntime(judgeProvider, "judge-key");
 		// Only the credentials set here exist: ambient provider keys must neither conjure a judge nor a fallback.
-		const credentialed = options.judge === false ? ["anthropic"] : ["anthropic", judgeProvider];
+		const credentialed = options.judge === false ? ["github-copilot"] : ["github-copilot", judgeProvider];
 		const source = authStorage.keys.source.bind(authStorage.keys);
 		vi.spyOn(authStorage.keys, "source").mockImplementation((provider, sourceOptions) =>
 			credentialed.includes(provider) ? source(provider, sourceOptions) : undefined,
 		);
 		const settings = Settings.isolated({
 			modelRoles: {
-				judge: options.openRouter ? "openrouter/~typesafe/jev-latest" : "typesafe/jev-1.14.0",
+				judge: "typesafe/jev-1.14.0",
 				...(options.smol ? { smol: options.smol } : {}),
 			},
 			...(options.autoTarget ? { "prewalk.autoTarget": options.autoTarget } : {}),
@@ -357,40 +355,13 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 				settings,
 				modelRegistry: new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml")),
 				restrictToolNames: options.restrictToolNames,
-				agent: { ...taskAgent, model: [options.openRouter ? "openrouter/anthropic/claude-sonnet-4.6" : P] },
+				agent: { ...taskAgent, model: [P] },
 			},
 			fake,
 		);
 	}
 
-	it("arms the judge-chosen prewalk and forwards the prewalk.autoTarget model", async () => {
-		const judged = stubJudge([PREWALK]);
-
-		const { result, forwarded, fake } = await autoSpawn({ auto: { task: "on" }, autoTarget: T });
-
-		expect(result.exitCode).toBe(0);
-		expect(forwarded?.prewalk?.target).toMatchObject({ id: target.id, provider: target.provider });
-		expect(judged).toHaveLength(1);
-		expect(judged[0]?.request).toContain("trace the sync engine");
-		expect(judged[0]?.previous_request).toBeUndefined();
-		expect(fake.session.getActiveToolNames()).toContain("todo");
-	});
-
-	it("hands a subagent off to the default target under @initial, since a subagent has no planner switch to undo", async () => {
-		stubJudge([PREWALK]);
-
-		const { forwarded } = await autoSpawn({ auto: { task: "on" }, autoTarget: "@initial", smol: T });
-
-		expect(forwarded?.prewalk?.target.id).toBe(target.id);
-	});
-
 	it.each([
-		[
-			"under models.noJudge, judges a subagent on the judge's provider",
-			{ auto: { task: T }, noJudge: true, openRouter: true },
-			1,
-			true,
-		],
 		[
 			"under models.noJudge, never sends the assignment to another provider's judge",
 			{ auto: { task: T }, noJudge: true },

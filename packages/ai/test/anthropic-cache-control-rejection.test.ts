@@ -160,8 +160,11 @@ const longTurn = (fetch: FetchImpl, states: Map<string, ProviderSessionState>) =
 const clientTurn = (client: AnthropicMessagesClientLike, states?: Map<string, ProviderSessionState>) =>
 	turn({ client, providerSessionState: states });
 
+/** A model whose deployment maps the `priority` tier to fast mode. */
+const PRIORITY_FAST_MODEL = buildModel({ ...MODEL, compat: { firstPartyProvider: true } });
+
 const priorityTurn = (client: AnthropicMessagesClientLike, states: Map<string, ProviderSessionState>) =>
-	turn({ client, serviceTier: "priority", providerSessionState: states });
+	turn({ client, serviceTier: "priority", providerSessionState: states }, PRIORITY_FAST_MODEL);
 
 function transportAt(baseURL: string, fetch: FetchImpl, defaultHeaders?: Record<string, string>) {
 	return new AnthropicMessagesClient({ apiKey: "sk-ant-api-test", baseURL, fetch, defaultHeaders });

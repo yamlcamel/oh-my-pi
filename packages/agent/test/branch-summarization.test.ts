@@ -149,10 +149,10 @@ describe("branch summarization", () => {
 		expect(messages.some(m => m.role === "toolResult")).toBe(true);
 	});
 
-	// Contract: the summarizer receives the branch as plain text, so a Codex turn's native
+	// Contract: the summarizer receives the branch as plain text, so a Responses turn's native
 	// reasoning, charged at its reported tokens when the same model replays it, never takes
 	// up the selection budget.
-	const codex = getBundledModel("openai-codex", "gpt-6.1-sol");
+	const responsesModel = getBundledModel("github-copilot", "gpt-6.1-sol");
 	const reasoningItem = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "e".repeat(16_000) };
 	const conclusion = "BRANCH_CONCLUSION_5000: keep the retry loop.";
 	// Signed, and payload-only as `/shake thinking` leaves it.
@@ -169,12 +169,12 @@ describe("branch summarization", () => {
 		const base = createAssistantMessage(content);
 		const entries = chain({
 			...base,
-			api: codex.api,
-			provider: codex.provider,
-			model: codex.id,
+			api: responsesModel.api,
+			provider: responsesModel.provider,
+			model: responsesModel.id,
 			providerPayload: {
 				type: "openaiResponsesHistory",
-				provider: codex.provider,
+				provider: responsesModel.provider,
 				dt: true,
 				items: [
 					reasoningItem,
@@ -191,7 +191,7 @@ describe("branch summarization", () => {
 
 		// 1,000 tokens for the branch: room for the conclusion, not for the reasoning.
 		const summary = await summarize(entries, {
-			model: { ...codex, contextWindow: 2_000 },
+			model: { ...responsesModel, contextWindow: 2_000 },
 			reserveTokens: 1_000,
 			completeImpl,
 		});

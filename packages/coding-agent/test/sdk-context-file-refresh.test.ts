@@ -17,7 +17,7 @@ const prompt = (session: AgentSession) => session.systemPrompt.join("\n");
 describe("context-file prompt refresh", () => {
 	let kit: LeanSessionKit;
 	beforeEach(() => {
-		kit = new LeanSessionKit("omp-context-refresh-", { keys: ["openai"] });
+		kit = new LeanSessionKit("omp-context-refresh-", { keys: ["github-copilot"] });
 	});
 	afterEach(() => kit[Symbol.asyncDispose]());
 
@@ -37,7 +37,7 @@ describe("context-file prompt refresh", () => {
 		await Bun.write(kit.dir.join("AGENTS.md"), INITIAL_CONTEXT);
 		const settings = Settings.isolated({});
 		cfgAdvisorEnabled.set(settings, true);
-		settings.setModelRole("advisor", "openai/gpt-4o-mini");
+		settings.setModelRole("advisor", "github-copilot/gpt-4o");
 		const session = await start(settings);
 		const advisorPrompt = () => session.getAdvisorAgent()?.state.systemPrompt.join("\n") ?? "";
 		expect(session.isAdvisorActive()).toBe(true);

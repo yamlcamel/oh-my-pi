@@ -60,7 +60,7 @@ describe("BTW session boundaries", () => {
 		await Settings.init({ inMemory: true, cwd: directory.path() });
 		auth = await AuthStorage.create(path.join(directory.path(), "auth.db"));
 		const registry = new ModelRegistry(auth);
-		const model = registry.find("anthropic", "claude-sonnet-4-5");
+		const model = registry.find("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected bundled model");
 		manager = SessionManager.create(directory.path(), directory.path());
 		manager.appendMessage({ role: "user", content: "Source session", timestamp: Date.now() });

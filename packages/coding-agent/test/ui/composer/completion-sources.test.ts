@@ -219,7 +219,7 @@ describe("composer completion sources", () => {
 	});
 
 	test("refreshes model mentions when discovery supplies the first match and narrows effort rows synchronously", async () => {
-		const model = getTestModel("anthropic", candidate => getSupportedEfforts(candidate).length > 0);
+		const model = getTestModel("github-copilot", candidate => getSupportedEfforts(candidate).length > 0);
 		const selector = `${model.provider}/${model.id}`;
 		const discovery = Promise.withResolvers<void>();
 		let discovered = false;

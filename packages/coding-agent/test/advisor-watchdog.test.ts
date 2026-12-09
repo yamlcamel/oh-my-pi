@@ -22,12 +22,12 @@ describe("advisor watchdog prompt discovery", () => {
 		const watchdogContent = "Watchdog rule: Watch out for cheating on edits.";
 		fs.writeFileSync(path.join(cwd, "WATCHDOG.md"), watchdogContent, "utf8");
 		const settings = Settings.isolated({ "advisor.enabled": true });
-		settings.setModelRole("advisor", "openai/gpt-4o-mini");
+		settings.setModelRole("advisor", "github-copilot/gpt-4o");
 
 		const authStorage = createInMemoryAuthStorage();
 		let session: AgentSession | undefined;
 		try {
-			authStorage.keys.setRuntime("openai", "test-key");
+			authStorage.keys.setRuntime("github-copilot", "test-key");
 			const modelRegistry = new ModelRegistry(authStorage, tempDir.join("models.yml"));
 			const sessionManager = SessionManager.inMemory(cwd);
 			const result = await createAgentSession({
@@ -37,7 +37,7 @@ describe("advisor watchdog prompt discovery", () => {
 				authStorage,
 				modelRegistry,
 				settings,
-				model: getBundledModel("openai", "gpt-4o-mini"),
+				model: getBundledModel("github-copilot", "gpt-4o"),
 				disableExtensionDiscovery: true,
 				skills: [],
 				contextFiles: [],

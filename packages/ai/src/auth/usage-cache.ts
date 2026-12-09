@@ -3,7 +3,6 @@ import type { AuthCredential, OAuthCredential } from "./types";
 import type { CredentialPool } from "./pool";
 import type { Provider } from "../types";
 import type { UsageCredential, UsageProvider, UsageReport } from "../usage";
-import { DEFAULT_CLAUDE_API_BASE_URL, normalizeClaudeApiBaseUrl } from "../usage/claude-api";
 import { isRecord } from "../utils";
 
 const USAGE_CACHE_PREFIX = "usage_cache:";
@@ -121,7 +120,6 @@ export function buildUsageCredential(credential: AuthCredential): UsageCredentia
 		orgName: credential.orgName,
 		enterpriseUrl: credential.enterpriseUrl,
 		apiEndpoint: credential.apiEndpoint,
-		kiroProfileArn: credential.kiroProfileArn,
 		region: credential.region,
 		inferenceRegion: credential.inferenceRegion,
 		activeOrganizationId: credential.activeOrganizationId,
@@ -269,14 +267,8 @@ export class UsageCache {
 		return true;
 	}
 
-	/**
-	 * Claude serves usage from its API root, so `/v1` and `/api/oauth` base URLs share one report.
-	 * The default root keeps the `default` key reports were cached under before this normalization.
-	 */
 	#reportBaseUrl(request: Pick<UsageRequestDescriptor, "provider" | "baseUrl">): string {
-		if (request.provider !== "anthropic") return request.baseUrl?.trim().replace(/\/+$/, "") || "default";
-		const root = normalizeClaudeApiBaseUrl(request.baseUrl);
-		return root === DEFAULT_CLAUDE_API_BASE_URL ? "default" : root;
+		return request.baseUrl?.trim().replace(/\/+$/, "") || "default";
 	}
 
 	/** Endpoint-wide 429 cooldown: the usage endpoint limits per source IP, not per account. */

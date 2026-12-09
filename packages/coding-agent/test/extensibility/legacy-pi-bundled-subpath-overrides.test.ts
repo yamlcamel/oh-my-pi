@@ -104,7 +104,7 @@ export const observed = [mod.piEscapeRegexLiteral("a.b*c"), mod.piJoinPath("src"
 			keys: ["@oh-my-pi/pi-catalog", "@oh-my-pi/pi-catalog/provider-models"],
 			source: `const catalog = ${loader("@oh-my-pi/pi-catalog")};
 const providers = ${loader("@oh-my-pi/pi-catalog/provider-models")};
-const result = await catalog.createModelManager(providers.anthropicModelManagerOptions()).refresh("offline");
+const result = await catalog.createModelManager(providers.githubCopilotModelManagerOptions()).refresh("offline");
 export const observed = result.models.some(model => model.id === "claude-fable-5");`,
 			expected: true,
 		},
@@ -139,11 +139,10 @@ export const observed = [ui.isUiNode(runtime.jsx("text", { text: "x" })), typeof
 	it.each([
 		"@oh-my-pi/pi-ai/oauth",
 		// Wildcard exports expand to concrete on-disk targets (#3442 follow-up).
-		"@oh-my-pi/pi-ai/oauth/anthropic",
-		"@oh-my-pi/pi-ai/oauth/openai-codex",
-		"@oh-my-pi/pi-coding-agent/web/search/providers/xai",
-		"@oh-my-pi/pi-coding-agent/web/search/providers/tinyfish",
-		"@oh-my-pi/pi-coding-agent/web/search/providers/firecrawl",
+		"@oh-my-pi/pi-ai/oauth/github-copilot",
+		"@oh-my-pi/pi-ai/oauth/cursor",
+		"@oh-my-pi/pi-coding-agent/web/search/providers/anthropic",
+		"@oh-my-pi/pi-coding-agent/web/search/providers/openai",
 		"@oh-my-pi/pi-coding-agent/registry/agent-registry",
 		// `*` matches across `/`; a real extension (`quota-hud.ts`) broke on this nested key.
 		"@oh-my-pi/pi-coding-agent/slash-commands/helpers/active-oauth-account",

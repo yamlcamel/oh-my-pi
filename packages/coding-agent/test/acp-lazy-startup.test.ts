@@ -25,7 +25,7 @@ import { type Client, ClientSideConnection, ndJsonStream, type SessionNotificati
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const STOP = "stop test ACP mode";
-const OPENROUTER = "openrouter/z-ai/glm-4.7";
+const LAUNCH = "cursor/gpt-5.5";
 const BASE_ARGS: Args = {
 	messages: [],
 	fileArgs: [],
@@ -41,7 +41,7 @@ const TEST_MODEL: Model = buildModel({
 	id: "claude-sonnet-4-20250514",
 	name: "Claude Sonnet",
 	api: "anthropic-messages",
-	provider: "anthropic",
+	provider: "github-copilot",
 	baseUrl: "https://example.invalid",
 	reasoning: true,
 	input: ["text", "image"],
@@ -326,21 +326,21 @@ describe("ACP lazy startup", () => {
 	});
 
 	it.each([false, true])("uses the workspace scope unless --models is explicit (%s)", async explicit => {
-		const workspaceSelector = "openrouter/deepseek/deepseek-chat";
-		await using acp = await acpLaunch(OPENROUTER, {
-			openrouter: "test-key",
-			...(explicit ? {} : { anthropic: "other-provider-key" }),
+		const workspaceSelector = "cursor/gemini-2.5-flash";
+		await using acp = await acpLaunch(LAUNCH, {
+			cursor: "test-key",
+			...(explicit ? {} : { "github-copilot": "other-provider-key" }),
 		});
 		const workspace = await acp.workspace(workspaceSelector);
-		const rawArgs = explicit ? ["--models", OPENROUTER] : ["--api-key", "workspace-cli-key"];
+		const rawArgs = explicit ? ["--models", LAUNCH] : ["--api-key", "workspace-cli-key"];
 		await expect(
 			acp.run(rawArgs, {
 				createAgentSession: async options => acp.fake(workspace, options),
 				runAcpMode: async createSession => {
 					if (!explicit) {
-						const other = await acp.workspace("anthropic/claude-sonnet-4-5");
-						await expect(createSession(other)).rejects.toThrow("bound to openrouter, not anthropic");
-						expect(await acp.authStorage.keys.get("anthropic")).toBe("other-provider-key");
+						const other = await acp.workspace("github-copilot/claude-sonnet-4.5");
+						await expect(createSession(other)).rejects.toThrow("bound to cursor, not github-copilot");
+						expect(await acp.authStorage.keys.get("github-copilot")).toBe("other-provider-key");
 					}
 					await createSession(workspace);
 					throw new Error(STOP);
@@ -349,28 +349,28 @@ describe("ACP lazy startup", () => {
 		).rejects.toThrow(STOP);
 		const created = acp.sessions[0];
 		if (!created?.model) throw new Error("Expected ACP startup model");
-		const selector = explicit ? OPENROUTER : workspaceSelector;
+		const selector = explicit ? LAUNCH : workspaceSelector;
 		expect(formatModelString(created.model)).toBe(selector);
 		if (!explicit) expect(await acp.authStorage.keys.get(created.model.provider)).toBe("workspace-cli-key");
 		const scoped = () => created.scopedModels.map(entry => formatModelString(entry.model));
 		expect(scoped()).toEqual([selector]);
 
-		cfgEnabledModels.override(created.settings, explicit ? [] : [OPENROUTER]);
+		cfgEnabledModels.override(created.settings, explicit ? [] : [LAUNCH]);
 		const tick = Promise.withResolvers<void>();
 		setImmediate(tick.resolve);
 		await tick.promise;
-		expect(scoped()).toEqual([OPENROUTER]);
+		expect(scoped()).toEqual([LAUNCH]);
 	});
 
 	it.each([
 		[":high", "high"],
 		["", "low"],
 	])("seeds a workspace session's thinking level only when --model%s sets none", async (suffix, expected) => {
-		await using acp = await acpLaunch(undefined, { openrouter: "test-key" });
-		const workspace = await acp.workspace(`${OPENROUTER}:low`);
+		await using acp = await acpLaunch(undefined, { cursor: "test-key" });
+		const workspace = await acp.workspace(`${LAUNCH}:low`);
 		let thinkingLevel: string | undefined;
 		await expect(
-			acp.run(["--model", `${OPENROUTER}${suffix}`], {
+			acp.run(["--model", `${LAUNCH}${suffix}`], {
 				createAgentSession: async options => {
 					thinkingLevel = options?.thinkingLevel;
 					return acp.fake(workspace);
@@ -385,27 +385,27 @@ describe("ACP lazy startup", () => {
 	});
 
 	it("binds --api-key to the launch scope provider without a stored credential", async () => {
-		await using acp = await acpLaunch(OPENROUTER, { anthropic: "own-anthropic-key" });
-		const other = await acp.workspace("anthropic/claude-sonnet-4-5");
-		const match = await acp.workspace(OPENROUTER);
+		await using acp = await acpLaunch(LAUNCH, { "github-copilot": "own-copilot-key" });
+		const other = await acp.workspace("github-copilot/claude-sonnet-4.5");
+		const match = await acp.workspace(LAUNCH);
 		await expect(
 			acp.run(["--api-key", "fake-launch-key"], {
 				createAgentSession: async options => acp.fake(match, { model: options?.model }),
 				runAcpMode: async createSession => {
-					await expect(createSession(other)).rejects.toThrow("bound to openrouter, not anthropic");
-					expect(await acp.authStorage.keys.get("anthropic")).toBe("own-anthropic-key");
+					await expect(createSession(other)).rejects.toThrow("bound to cursor, not github-copilot");
+					expect(await acp.authStorage.keys.get("github-copilot")).toBe("own-copilot-key");
 					await createSession(match);
 					throw new Error(STOP);
 				},
 			}),
 		).rejects.toThrow(STOP);
 		const model = acp.sessions[0]?.model;
-		expect(model && formatModelString(model)).toBe(OPENROUTER);
-		expect(await acp.authStorage.keys.get("openrouter")).toBe("fake-launch-key");
+		expect(model && formatModelString(model)).toBe(LAUNCH);
+		expect(await acp.authStorage.keys.get("cursor")).toBe("fake-launch-key");
 	});
 
 	it("opens a workspace without a scope on its own default once --api-key is bound", async () => {
-		await using acp = await acpLaunch(OPENROUTER, { anthropic: "own-anthropic-key" });
+		await using acp = await acpLaunch(LAUNCH, { "github-copilot": "own-copilot-key" });
 		const plain = await acp.workspace();
 		// Stands in for the SDK's own default-role resolution in a workspace without a startup model.
 		let workspaceDefault: Model | undefined;
@@ -414,8 +414,8 @@ describe("ACP lazy startup", () => {
 				createAgentSession: async options => acp.fake(plain, { model: options?.model ?? workspaceDefault }),
 				runAcpMode: async createSession => {
 					workspaceDefault = TEST_MODEL;
-					await expect(createSession(plain)).rejects.toThrow("bound to openrouter, not anthropic");
-					workspaceDefault = getBundledModel("openrouter", "z-ai/glm-4.7");
+					await expect(createSession(plain)).rejects.toThrow("bound to cursor, not github-copilot");
+					workspaceDefault = getBundledModel("cursor", "gpt-5.5");
 					await createSession(plain);
 					throw new Error(STOP);
 				},
@@ -423,14 +423,14 @@ describe("ACP lazy startup", () => {
 		).rejects.toThrow(STOP);
 		expect(acp.sessions.map(session => session.disposed)).toEqual([true, false]);
 		const model = acp.sessions[1]?.model;
-		expect(model && formatModelString(model)).toBe(OPENROUTER);
-		expect(await acp.authStorage.keys.get("openrouter")).toBe("fake-launch-key");
-		expect(await acp.authStorage.keys.get("anthropic")).toBe("own-anthropic-key");
+		expect(model && formatModelString(model)).toBe(LAUNCH);
+		expect(await acp.authStorage.keys.get("cursor")).toBe("fake-launch-key");
+		expect(await acp.authStorage.keys.get("github-copilot")).toBe("own-copilot-key");
 	});
 
 	it("refuses --api-key at launch when neither a model nor the launch scope names its provider", async () => {
-		await using acp = await acpLaunch(undefined, { openrouter: "own-openrouter-key" });
-		const workspace = await acp.workspace(OPENROUTER);
+		await using acp = await acpLaunch(undefined, { cursor: "own-cursor-key" });
+		const workspace = await acp.workspace(LAUNCH);
 		const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
 			throw new Error(`exit ${code}`);
 		}) as typeof process.exit);
@@ -451,7 +451,7 @@ describe("ACP lazy startup", () => {
 			).rejects.toThrow("exit 1");
 			expect(stderr.mock.calls.map(call => String(call[0])).join("")).toContain("--api-key requires a model");
 			expect(opened).toBe(false);
-			expect(await acp.authStorage.keys.get("openrouter")).toBe("own-openrouter-key");
+			expect(await acp.authStorage.keys.get("cursor")).toBe("own-cursor-key");
 		} finally {
 			exit.mockRestore();
 			stderr.mockRestore();

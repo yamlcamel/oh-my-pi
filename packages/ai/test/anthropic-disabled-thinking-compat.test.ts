@@ -5,19 +5,10 @@ import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { assistantMessage, testModel, toolResultMessage } from "./helpers/uai2";
 
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
-const CF_BASE = "https://gateway.ai.cloudflare.com/v1/account-id/my-gateway/anthropic";
-
-type Provider = "anthropic" | "cloudflare-ai-gateway" | "google-vertex";
-
 /** Rule-only compat axes layer onto the resolved compat, as a KDL route rule would. */
-function model(
-	id: string,
-	compat: AnthropicCompat = {},
-	provider: Provider = "anthropic",
-): Model<"anthropic-messages"> {
-	const baseUrl = provider === "anthropic" ? "https://api.anthropic.com" : CF_BASE;
-	const built = testModel("anthropic-messages", provider, id, {
-		baseUrl,
+function model(id: string, compat: AnthropicCompat = {}): Model<"anthropic-messages"> {
+	const built = testModel("anthropic-messages", "anthropic", id, {
+		baseUrl: "https://api.anthropic.com",
 		contextWindow: 1_000_000,
 		maxTokens: 128_000,
 	});
@@ -103,13 +94,26 @@ describe("Anthropic disabled-thinking compat", () => {
 });
 
 describe("Anthropic thinking-binding beta follows block_binding", () => {
+	const ADAPTIVE = {
+		mode: "anthropic-adaptive",
+		efforts: [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh, Effort.Max],
+	} as const;
+	const CONTROLS = {
+		supportsMidConversationToolChanges: true,
+		supportsThinkingBindingControls: true,
+		supportsPerMessageEffort: true,
+	} satisfies AnthropicCompat;
 	it.each([
-		["anthropic", "claude-haiku-5-5"],
-		["cloudflare-ai-gateway", "claude-haiku-5-5"],
-		["anthropic", "claude-sonnet-5-5"],
-		["cloudflare-ai-gateway", "claude-sonnet-5-5"],
-	] as const)("%s %s Off, then Off after an xhigh turn", async (provider, id) => {
-		const target = model(id, {}, provider);
+		["claude-haiku-5-5", { ...CONTROLS, disabledThinking: "disabled" }],
+		["claude-sonnet-5-5", { ...CONTROLS, supportsBetweenToolsThinking: true }],
+	] as const)("%s Off, then Off after an xhigh turn", async (id, compat) => {
+		const built = testModel("anthropic-messages", "anthropic", id, {
+			baseUrl: "https://api.anthropic.com",
+			contextWindow: 1_000_000,
+			maxTokens: 128_000,
+			thinking: ADAPTIVE,
+		});
+		const target: Model<"anthropic-messages"> = { ...built, compat: { ...built.compat, ...compat } };
 		const haiku = id === "claude-haiku-5-5";
 		const off = await request(target, hello("q0"));
 		expect(off.body.thinking).toEqual({ type: haiku ? "disabled" : "between_tools" });

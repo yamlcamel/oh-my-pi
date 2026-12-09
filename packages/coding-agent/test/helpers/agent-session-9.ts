@@ -35,8 +35,8 @@ export const ZERO_USAGE = {
 
 /** The bundled Claude Sonnet 4.5 model most session tests run on. */
 export function sonnet(): Model {
-	const model = getBundledModel("anthropic", "claude-sonnet-4-5");
-	if (!model) throw new Error("Expected bundled claude-sonnet-4-5");
+	const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
+	if (!model) throw new Error("Expected bundled claude-sonnet-4.5");
 	return model;
 }
 
@@ -96,7 +96,7 @@ export interface CreatedSession {
  * Per-test AgentSession scaffolding: a lazy temp dir, in-memory auth seeded with
  * runtime `keys`, a model registry, and disposal of every created session.
  */
-export function useSessionHarness(keys: Record<string, string> = { anthropic: "test-key" }) {
+export function useSessionHarness(keys: Record<string, string> = { "github-copilot": "test-key" }) {
 	let dir: TempDir | undefined;
 	let auth: AuthStorage | undefined;
 	let registry: ModelRegistry | undefined;

@@ -1,4 +1,4 @@
-/** Voices Codex-backed realtime sessions accept, offered as `live.voice` suggestions. */
+/** Voices realtime sessions commonly accept, offered as `live.voice` suggestions. */
 export const LIVE_VOICE_OPTIONS = [
 	{ value: "arbor", label: "Arbor" },
 	{ value: "aube", label: "Aube" },

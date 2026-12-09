@@ -21,7 +21,7 @@ import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage, createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
 const SUMMARY = "MID-RUN-COMPACTED";
-const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 if (!model) throw new Error("Expected claude-sonnet-4-5 model to exist");
 
 type HookEvent = { type: string; message?: AgentMessage };
@@ -90,7 +90,7 @@ describe("AgentSession mid-run threshold compaction", () => {
 	beforeAll(() => {
 		tempDir = TempDir.createSync("pi-agent-goal-midrun-compaction-");
 		authStorage = createInMemoryAuthStorage();
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		modelRegistry = new ModelRegistry(authStorage);
 	});
 

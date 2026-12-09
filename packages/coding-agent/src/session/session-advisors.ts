@@ -29,7 +29,6 @@ import {
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type {
 	AssistantMessage,
-	CodexCompactionContext,
 	Judge,
 	Context,
 	Message,
@@ -148,9 +147,7 @@ import {
 } from "../advisor/settings";
 import { cfgCompaction, cfgContextPromotionEnabled } from "./context-settings";
 import { resolveModelCompactionSettings } from "./model-compaction-threshold";
-import { cfgProvidersOpenaiCodexDaybreak, cfgRetry, cfgTextVerbosity, cfgTierAdvisor } from "./settings";
-
-const ADVISOR_CODEX_SSE_MAX_ATTEMPTS = 1;
+import { cfgRetry, cfgTextVerbosity, cfgTierAdvisor } from "./settings";
 
 /**
  * Buffer added to a sibling credential's unblock deadline before the advisor
@@ -592,11 +589,6 @@ export interface SessionAdvisorsHost {
 	): RetryFallbackSelector[];
 	isRetryFallbackSelectorSuppressed(selector: RetryFallbackSelector): boolean;
 	noteRetryFallbackCooldown(currentSelector: string, retryAfterMs: number | undefined, errorMessage: string): void;
-	createCodexCompactionContext(options: {
-		trigger: CodexCompactionContext["trigger"];
-		reason: CodexCompactionContext["reason"];
-		phase: CodexCompactionContext["phase"];
-	}): CodexCompactionContext;
 	sessionId(): string;
 	/** Put an advisor's provider session under the primary session's account pools. */
 	restrictOAuthAccounts(providerSessionId: string): void;
@@ -1557,15 +1549,6 @@ export class SessionAdvisors {
 				// The advisor bills its own lane, whose ledger counts delivered replies only: an attempt
 				// a retry discards stays out of it rather than landing in the primary session's journal.
 				options.onDiscardedAttempt ??= () => {};
-				if (requestModel.api === "openai-codex-responses") {
-					return baseAdvisorStreamFn(requestModel, context, {
-						...options,
-						codexSseMaxAttempts: ADVISOR_CODEX_SSE_MAX_ATTEMPTS,
-					});
-				}
-				if (requestModel.api === "google-generative-ai" || requestModel.api === "google-vertex") {
-					return baseAdvisorStreamFn(requestModel, context, { ...options, acceptEmptyResponse: true });
-				}
 				return baseAdvisorStreamFn(requestModel, context, options);
 			};
 			const advisorAgent = new Agent({
@@ -2642,7 +2625,7 @@ export class SessionAdvisors {
 			}
 		}
 		const incomingTokens = agent.tokenizer.countMessage(incoming);
-		return this.#compactAdvisorContext(advisor, incomingTokens, agent.state.messages.length, "pre_turn", signal);
+		return this.#compactAdvisorContext(advisor, incomingTokens, agent.state.messages.length, signal);
 	}
 
 	/**
@@ -2674,7 +2657,7 @@ export class SessionAdvisors {
 		let attempted = false;
 		if (compact) {
 			try {
-				attempted = await this.#compactAdvisorContext(advisor, 0, reviewStart, "mid_turn", signal);
+				attempted = await this.#compactAdvisorContext(advisor, 0, reviewStart, signal);
 			} catch (error) {
 				if (signal.aborted) return { reviewStart, attempted: false, stop: false };
 				logger.warn("Advisor mid-review compaction failed", { advisor: advisor.name, error: String(error) });
@@ -2702,7 +2685,6 @@ export class SessionAdvisors {
 		advisor: ActiveAdvisor,
 		incomingTokens: number,
 		keepFrom: number,
-		phase: CodexCompactionContext["phase"],
 		signal: AbortSignal,
 	): Promise<boolean> {
 		const agent = advisor.agent;
@@ -2859,12 +2841,6 @@ export class SessionAdvisors {
 			usageOnly: true,
 		});
 
-		const codexCompaction = this.#host.createCodexCompactionContext({
-			trigger: "auto",
-			reason: "context_limit",
-			phase,
-		});
-
 		for (const candidate of candidates) {
 			const apiKey = await this.#host.modelRegistry.getApiKey(candidate, advisorProviderSessionId, { signal });
 			if (!apiKey) continue;
@@ -2913,8 +2889,6 @@ export class SessionAdvisors {
 						providerSessionState: this.#host.providerSessionState,
 						preferWebsockets: this.#host.preferWebsockets(candidate),
 						textVerbosity: cfgTextVerbosity.get(this.#host.settings),
-						codexAccessPrograms: cfgProvidersOpenaiCodexDaybreak.get(this.#host.settings),
-						codexCompaction,
 						// The default transport, wrapped so every provider attempt is journaled.
 						completeImpl: async (requestModel, requestContext, requestOptions) => {
 							const message = await completeSimple(requestModel, requestContext, requestOptions);

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as AIError from "@oh-my-pi/pi-ai/error";
-import * as BedrockProvider from "@oh-my-pi/pi-ai/providers/amazon-bedrock";
-import { setBedrockProviderModule, streamBedrock } from "@oh-my-pi/pi-ai/providers/register-builtins";
+import * as CursorProvider from "@oh-my-pi/pi-ai/providers/cursor";
+import { setCursorProviderModule, streamCursor } from "@oh-my-pi/pi-ai/providers/register-builtins";
 import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai/types";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -9,33 +9,22 @@ import { assistant } from "./helpers/uai5";
 
 // The transport override is process-global: put the built-in back so later files stream for real.
 afterEach(() => {
-	setBedrockProviderModule(BedrockProvider);
+	setCursorProviderModule(CursorProvider);
 	vi.useRealTimers();
 });
 
-async function drainMicrotasksUntil(predicate: () => boolean, errorMessage: string): Promise<void> {
-	for (let i = 0; i < 1000; i++) {
-		if (predicate()) return;
-		await Promise.resolve();
-	}
-	throw new Error(errorMessage);
-}
-
-function createModel(
-	overrides: { reasoning?: boolean; compat?: { streamIdleTimeoutMs?: number } } = {},
-): Model<"bedrock-converse-stream"> {
+function createModel(): Model<"cursor-agent"> {
 	return buildModel({
-		id: "mock-bedrock",
-		name: "Mock Bedrock",
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
+		id: "mock-cursor",
+		name: "Mock Cursor",
+		api: "cursor-agent",
+		provider: "cursor",
 		baseUrl: "https://example.invalid",
-		reasoning: overrides.reasoning ?? false,
+		reasoning: false,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 8192,
 		maxTokens: 2048,
-		compat: overrides.compat,
 	});
 }
 
@@ -44,17 +33,17 @@ const stallMessage = "Provider stream stalled while waiting for the next event";
 
 function message(text = "ok"): AssistantMessage {
 	return assistant([{ type: "text", text }], {
-		api: "bedrock-converse-stream",
-		provider: "amazon-bedrock",
-		model: "mock-bedrock",
+		api: "cursor-agent",
+		provider: "cursor",
+		model: "mock-cursor",
 	});
 }
 
 function stalledProvider(progress = true) {
 	const parked = Promise.withResolvers<void>();
 	let signal: AbortSignal | undefined;
-	setBedrockProviderModule({
-		streamBedrock: (_model, _context, options) => {
+	setCursorProviderModule({
+		streamCursor: (_model, _context, options) => {
 			signal = options.signal;
 			return {
 				async *[Symbol.asyncIterator]() {
@@ -87,60 +76,34 @@ describe("register-builtins lazy streams", () => {
 			const source = {
 				async *[Symbol.asyncIterator]() {
 					yield { type: "start", partial: message("partial") } as const;
-					if (throws) throw new Error("bedrock exploded");
+					if (throws) throw new Error("provider exploded");
 				},
 				result: async () => finalMessage,
 			} as unknown as AssistantMessageEventStream;
-			setBedrockProviderModule({ streamBedrock: () => source });
-			const result = await streamBedrock(createModel(), baseContext, {}).result();
+			setCursorProviderModule({ streamCursor: () => source });
+			const result = await streamCursor(createModel(), baseContext, {}).result();
 			if (throws) {
 				expect(result.stopReason).toBe("error");
-				expect(result.errorMessage).toContain("bedrock exploded");
+				expect(result.errorMessage).toContain("provider exploded");
 			} else expect(result).toEqual(finalMessage);
 		},
 		1_000,
 	);
 
-	it.each(["per-call option", "model compatibility"] as const)(
-		"classifies a retryable stall driven by %s",
-		async source => {
-			const provider = stalledProvider();
-			const model =
-				source === "model compatibility"
-					? createModel({ reasoning: true, compat: { streamIdleTimeoutMs: 20 } })
-					: createModel();
-			const options = source === "per-call option" ? { streamIdleTimeoutMs: 20 } : {};
-			const result = await streamBedrock(model, baseContext, options).result();
-			expect(provider.signal?.aborted).toBe(true);
-			expect(result).toMatchObject({ stopReason: "error", errorMessage: stallMessage });
-			expect(AIError.is(result.errorId, AIError.Flag.Transient)).toBe(true);
-			expect(AIError.is(result.errorId, AIError.Flag.Timeout)).toBe(true);
-			expect(AIError.retriable(result.errorId)).toBe(true);
-		},
-		2_000,
-	);
-
-	it("disables idle expiry when model compatibility is explicitly zero", async () => {
-		vi.useFakeTimers();
-		const controller = new AbortController();
+	it("classifies a retryable stall driven by a per-call option", async () => {
 		const provider = stalledProvider();
-		const model = createModel({ reasoning: true, compat: { streamIdleTimeoutMs: 0 } });
-		const result = streamBedrock(model, baseContext, {
-			signal: controller.signal,
-			streamFirstEventTimeoutMs: 0,
-		}).result();
-		await provider.parked;
-		vi.advanceTimersByTime(400_000);
-		await drainMicrotasksUntil(() => vi.getTimerCount() === 0, "lazy watchdog did not drain");
-		expect(provider.signal?.aborted).toBe(false);
-		controller.abort();
-		expect(await result).toMatchObject({ stopReason: "aborted", errorMessage: "Request was aborted" });
-	});
+		const result = await streamCursor(createModel(), baseContext, { streamIdleTimeoutMs: 20 }).result();
+		expect(provider.signal?.aborted).toBe(true);
+		expect(result).toMatchObject({ stopReason: "error", errorMessage: stallMessage });
+		expect(AIError.is(result.errorId, AIError.Flag.Transient)).toBe(true);
+		expect(AIError.is(result.errorId, AIError.Flag.Timeout)).toBe(true);
+		expect(AIError.retriable(result.errorId)).toBe(true);
+	}, 2_000);
 
 	it("preserves caller aborts before the first progress event", async () => {
 		const controller = new AbortController();
 		const provider = stalledProvider(false);
-		const stream = streamBedrock(createModel(), baseContext, { signal: controller.signal, streamIdleTimeoutMs: 500 });
+		const stream = streamCursor(createModel(), baseContext, { signal: controller.signal, streamIdleTimeoutMs: 500 });
 		const first = await stream[Symbol.asyncIterator]().next();
 		expect(first.value?.type).toBe("start");
 		await provider.parked;
@@ -156,8 +119,8 @@ describe("register-builtins lazy streams", () => {
 			const work = Promise.withResolvers<void>();
 			const source = new AssistantMessageEventStream();
 			let signal: AbortSignal | undefined;
-			setBedrockProviderModule({
-				streamBedrock: (_model, _context, options) => {
+			setCursorProviderModule({
+				streamCursor: (_model, _context, options) => {
 					signal = options.signal;
 					const partial = message();
 					source.push({ type: "start", partial });
@@ -170,7 +133,7 @@ describe("register-builtins lazy streams", () => {
 				vi.advanceTimersByTime(ms);
 				for (let i = 0; i < 50; i++) await Promise.resolve();
 			};
-			const result = streamBedrock(createModel(), baseContext, { streamIdleTimeoutMs: idleMs }).result();
+			const result = streamCursor(createModel(), baseContext, { streamIdleTimeoutMs: idleMs }).result();
 			await advance(0);
 			await advance(idleMs - 100);
 			work.resolve();
@@ -193,8 +156,8 @@ describe("register-builtins lazy streams", () => {
 	describe("stallSignal", () => {
 		function hungProvider() {
 			const parked = Promise.withResolvers<void>();
-			setBedrockProviderModule({
-				streamBedrock: () =>
+			setCursorProviderModule({
+				streamCursor: () =>
 					({
 						async *[Symbol.asyncIterator]() {
 							yield { type: "start", partial: message() } as const;
@@ -210,7 +173,7 @@ describe("register-builtins lazy streams", () => {
 		it("fails a hung request as a retriable stall", async () => {
 			const parked = hungProvider();
 			const stall = new AbortController();
-			const result = streamBedrock(createModel(), baseContext, {
+			const result = streamCursor(createModel(), baseContext, {
 				stallSignal: stall.signal,
 				streamIdleTimeoutMs: 0,
 				streamFirstEventTimeoutMs: 0,
@@ -230,7 +193,7 @@ describe("register-builtins lazy streams", () => {
 			const parked = hungProvider();
 			const controller = new AbortController();
 			const stall = new AbortController();
-			const result = streamBedrock(createModel(), baseContext, {
+			const result = streamCursor(createModel(), baseContext, {
 				signal: controller.signal,
 				stallSignal: stall.signal,
 				streamIdleTimeoutMs: 0,

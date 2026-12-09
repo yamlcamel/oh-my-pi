@@ -3,10 +3,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type Api, AuthStorage, type Model } from "@oh-my-pi/pi-ai";
-import {
-	ALIBABA_TOKEN_PLAN_CN_BASE_URL,
-	serializeAlibabaTokenPlanCredential,
-} from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
 import { runModelsListing } from "../../src/cli/models-cli";
 import { ModelRegistry } from "../../src/config/model-registry";
 
@@ -183,44 +179,6 @@ describe("ModelRegistry", () => {
 		fs.rmSync(failMarker);
 		const recovered = await listModels([extPath]);
 		expect(recovered.models).toContainEqual(expect.objectContaining({ provider: "flow-api", id: "flow-model" }));
-		expect(recovered.stderr).toBe("");
-	});
-
-	test("a forced refresh reports why Beijing Token Plan discovery fell back to bundled models", async () => {
-		const provider = "alibaba-token-plan";
-		for (const suffix of ["first", "second", "third"]) {
-			await authStorage.credentials.set(provider, {
-				type: "api_key",
-				key: serializeAlibabaTokenPlanCredential(`sk-sp-X.${suffix}`, "", ALIBABA_TOKEN_PLAN_CN_BASE_URL),
-				source: "login",
-			});
-		}
-		const urls: string[] = [];
-		let rejectDiscovery = true;
-		registry = new ModelRegistry(authStorage, modelsPath, {
-			cacheDbPath: path.join(tmpDir, "models.db"),
-			fetch: async input => {
-				const url = String(input);
-				urls.push(url);
-				return rejectDiscovery || url !== `${ALIBABA_TOKEN_PLAN_CN_BASE_URL}/models`
-					? new Response(null, { status: 401 })
-					: Response.json({ data: [{ id: "qwen-auto" }] });
-			},
-		});
-
-		await registry.refreshProvider(provider, "online");
-		const failed = await listModels([], "refresh");
-		const bundled = failed.models.filter(model => model.provider === provider);
-		expect(bundled).toContainEqual(expect.objectContaining({ id: "qwen3.7-plus" }));
-		expect(bundled).not.toContainEqual(expect.objectContaining({ id: "qwen-auto" }));
-		expect(urls).toEqual([`${ALIBABA_TOKEN_PLAN_CN_BASE_URL}/models`]);
-		expect(failed.stderr).toContain("alibaba-token-plan model discovery failed");
-		expect(failed.stderr).toContain("HTTP 401");
-
-		rejectDiscovery = false;
-		await registry.refreshProvider(provider, "online");
-		const recovered = await listModels([], "refresh");
-		expect(recovered.models).toContainEqual(expect.objectContaining({ provider, id: "qwen-auto" }));
 		expect(recovered.stderr).toBe("");
 	});
 

@@ -184,7 +184,7 @@ async function createPersistedSession(cwd: string, init: InitContract = {}): Pro
 		systemPrompt: ["persisted prompt"],
 		task: "persisted task",
 		tools: ["read", "yield"],
-		resolvedModel: init.modelRole ? "anthropic/claude-sonnet-4-5" : undefined,
+		resolvedModel: init.modelRole ? "github-copilot/claude-sonnet-4.5" : undefined,
 		...init,
 	});
 	manager.appendMessage({ ...createAssistantMessage("persisted"), model: "claude-sonnet-4-5" });
@@ -282,7 +282,7 @@ async function realReviver(cwd: string, init: InitContract, owner: ReviveOwnerOp
 	await Bun.write(blockedPath, "private fixture");
 	const authStorage = await AuthStorage.create(path.join(cwd, "auth.db"));
 	cleanups.push(() => authStorage.close());
-	authStorage.keys.setRuntime("anthropic", "test-key");
+	authStorage.keys.setRuntime("github-copilot", "test-key");
 	const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
 	const reviver = await reviverFor(cwd, ref, { ...owner, authStorage, modelRegistry });
 	const revive = async () => {
@@ -614,7 +614,7 @@ describe("persisted subagent revival", () => {
 		vi.spyOn(discoveryModule, "discoverAgents").mockResolvedValue({ agents, projectAgentsDir: null });
 
 	it("re-checks a revived per-call worker against current grants and keeps it off fallbacks", async () => {
-		const own = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const own = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		const ownId = `${own.provider}/${own.id}`;
 		const reviewer: AgentDefinition = {
 			name: "reviewer",
@@ -942,10 +942,10 @@ describe("persisted subagent revival", () => {
 
 		// A nested spawn persists its owner-resolved advisor; root settings with another advisor don't override it.
 		await revivePersisted(
-			{ advisor: "anthropic/claude-sonnet-4-5:high" },
-			{ settings: Settings.isolated({ modelRoles: { advisor: "anthropic/claude-haiku-4-5" } }) },
+			{ advisor: "github-copilot/claude-sonnet-4.5:high" },
+			{ settings: Settings.isolated({ modelRoles: { advisor: "github-copilot/claude-haiku-4.5" } }) },
 		);
-		expect(revivedSettings(created).getModelRole("advisor")).toBe("anthropic/claude-sonnet-4-5:high");
+		expect(revivedSettings(created).getModelRole("advisor")).toBe("github-copilot/claude-sonnet-4.5:high");
 	});
 
 	// If this regresses, a cold-revived child whose agent's `skills` allowlist narrowed its list gets every discovered
@@ -996,15 +996,15 @@ describe("persisted subagent revival", () => {
 
 	it.each([
 		// A custom role re-resolves with the persisted model as fallback; the default role pins it.
-		{ modelRole: "review-fast", pattern: ["@review-fast", "anthropic/claude-sonnet-4-5"] },
-		{ modelRole: "default", pattern: "anthropic/claude-sonnet-4-5" },
+		{ modelRole: "review-fast", pattern: ["@review-fast", "github-copilot/claude-sonnet-4.5"] },
+		{ modelRole: "default", pattern: "github-copilot/claude-sonnet-4.5" },
 	] as Array<{ modelRole: string; pattern: string | string[] }>)(
 		"restores the persisted $modelRole model role before reopening the session",
 		async ({ modelRole, pattern }) => {
 			const created = stubCreate();
 			await revivePersisted({ restrictToolNames: false, modelRole });
 			expect(created.options?.modelPattern).toEqual(pattern);
-			expect(created.options?.modelPatternParentFallback).toBe("anthropic/claude-sonnet-4-5");
+			expect(created.options?.modelPatternParentFallback).toBe("github-copilot/claude-sonnet-4.5");
 		},
 	);
 
@@ -1032,11 +1032,11 @@ describe("persisted subagent revival", () => {
 
 	it("reinstalls the spawn's subagent fallback chain so it still routes at a changed effort (#13789)", async () => {
 		const created = stubCreate();
-		const retryFallback = { primary: "xai-oauth/grok-4.7:high", chain: ["openai/gpt-4o-mini"] };
+		const retryFallback = { primary: "github-copilot/grok-4.7:high", chain: ["cursor/gpt-5.5"] };
 		await revivePersisted({ restrictToolNames: false, modelRole: "task", retryFallback });
 
 		const settings = revivedSettings(created);
-		const grok = getBundledModel("xai-oauth", "grok-4.7");
+		const grok = getBundledModel("github-copilot", "grok-4.7");
 		const context: RetryFallbackResolutionContext = {
 			chains: getRetryFallbackChains(settings),
 			getModelRole: role => settings.getModelRole(role),
@@ -1045,11 +1045,11 @@ describe("persisted subagent revival", () => {
 				hasProvider: provider => provider === grok.provider,
 			},
 		};
-		const live = "xai-oauth/grok-4.7:xhigh";
+		const live = "github-copilot/grok-4.7:xhigh";
 		const chainKey = resolveRetryFallbackChainKey(context, live, grok);
 		expect(chainKey).toBe("subagent:persisted-restricted");
 		const candidates = findRetryFallbackCandidates(context, chainKey!, live, grok);
-		expect(candidates.map(candidate => candidate.raw)).toEqual(["openai/gpt-4o-mini"]);
+		expect(candidates.map(candidate => candidate.raw)).toEqual(["cursor/gpt-5.5"]);
 	});
 
 	it("installs an IRC wake monitor that emits cold-revive lifecycle frames on the shared bus", async () => {

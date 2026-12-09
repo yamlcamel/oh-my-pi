@@ -20,7 +20,7 @@ import type { TinyMemoryLocalModelKey } from "@oh-my-pi/pi-coding-agent/tiny/mod
 import { tinyModelClient } from "@oh-my-pi/pi-coding-agent/tiny/title-client";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
-const sonnet = getBundledModel("anthropic", "claude-sonnet-4-6")!;
+const sonnet = getBundledModel("github-copilot", "claude-sonnet-4.6")!;
 const MAX_LADDER = [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh, Effort.Max];
 const XHIGH_LADDER = [Effort.Low, Effort.Medium, Effort.High, Effort.XHigh];
 const request = "cut over the storage layer";

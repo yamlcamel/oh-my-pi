@@ -38,7 +38,6 @@ import { decodeDataUri } from "./openai-data-uri";
 import {
 	geminiToolCallExtraContent,
 	geminiToolCallFunctionSignature,
-	rawGeminiToolCallSignature,
 	storeGeminiToolCallSignature,
 } from "./openai-completions";
 import { coerceNullMessageContentInPlace } from "./openai-shared";
@@ -320,24 +319,16 @@ function buildAssistantMessage(
 
 /**
  * Stamp the replayed tool-call turns that carry a Gemini signature as `model`'s own: they came from this gateway
- * model, and a turn labeled as a foreign model loses its signature in `transformMessages`. Native Gemini
- * transports replay the raw signature; every other transport keeps the stored envelope.
+ * model, and a turn labeled as a foreign model loses its signature in `transformMessages`; the stored
+ * envelope is kept.
  */
 export function adoptReplayedGeminiSignatures(context: Context, model: Model): void {
-	const nativeGemini =
-		model.api === "google-generative-ai" || model.api === "google-vertex" || model.api === "google-interactions";
 	for (const message of context.messages) {
 		if (message.role !== "assistant") continue;
 		if (!message.content.some(block => block.type === "toolCall" && block.thoughtSignature)) continue;
 		message.provider = model.provider;
 		message.api = model.api;
 		message.model = model.id;
-		if (!nativeGemini) continue;
-		for (const block of message.content) {
-			if (block.type === "toolCall" && block.thoughtSignature) {
-				block.thoughtSignature = rawGeminiToolCallSignature(block.thoughtSignature);
-			}
-		}
 	}
 }
 

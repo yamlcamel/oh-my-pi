@@ -30,7 +30,7 @@ const holdFirstSetup = Bun.argv[2] === "hold-first-setup";
 const skillPath = path.join(cwd, "SKILL.md");
 await Bun.write(skillPath, "---\nname: reviewer\ndescription: Review code\n---\n\nReview the supplied code.\n");
 const authStorage = await AuthStorage.create(path.join(cwd, "auth.db"));
-authStorage.keys.setRuntime("anthropic", "test-key");
+authStorage.keys.setRuntime("github-copilot", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
 const sessionManager = SessionManager.inMemory(cwd);
 const runtime = new ExtensionRuntime();
@@ -104,7 +104,7 @@ const mock = createMockModel({
 });
 const agent = new Agent({
 	getApiKey: () => "test-key",
-	initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
+	initialState: { model: getBundledModel("github-copilot", "claude-sonnet-4.5")!, systemPrompt: ["Test"], tools: [] },
 	streamFn: mock.stream,
 });
 const session = new AgentSession({

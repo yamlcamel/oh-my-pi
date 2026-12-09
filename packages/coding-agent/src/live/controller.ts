@@ -99,7 +99,7 @@ export class LiveSessionController {
 	readonly #sdpOffer: string | undefined;
 
 	#transport: LiveTransport | undefined;
-	/** The custom server set by `live.endpoint`, resolved at start; unset uses Codex. */
+	/** The server set by `live.endpoint`, resolved at start. */
 	#endpoint: LiveEndpoint | undefined;
 	readonly #transportAbort = new AbortController();
 	readonly #callId = Symbol("live voice call");
@@ -185,9 +185,11 @@ export class LiveSessionController {
 			);
 			const user = currentUser();
 			const instructions = prompt.render(this.#instructionsTemplate, user);
+			const endpoint = this.#endpoint;
+			if (!endpoint) throw new Error("Live audio requires the live.endpoint setting.");
 			const transport = new LiveTransport({
 				authStorage: this.#session.modelRegistry.authStorage,
-				endpoint: this.#endpoint,
+				endpoint,
 				sessionId: this.#session.sessionId,
 				instructions,
 				voice: this.#voice,
@@ -262,10 +264,7 @@ export class LiveSessionController {
 	async #stop(): Promise<void> {
 		this.#stopped = true;
 		if (this.#session.activeVoiceCall === this.#callId) this.#session.activeVoiceCall = undefined;
-		if (
-			this.#phase === "connecting" ||
-			(cfgOffline.get(this.#session.settings) && this.#session.model?.provider !== "openai-codex")
-		) {
+		if (this.#phase === "connecting" || cfgOffline.get(this.#session.settings)) {
 			this.#transportAbort.abort();
 		}
 		this.#outputActivity.dispose();
@@ -288,10 +287,7 @@ export class LiveSessionController {
 		this.#transport = undefined;
 		if (transport) {
 			try {
-				if (
-					!this.#transportAbort.signal.aborted &&
-					(!cfgOffline.get(this.#session.settings) || this.#session.model?.provider === "openai-codex")
-				) {
+				if (!this.#transportAbort.signal.aborted && !cfgOffline.get(this.#session.settings)) {
 					await transport.send(buildSessionClose());
 				}
 			} catch (cause) {
@@ -372,12 +368,9 @@ export class LiveSessionController {
 			.catch(cause => this.#reportFailure(toError(cause)));
 	}
 
-	/** Offline mode reaches only the session's provider, unless `live.endpoint` names the voice server. */
+	/** Live audio needs `live.endpoint` to name the voice server. */
 	#assertProviderAllowed(): void {
-		if (this.#endpoint || !cfgOffline.get(this.#session.settings)) return;
-		if (this.#session.model?.provider !== "openai-codex") {
-			throw new Error("Live audio requires the openai-codex session provider or live.endpoint in offline mode.");
-		}
+		if (!this.#endpoint) throw new Error("Live audio requires the live.endpoint setting.");
 	}
 
 	#handleSessionEvent(event: AgentSessionEvent): void {

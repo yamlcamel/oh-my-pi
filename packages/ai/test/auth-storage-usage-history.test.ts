@@ -1,10 +1,15 @@
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai/auth-storage";
-import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
-import type { UsageHistoryEntry, UsageReport } from "@oh-my-pi/pi-ai/usage";
-import * as claudeUsage from "@oh-my-pi/pi-ai/usage/claude";
-import { opencodeGoUsageProvider } from "@oh-my-pi/pi-ai/usage/opencode-go";
+import type { UsageHistoryEntry, UsageReport, UsageProvider } from "@oh-my-pi/pi-ai/usage";
+
+/** Usage provider stub; tests replace `fetchUsage` per case. */
+const anthropicUsage: UsageProvider = {
+	id: "anthropic",
+	async fetchUsage() {
+		return null;
+	},
+};
 
 const HOUR = 3_600_000;
 // Hour-aligned base so bucket boundaries in the tests are explicit.
@@ -116,7 +121,7 @@ describe("AuthStorage usage history recording", () => {
 		// Restrict the resolver to anthropic so AuthStorage doesn't fan out real
 		// network fetches for providers with *_API_KEY env vars on the test host.
 		storage = new AuthStorage(store, {
-			usageProviderResolver: provider => (provider === "anthropic" ? claudeUsage.claudeUsageProvider : undefined),
+			usageProviderResolver: provider => (provider === "anthropic" ? anthropicUsage : undefined),
 		});
 		await storage.credentials.reload();
 	});
@@ -151,7 +156,7 @@ describe("AuthStorage usage history recording", () => {
 			],
 			metadata: { email: "a@example.com" },
 		};
-		vi.spyOn(claudeUsage.claudeUsageProvider, "fetchUsage").mockImplementation(async () => report);
+		vi.spyOn(anthropicUsage, "fetchUsage").mockImplementation(async () => report);
 
 		await storage.usage.reports();
 
@@ -172,130 +177,5 @@ describe("AuthStorage usage history recording", () => {
 		const sevenDay = rows.find(row => row.limitId === "anthropic:7d");
 		expect(sevenDay?.usedFraction).toBeCloseTo(0.84);
 		expect(sevenDay?.status).toBe("warning");
-	});
-});
-
-describe("OpenCode Go usage via the upstream endpoint", () => {
-	const provider = "opencode-go";
-	const payload = {
-		rolling: { status: "ok", percent: 12, resetsAt: "2026-08-12T15:09:04.847Z" },
-		weekly: { status: "ok", percent: 8, resetsAt: "2026-08-17T00:00:00.847Z" },
-		monthly: { status: "rate-limited", percent: 100, resetsAt: "2026-08-19T00:31:53.847Z" },
-	};
-	const endpoint = "https://opencode.ai/zen/go/v1/usage";
-	let store: SqliteAuthCredentialStore;
-	let storage: AuthStorage | undefined;
-	let respond: () => Response;
-	const calls: { url: string; authorization: string | null }[] = [];
-	const fetchUsage: FetchImpl = async (input, init) => {
-		calls.push({ url: String(input), authorization: new Headers(init?.headers).get("authorization") });
-		return respond();
-	};
-
-	beforeEach(() => {
-		respond = () => Response.json({ usage: payload });
-		calls.length = 0;
-	});
-	afterEach(() => {
-		setSystemTime();
-		storage?.close();
-		storage = undefined;
-	});
-
-	async function open(key = "opencode-go-key", failureBackoffMs?: number): Promise<AuthStorage> {
-		store = new SqliteAuthCredentialStore(new Database(":memory:"));
-		const usage =
-			failureBackoffMs === undefined ? opencodeGoUsageProvider : { ...opencodeGoUsageProvider, failureBackoffMs };
-		storage = new AuthStorage(store, {
-			usageProviderResolver: name => (name === provider ? usage : undefined),
-			configValueResolver: async config => (config === "ref:opencode" ? "sk-resolved-secret" : config),
-			usageFetch: fetchUsage as typeof fetch,
-		});
-		await storage.credentials.reload();
-		await storage.credentials.set(provider, { type: "api_key", key });
-		return storage;
-	}
-
-	async function getReport(auth: AuthStorage): Promise<UsageReport | undefined> {
-		return (await auth.usage.reports())?.find(report => report.provider === provider);
-	}
-
-	it("parses endpoint quotas and records each limit in history", async () => {
-		const report = await getReport(await open());
-		expect(calls).toEqual([{ url: endpoint, authorization: "Bearer opencode-go-key" }]);
-		expect(report?.limits.map(limit => [limit.id, limit.scope.windowId, limit.amount.used, limit.status])).toEqual([
-			["rolling-5h", "5h", 12, "ok"],
-			["weekly", "7d", 8, "ok"],
-			["monthly", "monthly", 100, "exhausted"],
-		]);
-		expect(report?.limits.find(limit => limit.id === "monthly")?.window?.resetsAt).toBe(
-			Date.parse(payload.monthly.resetsAt),
-		);
-		expect(store.listUsageHistory({ provider }).map(row => [row.limitId, row.usedFraction])).toEqual([
-			["rolling-5h", 0.12],
-			["weekly", 0.08],
-			["monthly", 1],
-		]);
-	});
-
-	it.each([
-		{ baseUrl: "https://opencode.ai/inference/go/v1", expected: endpoint },
-		{ baseUrl: "https://opencode.ai/inference/google/v1beta", expected: endpoint },
-		{ baseUrl: "https://opencode.ai/inference/systemone", expected: endpoint },
-		{ baseUrl: "https://gateway.example/opencode/v1", expected: "https://gateway.example/opencode/v1/usage" },
-	])("queries the account endpoint for $baseUrl", async ({ baseUrl, expected }) => {
-		await opencodeGoUsageProvider.fetchUsage(
-			{ provider, credential: { type: "api_key", apiKey: "k" }, baseUrl },
-			{ fetch: fetchUsage },
-		);
-		expect(calls).toEqual([{ url: expected, authorization: "Bearer k" }]);
-	});
-
-	it("resolves a stored key reference before sending the Authorization header (#8337)", async () => {
-		const report = await getReport(await open("ref:opencode"));
-		expect(calls).toEqual([{ url: endpoint, authorization: "Bearer sk-resolved-secret" }]);
-		expect(report?.limits.map(limit => limit.id)).toEqual(["rolling-5h", "weekly", "monthly"]);
-	});
-
-	it.each([
-		{ failure: "unauthorized", retained: false },
-		{ failure: "a partial payload", retained: true },
-	])("updates last-good usage after $failure", async ({ retained }) => {
-		const auth = await open();
-		const now = Date.now();
-		setSystemTime(new Date(now));
-		const fresh = await getReport(auth);
-		expect(fresh?.limits.map(limit => limit.id)).toEqual(["rolling-5h", "weekly", "monthly"]);
-		const [row] = auth.credentials.list(provider);
-		expect(auth.usage.authRejection(provider, row.id)).toBeUndefined();
-
-		respond = retained
-			? () => Response.json({ usage: { ...payload, rolling: { status: "ok", percent: "abc" } } })
-			: () =>
-					Response.json({ type: "error", error: { type: "AuthError", message: "Unauthorized" } }, { status: 401 });
-		setSystemTime(new Date(now + 10 * 60_000));
-		const after = await getReport(auth);
-		expect(calls).toHaveLength(2);
-		if (retained) expect(after?.limits).toEqual(fresh?.limits);
-		else {
-			expect(after).toBeUndefined();
-			expect(auth.usage.authRejection(provider, row.id)).toBe(401);
-		}
-	});
-
-	it("expires last-good usage 24h after the last success even when failures re-cache it", async () => {
-		const auth = await open(undefined, 5 * 60_000);
-		const now = Date.now();
-		setSystemTime(new Date(now));
-		const fresh = await getReport(auth);
-		expect(fresh?.limits.map(limit => limit.id)).toEqual(["rolling-5h", "weekly", "monthly"]);
-
-		respond = () => new Response("unavailable", { status: 503 });
-		for (const elapsed of [10 * 60_000, 12 * HOUR, 23 * HOUR, 24 * HOUR - 60_000]) {
-			setSystemTime(new Date(now + elapsed));
-			expect((await getReport(auth))?.limits).toEqual(fresh?.limits);
-		}
-		setSystemTime(new Date(now + 24 * HOUR + 1_000));
-		expect(await getReport(auth)).toBeUndefined();
 	});
 });

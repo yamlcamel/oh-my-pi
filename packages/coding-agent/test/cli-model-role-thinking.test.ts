@@ -37,8 +37,8 @@ describe("--model role override thinking suffix", () => {
 	});
 
 	async function overriddenDefaultRole(cliArgs: string[]): Promise<string | undefined> {
-		const model = getBundledModel("anthropic", "claude-opus-4-5");
-		if (!model) throw new Error("expected claude-opus-4-5 to be bundled");
+		const model = getBundledModel("github-copilot", "claude-opus-4.5");
+		if (!model) throw new Error("expected claude-opus-4.5 to be bundled");
 		authStorage.keys.setRuntime(model.provider, "test-key");
 		const settings = Settings.isolated();
 		settings.setModelRole("default", `${model.provider}/${model.id}:high`);
@@ -52,7 +52,7 @@ describe("--model role override thinking suffix", () => {
 		return settings.getModelRole("default");
 	}
 
-	const opus = "anthropic/claude-opus-4-5";
+	const opus = "github-copilot/claude-opus-4.5";
 	test.each([
 		["suffix only", `${opus}:low`, [], `${opus}:low`],
 		["no effort", opus, [], opus],
@@ -63,9 +63,9 @@ describe("--model role override thinking suffix", () => {
 	});
 
 	test.each(["@default", "default"])("prewalk %s uses the configured role before startup overrides it", async role => {
-		authStorage.keys.setRuntime("anthropic", "test-key");
+		authStorage.keys.setRuntime("github-copilot", "test-key");
 		const settings = Settings.isolated({ defaultThinkingLevel: "auto" });
-		settings.setModelRole("default", "anthropic/claude-sonnet-4-6");
+		settings.setModelRole("default", "github-copilot/claude-sonnet-4.6");
 		const options = await buildSessionOptions(
 			parseArgs(["--model", opus, "--prewalk-into", role]),
 			[],
@@ -73,21 +73,21 @@ describe("--model role override thinking suffix", () => {
 			modelRegistry,
 			settings,
 		);
-		expect(options.model?.id).toBe("claude-opus-4-5");
-		expect(options.prewalk?.target.id).toBe("claude-sonnet-4-6");
+		expect(options.model?.id).toBe("claude-opus-4.5");
+		expect(options.prewalk?.target.id).toBe("claude-sonnet-4.6");
 	});
 
 	// Regression (#18389): `--model pi/<role>` recorded the session under `default`, so a
 	// retryable error walked `fallbackChains.default` instead of the role's own chain.
 	describe("role alias retry ownership", () => {
-		const lead = "anthropic/claude-opus-4-5";
-		const leadFallback = "anthropic/claude-sonnet-4-6";
+		const lead = "github-copilot/claude-opus-4.5";
+		const leadFallback = "github-copilot/claude-sonnet-4.6";
 
 		function roleSettings(): Settings {
-			authStorage.keys.setRuntime("anthropic", "test-key");
+			authStorage.keys.setRuntime("github-copilot", "test-key");
 			return Settings.isolated({
 				modelRoles: { lead },
-				"retry.fallbackChains": { lead: [leadFallback], default: ["anthropic/claude-haiku-4-5"] },
+				"retry.fallbackChains": { lead: [leadFallback], default: ["github-copilot/claude-haiku-4.5"] },
 			});
 		}
 
@@ -144,7 +144,11 @@ describe("--model role override thinking suffix", () => {
 			sessionManager.appendModelChange(lead);
 			sessionManager.appendModelChange(lead, "lead");
 			expect(
-				await retryChainOf({ model: getBundledModel("anthropic", "claude-opus-4-5"), sessionManager, settings }),
+				await retryChainOf({
+					model: getBundledModel("github-copilot", "claude-opus-4.5"),
+					sessionManager,
+					settings,
+				}),
 			).toEqual([leadFallback]);
 		});
 	});

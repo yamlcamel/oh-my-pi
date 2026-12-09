@@ -2,13 +2,24 @@ import { afterAll, beforeAll, expect, it } from "bun:test";
 import { configureCredentialRedaction } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import type { Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { captureRequest } from "./helpers/tai4";
 
 beforeAll(() => configureCredentialRedaction(true));
 afterAll(() => configureCredentialRedaction(false));
 
-const bundled = (id: string) => getBundledModel("openai", id) as Model<"openai-responses">;
+const openaiModel = (id: string): Model<"openai-responses"> =>
+	buildModel({
+		id,
+		name: id,
+		api: "openai-responses",
+		provider: "openai",
+		baseUrl: "https://api.openai.com/v1",
+		reasoning: id !== "gpt-4o-mini",
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 200_000,
+		maxTokens: 100_000,
+	});
 const onProxy = (model: Model<"openai-responses">): Model<"openai-responses"> =>
 	buildModel({
 		...model,
@@ -23,25 +34,31 @@ const DEVELOPER = [
 it.each([
 	[
 		"non-reasoning joins prompts into instructions",
-		bundled("gpt-4o-mini"),
+		openaiModel("gpt-4o-mini"),
 		["Primary.", "Secondary."],
 		"Primary.\n\nSecondary.",
 		[],
 	],
 	[
 		"instructions redact credentials",
-		bundled("gpt-4o-mini"),
+		openaiModel("gpt-4o-mini"),
 		["Token: gho_************************************"],
 		"Token: [github_token_redacted]",
 		[],
 	],
-	["no system prompt omits instructions", bundled("gpt-4o-mini"), undefined, undefined, []],
-	["reasoning on api.openai.com uses developer role", bundled("o4-mini"), ["First.", "Second."], undefined, DEVELOPER],
-	["reasoning on a proxy uses instructions", onProxy(bundled("o4-mini")), ["Proxy prompt."], "Proxy prompt.", []],
+	["no system prompt omits instructions", openaiModel("gpt-4o-mini"), undefined, undefined, []],
+	[
+		"reasoning on api.openai.com uses developer role",
+		openaiModel("o4-mini"),
+		["First.", "Second."],
+		undefined,
+		DEVELOPER,
+	],
+	["reasoning on a proxy uses instructions", onProxy(openaiModel("o4-mini")), ["Proxy prompt."], "Proxy prompt.", []],
 	// GPT-6.2 bills `instructions` at the full input rate every turn (openai/codex#62312).
 	[
 		"GPT-6.2 on a proxy uses developer role",
-		onProxy(bundled("gpt-6.2-sol")),
+		onProxy(openaiModel("gpt-6.2-sol")),
 		["First.", "Second."],
 		undefined,
 		DEVELOPER,

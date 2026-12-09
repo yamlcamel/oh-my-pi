@@ -22,7 +22,6 @@ import * as planModeSettings from "../plan-mode/settings";
 import * as goalsSettings from "../goals/settings";
 import * as titleSettings from "../utils/title-settings";
 import * as extensibilitySettings from "../extensibility/settings";
-import * as webSettings from "../web/settings";
 import * as disasmSettings from "../disasm/settings";
 import * as idaSettings from "../ida/settings";
 import * as ghidraSettings from "../ghidra/settings";
@@ -63,7 +62,6 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 	goalsSettings,
 	titleSettings,
 	extensibilitySettings,
-	webSettings,
 	disasmSettings,
 	idaSettings,
 	ghidraSettings,
@@ -84,8 +82,8 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 
 /** Domains listed immediately before `before` (a setting of a DOMAINS entry) instead of in DOMAINS order. */
 const PLACED_DOMAINS: readonly { domain: Readonly<Record<string, unknown>>; before: AnySetting }[] = [
-	{ domain: liveSettings, before: sessionSettings.cfgProvidersFetch },
-	{ domain: ttsSettings, before: sessionSettings.cfgProvidersFetch },
+	{ domain: liveSettings, before: sessionSettings.cfgProviderAppendOnlyContext },
+	{ domain: ttsSettings, before: sessionSettings.cfgProviderAppendOnlyContext },
 ];
 
 let ordered: readonly AnySetting[] | undefined;

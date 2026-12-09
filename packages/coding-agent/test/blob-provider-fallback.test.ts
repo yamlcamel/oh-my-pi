@@ -3,6 +3,7 @@ import type { StreamFn } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Context, Model } from "@oh-my-pi/pi-ai";
 import { reachesBudgetedHost } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
+import { factoryModel } from "../../ai/test/helpers/factory-droid";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { resolveInlineImageByteBudget } from "@oh-my-pi/pi-catalog/compat/request-size";
@@ -122,22 +123,11 @@ describe("provider-file stream fallback", () => {
 	});
 
 	it("limits restored inline screenshot bytes before retrying a failed URL request", async () => {
-		const anthropicModel = buildModel({
-			id: "claude-sonnet-4-5",
-			name: "Claude Sonnet",
-			api: "anthropic-messages",
-			provider: "anthropic",
-			baseUrl: "https://api.anthropic.com",
-			reasoning: false,
-			input: ["text", "image"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 1_000_000,
-			maxTokens: 4096,
-		});
+		const imageModel = factoryModel("claude-opus-4-6");
 		// Sized from the budget the clamp reads for this model, so a change to the catalog value moves the case with
 		// it: the budget holds at most `withinBudget` screenshots, and the context carries 16 more.
-		const byteBudget = resolveInlineImageByteBudget(anthropicModel, reachesBudgetedHost(anthropicModel));
-		if (byteBudget === undefined) throw new Error(`${anthropicModel.id} has no inline image byte budget`);
+		const byteBudget = resolveInlineImageByteBudget(imageModel, reachesBudgetedHost(imageModel));
+		if (byteBudget === undefined) throw new Error(`${imageModel.id} has no inline image byte budget`);
 		const screenshot = "A".repeat(Math.floor(byteBudget / 224));
 		const withinBudget = Math.floor(byteBudget / screenshot.length);
 		const ids = Array.from({ length: withinBudget + 16 }, (_, index) => `call-${index}`);
@@ -159,7 +149,7 @@ describe("provider-file stream fallback", () => {
 		const service = new ImageUrlService("/tmp/provider-fallback-test", [], { daemon: false });
 		const wrapped = wrapStreamFnWithBlobUrlFallback(base, () => service);
 
-		expect(await eventTypes(await wrapped(anthropicModel, context))).toEqual(["start", "done"]);
+		expect(await eventTypes(await wrapped(imageModel, context))).toEqual(["start", "done"]);
 		expect(attempts).toHaveLength(2);
 		const retried = attempts[1];
 		// The retry drops the oldest screenshots until the rest fit; the host's body limit may drop a few more.

@@ -27,7 +27,6 @@ function requireReviewedTable(provider: string): VariantCollapseTable {
 }
 
 const cursorTable = requireReviewedTable("cursor");
-const devinTable = requireReviewedTable("devin");
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 function specBuilder<TApi extends Api>(
@@ -56,10 +55,6 @@ const pairSpec = specBuilder("openai-completions", "venice", "https://api.venice
 	cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0 },
 });
 const cursorMemberSpec = specBuilder("cursor-agent", "cursor", "https://api2.cursor.sh", {});
-const devinMemberSpec = specBuilder("devin-agent", "devin", "https://server.codeium.com", {
-	reasoning: true,
-	supportsTools: true,
-});
 
 const PAIR_THINKING = { mode: "budget", efforts: [Effort.Minimal, Effort.Low, Effort.Medium, Effort.High] } as const;
 const thinkingTwin = (id: string, overrides: Partial<ModelSpec<"openai-completions">> = {}) =>
@@ -72,11 +67,6 @@ function byId<T extends { id: string }>(items: readonly T[], id: string): T {
 }
 
 const ids = (items: readonly { id: string }[]) => items.map(item => item.id).sort();
-const collapseDevin = (rawIds: readonly string[]) =>
-	collapseVariants(
-		rawIds.map(id => devinMemberSpec(id)),
-		{ table: devinTable },
-	);
 const wire = (spec: ModelSpec, effort: Effort | undefined) => resolveWireModelId(buildModel(spec), effort);
 
 describe("stripThinkingVariantSuffix", () => {
@@ -179,90 +169,6 @@ describe("deriveThinkingPairFamilies", () => {
 		],
 	])("never merges %s", (_label, specs) => {
 		expect(deriveThinkingPairFamilies(specs)).toEqual([]);
-	});
-
-	it("applies hand tables and derived pairs per provider", () => {
-		const out = collapseVariants([
-			devinMemberSpec("claude-opus-5-low"),
-			pairSpec("kimi-k2"),
-			thinkingTwin("kimi-k2-thinking"),
-			// Same ids on a provider without a table or a live bare twin stay.
-			thinkingTwin("qwen3-vl-32b-thinking", { provider: "aimlapi" }),
-		]);
-		expect(out.map(m => `${m.provider}/${m.id}`).sort()).toEqual([
-			"aimlapi/qwen3-vl-32b-thinking",
-			"devin/claude-opus-5",
-			"venice/kimi-k2",
-		]);
-	});
-});
-
-describe("Devin tier routing", () => {
-	const family = (id: string) => byId(devinTable.families, id);
-
-	it("compiles mandatory effort only for families without an off route", () => {
-		expect(family("claude-opus-4-8").thinking?.requiresEffort).toBe(true);
-		const nemotron = family("nemotron-3-ultra");
-		expect(nemotron.routing.off).toBe("nemotron-3-ultra-none");
-		expect(nemotron.thinking?.requiresEffort).toBeUndefined();
-	});
-
-	it("collapses entitled variants and resolves the selected effort to the wire UID", () => {
-		const collapsed = collapseDevin([
-			"claude-5-fable-low",
-			"claude-5-fable-medium",
-			"claude-5-fable-high",
-			"claude-5-fable-xhigh",
-			"claude-5-fable-max",
-			"swe-1-7-medium",
-			"swe-1-7",
-			"gemini-3-7-flash-minimal",
-			"gemini-3-7-flash-low",
-			"gemini-3-7-flash-medium",
-			"gemini-3-7-flash-high",
-		]);
-		expect(ids(collapsed)).toEqual(["claude-fable-5", "gemini-3-7-flash", "swe-1-7"]);
-		expect(wire(byId(collapsed, "claude-fable-5"), Effort.XHigh)).toBe("claude-5-fable-xhigh");
-		expect(wire(byId(collapsed, "swe-1-7"), Effort.Medium)).toBe("swe-1-7-medium");
-		expect(wire(byId(collapsed, "swe-1-7"), Effort.Max)).toBe("swe-1-7");
-
-		const gemini = byId(collapsed, "gemini-3-7-flash");
-		expect(gemini.requestModelId).toBe("gemini-3-7-flash-medium");
-		const geminiModel = buildModel(gemini);
-		expect(geminiModel.thinking?.defaultLevel).toBe(Effort.Medium);
-		expect(resolveWireModelId(geminiModel, Effort.High)).toBe("gemini-3-7-flash-high");
-		// No `off` route: thinking-off falls back to the default wire uid.
-		expect(resolveWireModelId(geminiModel, undefined)).toBe("gemini-3-7-flash-medium");
-	});
-
-	it("renames the single-uid Haiku config without inventing an effort surface", () => {
-		expect(family("claude-haiku-4-5").members).toEqual(["MODEL_PRIVATE_11"]);
-		const [spec] = collapseDevin(["MODEL_PRIVATE_11"]);
-		expect(spec?.id).toBe("claude-haiku-4-5");
-		expect(spec?.requestModelId).toBe("MODEL_PRIVATE_11");
-		// One uid means no controllable surface, but the model still reasons.
-		expect(spec?.reasoning).toBe(true);
-		expect(spec?.thinking).toBeUndefined();
-		expect(spec && buildModel(spec).thinking).toBeUndefined();
-	});
-
-	it("collapses the 1M GLM-5.2 variants into one entry with proper effort routing", () => {
-		const paid = collapseVariants(
-			[
-				devinMemberSpec("glm-5-2-1m", { contextWindow: 1_000_000 }),
-				devinMemberSpec("glm-5-2-max-1m", { contextWindow: 1_000_000 }),
-				devinMemberSpec("glm-5-2-none-1m", { contextWindow: 1_000_000, reasoning: false }),
-			],
-			{ table: devinTable },
-		);
-		expect(paid).toHaveLength(1);
-		expect(paid[0]?.id).toBe("glm-5-2-1m");
-		expect(paid[0]?.contextWindow).toBe(1_000_000);
-		expect(paid[0]?.thinking?.effortRouting).toEqual({
-			off: "glm-5-2-none-1m",
-			high: "glm-5-2-1m",
-			xhigh: "glm-5-2-max-1m",
-		});
 	});
 });
 
@@ -552,22 +458,6 @@ describe("Cursor generic tier routing (issue #9237)", () => {
 });
 
 describe("variant aliases", () => {
-	it("resolves members per provider, in bare lookups, and in reverse", () => {
-		expect(resolveVariantSelector("devin", "claude-opus-5-xhigh")).toBe("claude-opus-5");
-		expect(resolveVariantSelector("devin", "claude-opus-5-max-fast")).toBe("claude-opus-5-fast");
-		expect(resolveVariantSelector("anthropic", "claude-opus-5-low")).toBeUndefined();
-
-		const hit = resolveBareVariantSelector("CLAUDE-OPUS-5-LOW");
-		expect(hit?.id).toBe("claude-opus-5");
-		expect(hit?.providers).toContain("devin");
-		expect(resolveBareVariantSelector("gpt-4o")).toBeUndefined();
-
-		const sources = getVariantAliasSources("devin", "claude-opus-5");
-		expect(sources).toContain("claude-opus-5-low");
-		expect(sources).toContain("claude-opus-5-max");
-		expect(getVariantAliasSources("openai", "gpt-4o")).toEqual([]);
-	});
-
 	it("registers selector aliases for dynamically collapsed Cursor tier families", () => {
 		const collapsed = collapseVariants(
 			["low", "high", "low-fast", "high-fast"].map(tier => cursorMemberSpec(`review-model-9237-${tier}`)),
@@ -588,90 +478,15 @@ describe("variant aliases", () => {
 			"review-model-9237-high-fast",
 		]);
 	});
-
-	it("keeps provider-scoped aliases out of bare-id and reverse lookups", () => {
-		const aliases = {
-			opus: "claude-opus-5",
-			haiku: "claude-haiku-4-5",
-			gpt: "gpt-5-6-terra",
-			swe: "swe-1-7-lightning",
-		};
-		expect(resolveVariantSelector("devin", "SWE")).toBe("swe-1-7-lightning");
-		for (const alias in aliases) {
-			expect(resolveVariantSelector("devin", alias)).toBe(aliases[alias as keyof typeof aliases]);
-			// Generic labels must stay meaningless without a provider.
-			expect(resolveBareVariantSelector(alias)).toBeUndefined();
-			expect(resolveVariantSelector("cursor", alias)).toBeUndefined();
-		}
-		// ...and must never re-key config off the collapsed model.
-		expect(getVariantAliasSources("devin", "claude-opus-5")).not.toContain("opus");
-	});
-
-	it.each([
-		["gpt-5.6-terra", "gpt-5-6-terra"],
-		["swe-1.7-lightning", "swe-1-7-lightning"],
-		["claude-haiku-4.5", "claude-haiku-4-5"],
-		// Members still win over provider aliases.
-		["claude-opus-5-max", "claude-opus-5"],
-	])("resolves the native Devin spelling %s to %s", (selector, logical) => {
-		expect(resolveVariantSelector("devin", selector)).toBe(logical);
-	});
-
-	it("scopes collapsed-spec detection to routing and hand-table families", () => {
-		const [collapsed] = collapseDevin(["claude-opus-5-low"]);
-		expect(collapsed && isCollapsedVariantSpec(collapsed)).toBe(true);
-		expect(isCollapsedVariantSpec(devinMemberSpec("claude-opus-5-low"))).toBe(false);
-		// Copilot long-context variants carry requestModelId but are NOT
-		// collapsed specs — the generator rebake must not skip them.
-		expect(
-			isCollapsedVariantSpec(
-				pairSpec("claude-opus-4.7-1m", { provider: "github-copilot", requestModelId: "claude-opus-4.7" }),
-			),
-		).toBe(false);
-	});
 });
 
-describe("resolveWireModelId", () => {
-	it("survives buildModel and routes per effort with requestModelId fallback", () => {
-		const [collapsed] = collapseDevin(["low", "medium", "high", "xhigh", "max"].map(tier => `claude-opus-5-${tier}`));
-		if (!collapsed) throw new Error("claude-opus-5 did not collapse");
-		const model = buildModel(collapsed);
-		expect(model.thinking?.effortRouting).toEqual(collapsed.thinking?.effortRouting);
-		expect(resolveWireModelId(model, Effort.High)).toBe("claude-opus-5-high");
-		expect(resolveWireModelId(model, Effort.Max)).toBe("claude-opus-5-max");
-
-		// Dropped route (partial family) falls back to requestModelId.
-		const [partial] = collapseDevin(["claude-opus-5-low"]);
-		expect(partial && wire(partial, Effort.High)).toBe("claude-opus-5-low");
-		// Models without routing serialize their own id.
-		expect(wire(pairSpec("kimi-k2"), Effort.High)).toBe("kimi-k2");
-	});
-});
+describe("resolveWireModelId", () => {});
 
 describe("merge-point collapsing (resolveProviderModels)", () => {
 	async function tempDb(): Promise<string> {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "variant-collapse-"));
 		return path.join(dir, "models.db");
 	}
-
-	it("converges stale static raw ids with collapsed dynamic results", async () => {
-		const cacheDbPath = await tempDb();
-		const staticModels = ["claude-opus-5-low", "claude-opus-5-high", "standalone-model"].map(id =>
-			devinMemberSpec(id),
-		);
-		const liveCollapsed = collapseDevin(["claude-opus-5-low", "claude-opus-5-high"]);
-		const resolve = (dynamic: ModelSpec[] | null) =>
-			resolveProviderModels(
-				{ providerId: "devin", staticModels, fetchDynamicModels: () => Promise.resolve(dynamic), cacheDbPath },
-				"online",
-			);
-
-		expect(ids((await resolve(liveCollapsed)).models)).toEqual(["claude-opus-5", "standalone-model"]);
-		// The cache snapshot written above is collapsed too: a later resolve
-		// whose dynamic fetch fails must not resurrect raw ids.
-		const offline = await resolve(null);
-		expect(offline.models.filter(m => m.id.startsWith("claude-opus-5")).map(m => m.id)).toEqual(["claude-opus-5"]);
-	});
 
 	it("collapses X/X-thinking pairs for providers without a hand table", async () => {
 		const result = await resolveProviderModels(

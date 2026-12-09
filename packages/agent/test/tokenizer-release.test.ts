@@ -58,8 +58,8 @@ async function liveAfterGc(refs: WeakRef<object>[]): Promise<number> {
 
 test.each([
 	["no model", null],
-	["a Claude model", bundled("anthropic", "claude-opus-5-5")],
-	["an OpenAI model", bundled("openai", "gpt-5.6")],
+	["a Claude model", bundled("github-copilot", "claude-opus-5.5")],
+	["an OpenAI model", bundled("github-copilot", "gpt-5.6-sol")],
 ] as const)("collects a Tokenizer for %s once nobody holds it", async (_case, model) => {
 	// One survivor is allowed: the conservative stack scan can pin the last object dropped.
 	expect(await liveAfterGc(countedTokenizerRefs(model))).toBeLessThanOrEqual(1);

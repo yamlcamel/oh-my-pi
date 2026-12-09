@@ -21,14 +21,14 @@ For GitHub issues, pull requests, and CI, use the [GitHub integration](/docs/git
 
 ## Search the web
 
-Web search works with no setup. Ask for the evidence you need:
+Web search runs on the built-in search of your chat model: Claude models use Anthropic's web search tool, and GPT-5 and later models on the Responses API use OpenAI's. It uses the same account as the model, for example your GitHub Copilot login. Ask for the evidence you need:
 
 ```text
 Find the release note that introduced the Node.js permission model for network access.
 Use primary sources, quote the sentence, and link it.
 ```
 
-omp runs a chain of search engines and moves to the next one when an engine fails or takes longer than 60 seconds. The default chain needs no API key: it starts with Parallel, then your session model's own built-in search (when the model has one), then Exa, Firecrawl, and a set of scraped public engines.
+By default omp searches through your session model (or a cheaper search model from the same provider, when the catalog names one). If a search fails or takes longer than 60 seconds, omp moves to the next model in the chain.
 
 The search understands these operators:
 
@@ -38,66 +38,44 @@ The search understands these operators:
 | `after:2026-01-01`, `before:2026-06-30` | Limit by date |
 | `inurl:`, `intitle:`, `filetype:` | Match the URL, the title, or a file type |
 | `"exact phrase"`, `-term`, `OR` | Phrase match, exclusion, alternatives |
-| `site:news.ycombinator.com` | Search Hacker News stories and comments |
-| `site:x.com`, `from:<handle>` | Search X posts. Needs a connected xAI account. |
 
 Search results are evidence, not truth. Ask omp to prefer primary sources and to link every claim. Search cannot see pages behind your logins; use your own Chrome for those.
 
-### Choose the search engine
+### Choose the search model
 
-Search engines are models in the `web` role. A role is a named slot that tells omp which model to use for one kind of work; see [Models & roles](/docs/roles). Set the first engine with `modelRoles.web` and the engines to try after it with `retry.fallbackChains.web`:
+Search models are models in the `web` role. A role is a named slot that tells omp which model to use for one kind of work; see [Models & roles](/docs/roles). Set the first model with `modelRoles.web` and the models to try after it with `retry.fallbackChains.web`:
 
 ```yaml
 modelRoles:
-  web: web/exa
+  web: github-copilot/claude-sonnet-4.5
 retry:
   fallbackChains:
     web:
-      - web/brave
-      - web/duckduckgo
+      - github-copilot/gpt-6.1-sol
 ```
 
-Leave the fallback chain unset to keep the built-in order. Set it to `[]` for no fallbacks. You can also put a chat model that has built-in search in the `web` role.
+Leave the fallback chain unset to keep the built-in default, `web/hosted` (your session model). Set it to `[]` for no fallbacks.
 
-| Engine | What it needs |
+| Model | Search it uses |
 | --- | --- |
-| `web/parallel`, `web/exa`, `web/firecrawl` | Nothing. With `PARALLEL_API_KEY`, `EXA_API_KEY` (or `/login exa`), or `FIRECRAWL_API_KEY`, omp uses your account instead of the keyless endpoint. |
-| `web/hosted` | Nothing. It is your session model's own built-in search. |
-| `web/startpage`, `web/duckduckgo`, `web/ecosia`, `web/google`, `web/mojeek` | Nothing. omp reads the public results page. |
-| `web/public` | Nothing. It combines the public engines above. |
-| `web/hackernews` | Nothing. omp uses it automatically for `site:news.ycombinator.com`. |
-| `web/perplexity` | `PERPLEXITY_API_KEY`, or sign in with `/login perplexity` |
-| `web/brave` | `BRAVE_API_KEY` |
-| `web/tavily` | `TAVILY_API_KEY` |
-| `web/kagi` | `KAGI_API_KEY` |
-| `web/jina` | `JINA_API_KEY` |
-| `web/tinyfish` | `TINYFISH_API_KEY` |
-| `web/keenable` | `KEENABLE_API_KEY` |
-| `web/sofya` | `SOFYA_API_KEY` |
-| `web/zai` | `ZAI_API_KEY` |
-| `web/deepseek` | `DEEPSEEK_API_KEY` |
-| `web/kimi` | `MOONSHOT_SEARCH_API_KEY` or `KIMI_SEARCH_API_KEY` |
-| `web/ollama` | `OLLAMA_CLOUD_API_KEY` |
-| `web/searxng` | Your own SearXNG instance: `searxng.endpoint` or `SEARXNG_ENDPOINT` |
-
-Run `omp models --kind search` to list the engines your install knows.
+| `web/hosted` | Your session model's own built-in search. |
+| Claude models (for example `github-copilot/claude-sonnet-4.5`) | Anthropic web search |
+| GPT-5 and later on the Responses API (for example `github-copilot/gpt-6.1-sol`) | OpenAI web search |
 
 ### Search settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `web_search.enabled` | `true` | Turns web search on or off. |
-| `providers.webKeyless` | `true` | Lets search and URL reading use third-party services you have no account with. Turn it off to use only services you configured. |
-| `providers.webSearchTimeoutSeconds` | `60` | How long omp waits for one engine before trying the next. Maximum 300. |
-| `searxng.endpoint` | unset | Base URL of your SearXNG instance. |
+| `providers.webSearchTimeoutSeconds` | `60` | How long omp waits for one model before trying the next. Maximum 300. |
 
 ### Search from the shell
 
-`omp search` runs one search without starting a session. `omp q` and `omp web-search` are the same command.
+`omp search` runs one search without starting a session. `omp q` and `omp web-search` are the same command. Without `--model`, it searches through your configured `default` model.
 
 ```sh
 omp search "current Bun release" --limit 5
-omp search --model web/duckduckgo --recency week "postgres 18 logical replication"
+omp search --model github-copilot/gpt-6.1-sol --recency week "postgres 18 logical replication"
 ```
 
 `--recency` takes `day`, `week`, `month`, or `year`.
@@ -110,12 +88,11 @@ Give omp the URL:
 Read https://example.com/security.pdf and list the supported encryption algorithms.
 ```
 
-omp fetches the page and turns it into clean text. PDFs and other documents are converted too. Reading is fast and keeps no state, but it does not run the page's JavaScript and it does not use your browser's cookies. If a page comes back empty or incomplete, ask omp to open it in a browser.
+omp fetches the page itself and turns it into clean text. PDFs and other documents are converted too. Reading is fast and keeps no state, but it does not run the page's JavaScript and it does not use your browser's cookies. If a page comes back empty or incomplete, ask omp to open it in a browser.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `fetch.enabled` | `true` | Lets omp read URLs. |
-| `providers.fetch` | `auto` | Which reader fetches pages. `auto` tries omp's built-in reader first, then Parallel, Firecrawl, and Jina. `local` uses only the built-in reader. `parallel` needs `PARALLEL_API_KEY`, `firecrawl` needs `FIRECRAWL_API_KEY`, and `jina` works with or without `JINA_API_KEY`. |
 
 ## Drive a browser
 
@@ -254,8 +231,8 @@ Web pages are untrusted input. Text on a page cannot change your request. Write 
 
 | Symptom | Fix |
 | --- | --- |
-| Search fails on every engine | Check that `web_search.enabled` is on. If `providers.webKeyless` is off, configure at least one engine with a key. |
-| Search is slow | A slow engine holds the chain for up to 60 seconds. Put a faster engine first in `modelRoles.web`, or lower `providers.webSearchTimeoutSeconds`. |
+| Search fails or reports no search model | Check that `web_search.enabled` is on and that your session model is a Claude model or a GPT-5+ model on the Responses API, or set `modelRoles.web` to one. |
+| Search is slow | A slow model holds the chain for up to 60 seconds. Put a faster model first in `modelRoles.web`, or lower `providers.webSearchTimeoutSeconds`. |
 | A page reads as empty | The page needs JavaScript or a login. Ask omp to open it in a browser. |
 | **Browser capability is disabled (enable in settings)** | Turn on `browser.enabled`. |
 | `/browser visible` shows no window for an open tab | Outside macOS the visible browser is Chromium, and it appears the next time omp opens a tab. Ask omp to reopen the page. |

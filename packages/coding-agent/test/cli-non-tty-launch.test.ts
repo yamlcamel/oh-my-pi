@@ -14,8 +14,8 @@ const NOT_A_TTY = `Error: ${TTY_ERROR}, but stdin is not a TTY.`;
 const BAD_MODE = 'Error: Invalid --mode value: "bogus"';
 const BAD_THINKING = 'Error: Invalid --thinking value: "bogus"';
 const NO_UI = "--no-ui requires --mode rpc";
-const NO_API_KEY = "No API key found for anthropic.";
-const MODEL_ARGS = ["--provider", "anthropic", "--model", "claude-sonnet-4-5"];
+const NO_API_KEY = "No API key found for github-copilot.";
+const MODEL_ARGS = ["--provider", "github-copilot", "--model", "claude-sonnet-4.5"];
 
 interface LaunchRun {
 	exitCode: number;

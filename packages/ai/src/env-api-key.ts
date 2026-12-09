@@ -10,22 +10,11 @@ import { PROVIDER_REGISTRY } from "./registry";
 
 type KeyResolver = string | (() => string | undefined);
 
-const LEGACY_ENV_KEYS: Record<string, KeyResolver> = {
-	// Non-provider / search-tool keys and API-name keys not modeled as registry provider defs.
-	"azure-openai-responses": "AZURE_OPENAI_API_KEY",
-	jina: "JINA_API_KEY",
-	brave: "BRAVE_API_KEY",
-	tinyfish: "TINYFISH_API_KEY",
-	keenable: "KEENABLE_API_KEY",
-	sofya: "SOFYA_API_KEY",
-	firecrawl: "FIRECRAWL_API_KEY",
-};
-
 /**
  * Env fallbacks derived from the catalog provider entries (`env` in
  * `providers/<id>.kdl`) — the single source for plain provider env-var names.
  * Registry defs override with computed resolvers (Foundry/ADC/Bedrock
- * probes); legacy non-provider keys merge last.
+ * probes).
  */
 const CATALOG_ENTRY_ENV_KEYS = Object.values(providerEntries()).flatMap(provider => {
 	const envVars = provider.envVars;
@@ -41,7 +30,6 @@ const serviceProviderMap: Record<string, KeyResolver> = {
 			provider.envKeys != null ? [[provider.id, provider.envKeys] as [string, KeyResolver]] : [],
 		),
 	),
-	...LEGACY_ENV_KEYS,
 };
 
 /**

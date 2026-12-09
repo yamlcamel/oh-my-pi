@@ -251,7 +251,7 @@ describe("LiveSessionController with a caller-owned peer", () => {
 		const session = new LiveSessionController({
 			session: {
 				modelRegistry: { authStorage: {} },
-				settings: Settings.isolated(),
+				settings: Settings.isolated({ "live.endpoint": "http://127.0.0.1:8080/v1" }),
 				sessionId: "s1",
 				sessionManager: { getSessionId: () => "s1" },
 				subscribe: (listener: (event: AgentSessionEvent) => void) => {

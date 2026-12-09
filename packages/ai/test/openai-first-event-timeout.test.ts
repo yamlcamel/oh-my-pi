@@ -1,41 +1,34 @@
 import { describe, expect, it, vi } from "bun:test";
-import { streamAzureOpenAIResponses } from "@oh-my-pi/pi-ai/providers/azure-openai-responses";
 import { streamOpenAICompletions } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { streamSimple } from "@oh-my-pi/pi-ai/stream";
-import type { Context, FetchImpl, Model, OptionsForApi, SimpleStreamOptions } from "@oh-my-pi/pi-ai/types";
+import type { Context, FetchImpl, Model, OptionsForApi } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { waitForDelayOrAbort } from "./helpers";
 
-const openAIResponsesModel = getBundledModel("openai", "gpt-5-mini") as Model<"openai-responses">;
-const openAICompletionsModel = {
-	...(getBundledModel("openai", "gpt-4o-mini") as Model<"openai-completions">),
-	api: "openai-completions",
-} satisfies Model<"openai-completions">;
-const azureOpenAIResponsesModel: Model<"azure-openai-responses"> = buildModel({
+const openAIResponsesModel: Model<"openai-responses"> = buildModel({
 	id: "gpt-5-mini",
 	name: "GPT-5 Mini",
-	api: "azure-openai-responses",
-	provider: "azure",
-	baseUrl: "https://example.openai.azure.com/openai/v1",
+	api: "openai-responses",
+	provider: "openai",
+	baseUrl: "https://api.openai.com/v1",
 	reasoning: false,
 	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 400000,
 	maxTokens: 128000,
 });
-const ollamaChatModel: Model<"ollama-chat"> = buildModel({
-	id: "llama-local",
-	name: "llama-local",
-	api: "ollama-chat",
-	provider: "ollama",
-	baseUrl: "http://127.0.0.1:11434",
+const openAICompletionsModel: Model<"openai-completions"> = buildModel({
+	id: "gpt-4o-mini",
+	name: "GPT-4o Mini",
+	api: "openai-completions",
+	provider: "openai",
+	baseUrl: "https://api.openai.com/v1",
 	reasoning: false,
 	input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 128000,
-	maxTokens: 8192,
+	maxTokens: 16384,
 });
 
 function baseContext(): Context {
@@ -177,41 +170,18 @@ function createOpenAICompletionsSuccessResponse(modelId: string): Response {
 	]);
 }
 
-function createOllamaChatSuccessResponse(): Response {
-	return new Response(
-		`${JSON.stringify({ message: { content: "Hello delayed" }, done: false })}\n${JSON.stringify({
-			done: true,
-			done_reason: "stop",
-			prompt_eval_count: 5,
-			eval_count: 2,
-		})}\n`,
-		{ status: 200 },
-	);
-}
-
 const key = { apiKey: "test-key" };
 const responses = (options: OptionsForApi<"openai-responses">) =>
 	streamOpenAIResponses(openAIResponsesModel, baseContext(), { ...key, ...options }).result();
 const completions = (options: OptionsForApi<"openai-completions">) =>
 	streamOpenAICompletions(openAICompletionsModel, baseContext(), { ...key, ...options }).result();
-const azure = (options: OptionsForApi<"azure-openai-responses">) =>
-	streamAzureOpenAIResponses(azureOpenAIResponsesModel, baseContext(), {
-		...key,
-		azureBaseUrl: azureOpenAIResponsesModel.baseUrl,
-		azureApiVersion: "v1",
-		...options,
-	}).result();
-const ollama = (options: SimpleStreamOptions) =>
-	streamSimple(ollamaChatModel, baseContext(), { ...key, ...options }).result();
 const completionsSse = () => createOpenAICompletionsSuccessResponse(openAICompletionsModel.id);
 const firstTimeout = (name: string) => `${name} stream timed out while waiting for the first event`;
 const idleTimeout = (name: string) => `${name} stream stalled while waiting for the next event`;
 const openAI = "OpenAI responses";
-const azureAI = "Azure OpenAI responses";
 const providers = [
 	[openAI, responses, responsesSse],
 	["OpenAI completions", completions, completionsSse],
-	[azureAI, azure, responsesSse],
 ] as const;
 
 function expectDelayedText(result: { stopReason: string; content: unknown[] }) {
@@ -283,16 +253,7 @@ describe("OpenAI-family first-event timeouts", () => {
 		});
 	});
 
-	it("lets PI_OPENAI_STREAM_IDLE_TIMEOUT_MS widen native Ollama request setup", async () => {
-		await withTimeoutEnvironment("PI_OPENAI_STREAM_IDLE_TIMEOUT_MS", async () => {
-			expectDelayedText(await ollama({ fetch: createDelayedFetch(30, createOllamaChatSuccessResponse) }));
-		});
-	});
-
-	it.each([
-		[openAI, responses],
-		[azureAI, azure],
-	] as const)("ignores no-progress events on %s", async (name, run) => {
+	it.each([[openAI, responses]] as const)("ignores no-progress events on %s", async (name, run) => {
 		const result = await run({
 			streamFirstEventTimeoutMs: 1_000,
 			streamIdleTimeoutMs: 20,
@@ -363,10 +324,7 @@ describe("OpenAI-family first-event timeouts", () => {
 		}
 	});
 
-	it.each([
-		[openAI, responses],
-		[azureAI, azure],
-	] as const)("rejects premature SSE closure on %s", async (name, run) => {
+	it.each([[openAI, responses]] as const)("rejects premature SSE closure on %s", async (name, run) => {
 		const result = await run({ fetch: async () => responsesSse("eof") });
 		expect(result).toMatchObject({
 			stopReason: "error",
