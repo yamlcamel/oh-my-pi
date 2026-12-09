@@ -1,22 +1,12 @@
 /**
- * Local protocol between an interactive session and the `omp stream` process
- * in the same working directory.
+ * Screen frames a session emits and session recordings (`recording.ts`) persist.
  *
- * Transport: newline-delimited JSON over the native IPC endpoint at
- * {@link streamSocketEndpoint}. The streamer assigns each connected session a
- * wire pane id and forwards the session's frames as `StreamPaneFrame`s; the
- * session never learns about other panes or the stream server.
- *
- * Rows are already normalized and redacted when they cross this socket (see
- * `paint-encoder.ts`); the streamer is a pure multiplexer. The same screen
- * frames are persisted by session recordings (`recording.ts`).
+ * Rows are already normalized and redacted (see `paint-encoder.ts`).
  */
 import { type } from "@oh-my-pi/omptype";
-import { STREAM_HISTORY_LIMIT, type StreamChatMessage, type StreamRow } from "@oh-my-pi/pi-wire";
+import { STREAM_HISTORY_LIMIT, type StreamRow } from "@oh-my-pi/pi-wire";
 
-export const STREAM_LOCAL_PROTO = 1;
-
-/** Session → streamer. `hello` is the first frame on the socket. */
+/** Session screen frames. `hello` opens a recording. */
 export type StreamSessionFrame =
 	| { t: "hello"; proto: number; sessionId: string; title: string; cols: number; rows: number }
 	| { t: "resize"; cols: number; rows: number }
@@ -37,20 +27,8 @@ export interface StreamScreen {
 	viewport: StreamRow[];
 }
 
-/** Streamer → session. `welcome` answers `hello`; `bye` precedes an orderly close. */
-export type StreamStreamerFrame =
-	| { t: "welcome"; proto: number; channel: string; url: string }
-	| { t: "viewers"; n: number }
-	| { t: "chat"; msg: StreamChatMessage }
-	| { t: "bye"; reason: string };
-
-/** Longest line the streamer accepts from a session; a peer exceeding it is dropped. */
-export const MAX_LOCAL_LINE_BYTES = 4 * 1024 * 1024;
-
 /**
- * Apply one screen frame to a materialized screen. Shared by the streamer's
- * reconnect-replay state and recording playback so both reconstruct identical
- * screens from the same frame sequence.
+ * Apply one screen frame to a materialized screen, as recording playback does.
  */
 export function applyScreenFrame(screen: StreamScreen, frame: StreamScreenFrame): void {
 	switch (frame.t) {
@@ -108,7 +86,7 @@ const SessionFrame = type({
 	.or({ t: "'reset'" })
 	.or({ t: "'paused'", paused: "boolean" });
 
-/** Structural validation of an untrusted session frame (socket peer or recording file). */
+/** Structural validation of an untrusted session frame (a recording file). */
 export function isSessionFrame(value: unknown): value is StreamSessionFrame {
 	return SessionFrame.allows(value);
 }

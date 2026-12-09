@@ -1,12 +1,10 @@
 /**
  * Presented terminal frames → stream screen frames.
  *
- * Both consumers of a session's screen — the live `omp stream` publisher and
- * the `/record` recorder — observe the frames the terminal renderer presents
- * ({@link StreamFrameSource}) and need the same thing out of
- * them: rows reduced to the stream-safe ANSI subset, secrets redacted, and the
- * viewport expressed as full snapshots or row patches against what the
- * consumer last emitted. {@link StreamPaintEncoder} owns that pipeline;
+ * The `/record` recorder observes the frames the terminal renderer presents
+ * ({@link StreamFrameSource}) and needs rows reduced to the stream-safe ANSI
+ * subset, secrets redacted, and the viewport expressed as full snapshots or
+ * row patches against what it last emitted. {@link StreamPaintEncoder} owns that pipeline;
  * callers only decide when to drain it and where the frames go.
  */
 import { STREAM_HISTORY_LIMIT, type StreamRow } from "@oh-my-pi/pi-wire";
@@ -32,7 +30,7 @@ export function seedFrame(source: StreamFrameSource): PresentedFrame | undefined
 	return frame && { ...frame, history: [], reset: false };
 }
 
-/** Paint coalescing window between encoder drains; bounds frame rate for live viewers and recordings alike. */
+/** Paint coalescing window between encoder drains; bounds a recording's frame rate. */
 export const STREAM_FLUSH_INTERVAL_MS = 50;
 
 /**

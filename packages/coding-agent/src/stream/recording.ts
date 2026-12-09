@@ -1,9 +1,9 @@
 /**
  * Session recordings (`/record`, `omp play`).
  *
- * A recording is the single-pane `omp stream` feed persisted to disk: the same
- * normalized, redacted screen frames {@link StreamPaintEncoder} produces for
- * live viewers, stamped with their offset from the start of the recording.
+ * A recording is a session's screen persisted to disk: the normalized,
+ * redacted screen frames {@link StreamPaintEncoder} produces, stamped with
+ * their offset from the start of the recording.
  *
  * File format (`.ompcast`, JSON Lines, asciicast-like):
  *
@@ -37,10 +37,6 @@ export interface RecordingHeader {
 	rows: number;
 	title: string;
 	createdAt: string;
-	/** Clip description, set by `omp clip --description`. */
-	description?: string;
-	/** Uploading Stencil username, stamped by the clip server. */
-	owner?: string;
 }
 
 /** One timestamped screen frame; `at` is milliseconds since the recording started. */

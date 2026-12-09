@@ -821,16 +821,8 @@ export function segmentView(
 			);
 		}
 		case "stream": {
-			const live = facts.stream ? [`LIVE ${facts.stream.viewers}`] : [];
-			if (facts.recording) live.push("REC");
-			if (live.length === 0) return null;
-			return view(
-				input,
-				[span(live.join(" "), "thinkingHigh")],
-				[{ t: live.map(badge => `● ${badge}`).join(" "), s: "thinkingHigh" }],
-				"live",
-				"error",
-			);
+			if (!facts.recording) return null;
+			return view(input, [span("REC", "thinkingHigh")], [{ t: "● REC", s: "thinkingHigh" }], "live", "error");
 		}
 		case "vim":
 			return vimSeg(input);

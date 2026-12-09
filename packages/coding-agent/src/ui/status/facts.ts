@@ -176,7 +176,6 @@ export interface StatusFacts {
 		readonly display: "text" | "icon" | "none";
 	};
 	readonly collab?: { readonly role: "host" | "guest"; readonly participantCount: number };
-	readonly stream?: { readonly viewers: number };
 	readonly recording?: boolean;
 	/** Running subagents. */
 	readonly subagents: number;
