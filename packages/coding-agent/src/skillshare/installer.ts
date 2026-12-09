@@ -634,15 +634,11 @@ const CLI_HOOKS: SkillInstallHooks = {
 };
 
 async function withClient(run: (client: SkillshareClient) => Promise<number>): Promise<number> {
-	let client: SkillshareClient | undefined;
 	try {
-		client = await SkillshareClient.create();
-		return await run(client);
+		return await run(await SkillshareClient.create());
 	} catch (error) {
 		process.stderr.write(`${chalk.red("error")} ${errorMessage(error)}\n`);
 		return 1;
-	} finally {
-		client?.close();
 	}
 }
 

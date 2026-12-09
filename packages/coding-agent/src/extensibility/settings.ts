@@ -43,8 +43,7 @@ export const cfgSkillsRegistryUrl = register({
 		tab: "interaction",
 		group: "Skills",
 		label: "Skill Registry",
-		description:
-			"Skillshare registry used by `omp skill` to install, search, and publish skills (https://host[:port])",
+		description: "Skillshare registry used by `omp skill` to install and search skills (https://host[:port])",
 	},
 });
 
