@@ -19,8 +19,8 @@ async function writeSessionFile(includeCost = true): Promise<string> {
 	const message = {
 		role: "assistant",
 		content: [{ type: "text", text: "ok" }],
-		api: "openai-responses",
-		provider: "openai",
+		api: "cursor-agent",
+		provider: "cursor",
 		model: "gpt-5.4",
 		usage: includeCost ? { ...usage, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } : usage,
 		stopReason: "stop",

@@ -373,9 +373,9 @@ describe("buildSessionTrace", () => {
 			parentId,
 			message: {
 				role: "assistant",
-				model: "deepseek-v4-flash",
-				provider: "deepseek",
-				api: "openai-completions",
+				model: "gemini-4-argon",
+				provider: "cursor",
+				api: "cursor-agent",
 				timestamp: 0,
 				stopReason: "stop",
 				content: [],

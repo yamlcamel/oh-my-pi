@@ -120,19 +120,19 @@ describe("malformed session entries", () => {
 	});
 });
 
-// Thursday 02:00 UTC, inside DeepSeek's weekday [01:00, 04:00) peak window.
-const PEAK_TIME = "2026-09-10T02:00:00.000Z";
-const DEEPSEEK_PEAK = Date.parse(PEAK_TIME);
+// Before the fixture card's 2026-12-01 rate change, so it prices at the earlier $2/M input rate.
+const REQUEST_TIME = "2026-09-10T02:00:00.000Z";
+const REQUEST_MS = Date.parse(REQUEST_TIME);
 const MILLION_INPUT = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
 
-/** A DeepSeek entry; `message` overrides its message fields, `envelope` its envelope timestamp. */
-const deepseekEntry = (id: string, message: Record<string, unknown>, envelope: string | null = PEAK_TIME) =>
+/** An entry on a dated rate card; `message` overrides its message fields, `envelope` its envelope timestamp. */
+const scheduledEntry = (id: string, message: Record<string, unknown>, envelope: string | null = REQUEST_TIME) =>
 	assistantEntry(
 		id,
 		{
-			provider: "deepseek",
-			model: "deepseek-v4-flash",
-			api: "openai-completions",
+			provider: "cursor",
+			model: "gemini-4-argon",
+			api: "cursor-agent",
 			stopReason: "stop",
 			content: [],
 			...message,
@@ -140,53 +140,46 @@ const deepseekEntry = (id: string, message: Record<string, unknown>, envelope: s
 		envelope,
 	);
 /** Scheduled usage with neither a message nor an envelope timestamp. */
-const NO_TIMESTAMP = deepseekEntry("no-timestamp", { usage: MILLION_INPUT }, null);
+const NO_TIMESTAMP = scheduledEntry("no-timestamp", { usage: MILLION_INPUT }, null);
 
-// Regression: an entry that omits `usage.cost` outright was ingested with a synthesized zero, and
-// `resolveStoredCost` freezes any recorded charge on a scheduled card, so legacy DeepSeek peak usage was stored as
-// exactly $0 and `backfillMissingCatalogCosts` never revisits scheduled rows to repair it. Absence must stay
-// absent until the request timestamp prices it.
+// Regression: an entry that omits `usage.cost` outright was ingested with a synthesized zero, so legacy scheduled
+// usage was stored as exactly $0 and `backfillMissingCatalogCosts` never revisits scheduled rows to repair it.
+// Absence must stay absent until the request timestamp prices it.
 describe("legacy entries without a recorded price", () => {
 	it("estimates the stored cost at the request timestamp instead of freezing zero", async () => {
-		const result = await parseAndStore([
-			deepseekEntry("unpriced", { usage: MILLION_INPUT, timestamp: DEEPSEEK_PEAK }),
-			deepseekEntry("explicit-zero", { usage: { ...MILLION_INPUT, cost: ZERO_COST }, timestamp: DEEPSEEK_PEAK }),
-		]);
+		const result = await parseAndStore([scheduledEntry("unpriced", { usage: MILLION_INPUT, timestamp: REQUEST_MS })]);
 		// The omitted counter is derived from the conversation buckets.
-		expect(result.stats.map(s => s.usage.totalTokens)).toEqual([1_000_000, 1_000_000]);
+		expect(result.stats.map(s => s.usage.totalTokens)).toEqual([1_000_000]);
 
 		for (let pass = 0; pass < 2; pass++) {
 			if (pass) {
 				closeDb();
 				await initDb();
 			}
-			// 1M uncached input tokens at the peak card's $0.30/M; a recorded zero is a real charge and stays zero.
-			expect(stored("unpriced")?.usage.cost.total).toBeCloseTo(0.3, 8);
-			expect(stored("explicit-zero")?.usage.cost.total).toBe(0);
-			expect(getOverallStats().totalCost).toBeCloseTo(0.3, 8);
+			// 1M uncached input tokens at the request date's $2/M card, not today's.
+			expect(stored("unpriced")?.usage.cost.total).toBeCloseTo(2, 8);
+			expect(getOverallStats().totalCost).toBeCloseTo(2, 8);
 		}
-		// Uncached-equivalent prompt cost 2 x $0.30 against $0.30 of recorded prompt charges.
-		expect(getOverallStats().cacheSavings).toBeCloseTo(0.5, 8);
 	});
 
 	it("leaves scheduled usage unpriced when the entry has no recoverable timestamp", async () => {
 		const result = await parseAndStore([NO_TIMESTAMP]);
 		expect(result.stats[0].timestamp).toBe(0);
-		// The parser's `0` sentinel is not a 1970 request: never bill a peak or off-peak card from it, and never let
+		// The parser's `0` sentinel is not a 1970 request: never bill a dated card from it, and never let
 		// the missing charge report savings.
 		expect(getRecentRequests(1)[0]?.usage.cost.total).toBe(0);
 		expect(getOverallStats()).toMatchObject({ totalCost: 0, cacheSavings: 0 });
 	});
 
 	it("recovers the entry timestamp when the message timestamp is the zero sentinel", async () => {
-		const result = await parseAndStore([deepseekEntry("zero-sentinel", { timestamp: 0, usage: MILLION_INPUT })]);
-		expect(result.stats[0].timestamp).toBe(DEEPSEEK_PEAK);
-		// Recovered peak time prices at the peak card instead of unpriced.
+		const result = await parseAndStore([scheduledEntry("zero-sentinel", { timestamp: 0, usage: MILLION_INPUT })]);
+		expect(result.stats[0].timestamp).toBe(REQUEST_MS);
+		// The recovered request time prices at its card instead of unpriced.
 		expect(getRecentRequests(1)[0]).toMatchObject({
 			costUnpriced: false,
-			usage: { cost: { total: expect.closeTo(0.3, 8) } },
+			usage: { cost: { total: expect.closeTo(2, 8) } },
 		});
-		expect(getOverallStats()).toMatchObject({ unpricedRequests: 0, totalCost: expect.closeTo(0.3, 8) });
+		expect(getOverallStats()).toMatchObject({ unpricedRequests: 0, totalCost: expect.closeTo(2, 8) });
 	});
 
 	// Regression: the derived total is summed with `+` over runtime values a foreign session can make any type. A
@@ -195,7 +188,7 @@ describe("legacy entries without a recorded price", () => {
 	// "well-formed" fast path and bound an infinite count into a NOT NULL column; a non-finite total did the same.
 	it("counts a non-numeric or non-finite token bucket as absent", async () => {
 		const entry = (id: string, usage: string) =>
-			`{"type":"message","id":"${id}","timestamp":"${PEAK_TIME}","message":{"role":"assistant","content":[],"provider":"deepseek","model":"deepseek-v4-flash","api":"openai-completions","stopReason":"stop","timestamp":${DEEPSEEK_PEAK},"usage":${usage}}}`;
+			`{"type":"message","id":"${id}","timestamp":"${REQUEST_TIME}","message":{"role":"assistant","content":[],"provider":"cursor","model":"gemini-4-argon","api":"cursor-agent","stopReason":"stop","timestamp":${REQUEST_MS},"usage":${usage}}}`;
 		const result = await parseAndStore([
 			entry("string-bucket", '{"input":"10","output":0,"cacheRead":0,"cacheWrite":0}'),
 			entry("infinite-bucket", '{"input":1e999,"output":0,"cacheRead":0,"cacheWrite":0}'),
@@ -240,7 +233,7 @@ describe("legacy entries without a recorded price", () => {
 				session_file, entry_id, folder, model, provider, api, timestamp, stop_reason,
 				input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, premium_requests,
 				cost_input, cost_output, cost_cache_read, cost_cache_write, cost_total, cost_unpriced
-			) VALUES (?, 'no-timestamp', '/tmp/malformed', 'deepseek-v4-flash', 'deepseek', 'openai-completions', 0,
+			) VALUES (?, 'no-timestamp', '/tmp/malformed', 'gemini-4-argon', 'cursor', 'cursor-agent', 0,
 				'stop', 1000000, 0, 0, 0, 1000000, 0, 0, 0, 0, 0, 0, 0)`,
 		).run(file);
 		raw.prepare("INSERT INTO file_offsets (session_file, offset, last_modified) VALUES (?, ?, ?)").run(

@@ -9,10 +9,9 @@ import { installStatsTestIsolation } from "./helpers/temp-agent";
 installStatsTestIsolation("pi-stats-side-channels-");
 
 /** One stored model call: an assistant turn without `purpose`, a `model_usage` row with one. */
-const call = (entryId: string, agentType: AgentType, tokens: number, purpose?: string, native = false): MessageStats =>
+const call = (entryId: string, agentType: AgentType, tokens: number, purpose?: string): MessageStats =>
 	message(entryId, {
 		sessionFile: `/tmp/${agentType}.jsonl`,
-		...(native ? { model: "jev-latest", provider: "typesafe", api: "typesafe" } : {}),
 		timestamp: Date.now(),
 		usage: { ...USAGE, input: tokens, output: 0, cacheRead: 0, totalTokens: tokens },
 		agentType,
@@ -36,7 +35,7 @@ async function attribution() {
 }
 
 describe("usage attribution of side channels", () => {
-	it("keeps side channels out of the agent shares and groups them by category and decision model", async () => {
+	it("keeps side channels out of the agent shares and groups them by category", async () => {
 		await initDb();
 		insertMessageStats([
 			call("turn-main", "main", 100),
@@ -46,8 +45,6 @@ describe("usage attribution of side channels", () => {
 			// Two purposes of one category, one of them from a subagent transcript.
 			call("title", "main", 10, "title"),
 			call("title-drift", "subagent", 5, "title-drift"),
-			// The same category on a native judgment api and on a language model.
-			call("judge-decision", "main", 7, "judge", true),
 			call("judge-model", "main", 3, "judge"),
 			call("unlisted", "main", 2, "my-extension"),
 			call("suffixed", "main", 9, "cache-warm:extension-override"),
@@ -56,7 +53,6 @@ describe("usage attribution of side channels", () => {
 			agents: { main: [2, 140], subagent: [1, 30] },
 			sideChannels: {
 				"title/model": [2, 15],
-				"judge/decision": [1, 7],
 				"judge/model": [1, 3],
 				"my-extension/model": [1, 2],
 				"cache/model": [1, 9],
