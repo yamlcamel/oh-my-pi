@@ -54,7 +54,6 @@ export type IdleMaintenanceSession = SessionSettleState &
 		| "getTodoPhases"
 		| "runIdleCompaction"
 		| "promptCacheEntry"
-		| "isSpotlightCompactionAvailable"
 		| "runEphemeralTurn"
 	>;
 
@@ -213,7 +212,7 @@ export class IdleMaintenance {
 
 	/**
 	 * Start the idle compaction delay when the shared idle gate authorizes an
-	 * immediate warm-prefix run. Prefix-free methods (`spotlight`, `shake`,
+	 * immediate warm-prefix run. Prefix-free methods (`shake`,
 	 * `smolscan`, `snapcompact`) skip the idle timer and run on cold resumption.
 	 */
 	#armCompaction(): void {
@@ -224,7 +223,6 @@ export class IdleMaintenance {
 			settings: cfgCompaction.get(this.#session.settings),
 			contextTokens: this.#contextTokens(),
 			promptCacheEntry: this.#session.promptCacheEntry,
-			spotlightAvailable: this.#session.isSpotlightCompactionAvailable(),
 		});
 		if (!decision.shouldRun || decision.mode !== "idle-timer") return;
 		this.#compactionTimer = setTimeout(() => this.#onCompactionDue(), decision.delayMs);
@@ -248,7 +246,6 @@ export class IdleMaintenance {
 			settings: cfgCompaction.get(this.#session.settings),
 			contextTokens: this.#contextTokens(),
 			promptCacheEntry: this.#session.promptCacheEntry,
-			spotlightAvailable: this.#session.isSpotlightCompactionAvailable(),
 		});
 		if (!decision.shouldRun) return;
 		this.#complete(pending, "compaction");

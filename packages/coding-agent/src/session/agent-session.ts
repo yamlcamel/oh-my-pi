@@ -64,7 +64,6 @@ import type {
 	Message,
 	MessageAttribution,
 	Model,
-	ProviderResponseMetadata,
 	ProviderSessionState,
 	ServiceTier,
 	ServiceTierByFamily,
@@ -536,9 +535,7 @@ import {
 	type SessionHandoffHost,
 	type ShakeMode,
 	type ShakeResult,
-	type SpotlightRanker,
 } from "./compaction";
-import { spotlightSessionAccess } from "../spotlight/access";
 import type { IdleCompactionTrigger } from "./transcript/idle-compaction-marker";
 import {
 	COMPACTION_CHECK_NONE,
@@ -3520,7 +3517,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			getContextBreakdown: options => this.getContextBreakdown(options),
 			getContextUsage: options => this.getContextUsage(options),
 			getPromptCacheStatus: nowMs => this.getPromptCacheStatus(nowMs),
-			isSpotlightCompactionAvailable: () => this.isSpotlightCompactionAvailable(),
 			shake: (mode, options) => this.shake(mode, options),
 			dropImages: () => this.dropImages(),
 			generateHandoffDocument: (customInstructions, options) =>
@@ -8741,14 +8737,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#inLogContext(() => this.#maintenance.shake(mode, opts));
 	}
 
-	/** Contextually compact the session against a followup query via Spotlight-ranked progressive trimming. */
-	compactSpotlight(
-		query?: string,
-		opts: { targetTokens?: number; signal?: AbortSignal; spotlightClient?: SpotlightRanker } = {},
-	): Promise<ShakeResult> {
-		return this.#inLogContext(() => this.#maintenance.compactSpotlight(query, opts));
-	}
-
 	/** Compact the active session history. */
 	compact(customInstructions?: string, options?: CompactOptions): Promise<CompactionResult> {
 		return this.#inLogContext(() => this.#maintenance.compact(customInstructions, options));
@@ -8757,26 +8745,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Cancel active context maintenance, preserving an optional source reason. */
 	abortCompaction(reason?: unknown): void {
 		void this.#maintenance.abortCompaction(reason);
-	}
-
-	/**
-	 * Whether Spotlight compaction may run for this session (policy allows
-	 * Spotlight, Stencil auth is configured, and the account is not denied).
-	 */
-	isSpotlightCompactionAvailable(): boolean {
-		return (
-			spotlightSessionAccess(this.settings, this.#modelRegistry.authStorage, this.model?.provider) !== "unavailable"
-		);
-	}
-
-	/**
-	 * Whether `/compact` offers its `spotlight` mode: only once Spotlight is known to serve this session's Stencil
-	 * account. An account not known yet gets one background probe whose answer settles it for the next ask.
-	 */
-	offersSpotlightCompaction(): boolean {
-		const access = spotlightSessionAccess(this.settings, this.#modelRegistry.authStorage, this.model?.provider);
-		if (access === "unknown") this.#maintenance.probeSpotlightAccess();
-		return access === "granted";
 	}
 
 	/** Trigger idle compaction through the automatic maintenance flow. */

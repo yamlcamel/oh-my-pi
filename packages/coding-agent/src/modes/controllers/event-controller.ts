@@ -3293,13 +3293,11 @@ export class EventController {
 					? "Auto-handoff"
 					: event.action === "shake"
 						? "Auto-shake"
-						: event.action === "spotlight"
-							? "Auto-spotlight"
-							: event.action === "smolscan"
-								? "Auto-smolscan"
-								: event.action === "snapcompact"
-									? "Auto-snapcompact"
-									: "Auto context-full maintenance";
+						: event.action === "smolscan"
+							? "Auto-smolscan"
+							: event.action === "snapcompact"
+								? "Auto-snapcompact"
+								: "Auto context-full maintenance";
 		return {
 			label: `${reasonText}${actionLabel}…`,
 			startedAt: Date.now(),
@@ -3373,7 +3371,6 @@ export class EventController {
 		const isHandoffAction = event.action === "handoff";
 		const isRemoteAction = event.action === "remote";
 		const isShakeAction = event.action === "shake";
-		const isSpotlightAction = event.action === "spotlight";
 		const isSmolscanAction = event.action === "smolscan";
 		const isSnapcompactAction = event.action === "snapcompact";
 		if (event.aborted) {
@@ -3384,15 +3381,13 @@ export class EventController {
 						? "Auto server compaction cancelled"
 						: isShakeAction
 							? "Auto-shake cancelled"
-							: isSpotlightAction
-								? "Auto-spotlight cancelled"
-								: isSmolscanAction
-									? "Auto-smolscan cancelled"
-									: isSnapcompactAction
-										? "Auto-snapcompact cancelled"
-										: "Auto context-full maintenance cancelled",
+							: isSmolscanAction
+								? "Auto-smolscan cancelled"
+								: isSnapcompactAction
+									? "Auto-snapcompact cancelled"
+									: "Auto context-full maintenance cancelled",
 			);
-		} else if (isShakeAction || isSpotlightAction) {
+		} else if (isShakeAction) {
 			// Shake produces no CompactionResult; rebuild on success, suppress benign skips.
 			// The fallback path (`errorMessage` set, `skipped` false) means shake reclaimed
 			// some tokens before deciding the threshold still wasn't cleared — rebuild so

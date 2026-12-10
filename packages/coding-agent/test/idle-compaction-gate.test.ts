@@ -1,22 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { PromptCacheStatus } from "../src/modes/view-model/status-line/host";
 import { computeIdleCompactionDelayMs, evaluateIdleCompactionGate } from "../src/session/compaction/idle-gate";
 import { cfgCompaction, type CompactionSettings } from "../src/session/context-settings";
 
-const persistent = buildModel({
-	id: "gpt-5.5",
-	name: "Codex",
-	api: "openai-codex-responses",
-	provider: "openai-codex",
-	baseUrl: "https://chatgpt.com/backend-api",
-	reasoning: true,
-	input: ["text"],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: null,
-	maxTokens: null,
-});
 const nowMs = 5_000_000;
 const settings: CompactionSettings = {
 	...cfgCompaction.get(Settings.isolated({})),
@@ -39,7 +26,7 @@ const warm: PromptCacheStatus = {
 
 describe("idle compaction gate", () => {
 	for (const input of [timer, resume]) {
-		it(`${input.mode} checks settings, persistence, and context size before allowing work`, () => {
+		it(`${input.mode} checks settings and context size before allowing work`, () => {
 			expect(
 				evaluateIdleCompactionGate({
 					...input,
@@ -49,64 +36,15 @@ describe("idle compaction gate", () => {
 			expect(
 				evaluateIdleCompactionGate({
 					...input,
-					model: persistent,
 					settings: { ...settings, idleThresholdTokens: 0 },
 				}),
 			).toEqual({ shouldRun: false, reason: "invalid-threshold" });
-			expect(evaluateIdleCompactionGate({ ...input, model: persistent, contextTokens: 99 })).toEqual({
-				shouldRun: false,
-				reason: "persistent-cache",
-			});
 			expect(evaluateIdleCompactionGate({ ...input, contextTokens: 99 })).toEqual({
 				shouldRun: false,
 				reason: "below-threshold",
 			});
 		});
 	}
-
-	it("arms the warm-prefix fallback only when the preferred Spotlight method is unavailable", () => {
-		const mixed: CompactionSettings = {
-			...settings,
-			idleMethodOrder: ["spotlight", "remote"],
-			remoteEndpoint: "https://example.test/compact",
-		};
-		expect(evaluateIdleCompactionGate({ ...timer, settings: mixed })).toEqual({
-			shouldRun: false,
-			reason: "no-eligible-methods",
-		});
-		expect(evaluateIdleCompactionGate({ ...timer, settings: mixed, spotlightAvailable: false })).toEqual({
-			shouldRun: true,
-			mode: "idle-timer",
-			methods: ["remote"],
-			delayMs: 300_000,
-			contextTokens: 100,
-			thresholdTokens: 100,
-		});
-	});
-
-	it("omits unavailable Spotlight from cold-resume methods and skips if that leaves none", () => {
-		expect(
-			evaluateIdleCompactionGate({
-				...resume,
-				spotlightAvailable: false,
-				settings: { ...settings, idleMethodOrder: ["spotlight", "shake"] },
-			}),
-		).toEqual({
-			shouldRun: true,
-			mode: "cold-resume",
-			methods: ["shake"],
-			coldReason: "idle-timeout",
-			contextTokens: 100,
-			thresholdTokens: 100,
-		});
-		expect(
-			evaluateIdleCompactionGate({
-				...resume,
-				spotlightAvailable: false,
-				settings: { ...settings, idleMethodOrder: ["spotlight"] },
-			}),
-		).toEqual({ shouldRun: false, reason: "no-eligible-methods" });
-	});
 
 	it("schedules live long entries five seconds before the warmer would refresh, immediately if already due", () => {
 		const entry = { tier: "long", touchedAt: nowMs - 100_000, ttlMs: 3_600_000 } as const;

@@ -24,7 +24,6 @@ import {
 	calculateContextTokens,
 	canReplayRemoteCompaction,
 	canReplayRemoteCompactionFrom,
-	collectAllShakeRegions,
 	COMPACTION_RECOVERY_BAND,
 	compact,
 	compactionContextTokens,
@@ -72,10 +71,6 @@ import { resolvePromptCacheLookback } from "@oh-my-pi/pi-catalog/compat/prompt-c
 import { modelsAreEqual } from "@oh-my-pi/pi-catalog/models";
 import type { CatalogPolicyInputs } from "@oh-my-pi/pi-catalog/types";
 import { isRecord, logger, prompt, toError, withLoopPhase } from "@oh-my-pi/pi-utils";
-import { createSpotlightClient } from "../spotlight/access";
-import type { SpotlightClient } from "../spotlight/client";
-import { cfgSpotlightThinking } from "../spotlight/settings";
-import { StencilCredential } from "../stencil/credential";
 import * as snapcompact from "@oh-my-pi/snapcompact";
 import * as fs from "node:fs/promises";
 import { writeArtifact } from "./artifacts";
@@ -98,25 +93,21 @@ import type { ContextUsageBreakdown } from "./agent-session-types";
 import type { CacheBridgeEstimate, CacheBridgeOutcome } from "./cache-warmer";
 import {
 	canUseRemoteCompaction,
-	type CompactionAvailabilityContext,
 	type CompactionMethod,
 	countShakenItems,
 	DEFAULT_COMPACTION_METHOD_ORDER,
-	DEFAULT_SPOTLIGHT_COMPACT_TARGET_TOKENS,
+	DEFAULT_SHAKE_COMPACT_TARGET_TOKENS,
 	evaluateIdleCompactionGate,
 	findCompactMode,
 	formatShakeSummary,
 	type HandoffGenerationOptions,
 	isCompactionMethodUsable,
-	rankShakeRegionsWithSpotlight,
 	resolveCompactionMethodOrder,
 	resolveMethodSettings,
 	resolveSpeculationMethod,
 	runSmolscanCompaction,
 	type ShakeMode,
 	type ShakeResult,
-	type SpotlightCompactionRankResult,
-	type SpotlightRanker,
 } from "./compaction";
 import {
 	formatIdleCompactionLabel,
@@ -272,10 +263,9 @@ function hasUsableCompactionMethod(
 	model: Model | undefined,
 	settings: CompactionSettings,
 	excludeMedia = false,
-	availability?: CompactionAvailabilityContext,
 ): boolean {
 	return resolveCompactionMethodOrder(settings.methodOrder).some(candidate =>
-		isCompactionMethodUsable(candidate, reason, model, settings, excludeMedia, availability),
+		isCompactionMethodUsable(candidate, reason, model, settings, excludeMedia),
 	);
 }
 
@@ -616,8 +606,6 @@ export interface SessionMaintenanceHost {
 	getContextUsage(options?: { contextWindow?: number }): ContextUsage | undefined;
 	/** Prompt-cache status for the active model (used by the shared cold-resumption idle gate). */
 	getPromptCacheStatus(nowMs?: number): PromptCacheStatus | undefined;
-	/** Whether Spotlight compaction has policy permission, Stencil auth, and no active denial. */
-	isSpotlightCompactionAvailable(): boolean;
 	shake(mode: ShakeMode, options?: SessionShakeOptions): Promise<ShakeResult>;
 	dropImages(): Promise<{ removed: number; tokensFreed: number }>;
 	generateHandoffDocument(
@@ -656,18 +644,6 @@ export interface SessionShakeOptions {
 	requireArtifact?: boolean;
 	isCurrent?: () => boolean;
 	toolResultsOnly?: boolean;
-	/** Followup query or focus text used when ranking regions with Spotlight. */
-	query?: string;
-	/** Rank eligible regions with Spotlight before progressive trimming. */
-	useSpotlight?: boolean;
-	/**
-	 * When true alongside `useSpotlight`, abort without mutating history if
-	 * Spotlight cannot rank (missing Stencil auth, 403 waitlisted/forbidden,
-	 * policy block, or error) so callers can skip to the next compaction method.
-	 */
-	requireSpotlight?: boolean;
-	/** Optional Spotlight ranker override (used by tests and callers reusing an existing client). */
-	spotlightClient?: SpotlightRanker;
 }
 
 /** How a model reads a snapcompact archive: whether it may read reasoning and whether it takes images. */
@@ -799,8 +775,6 @@ export class SessionMaintenance {
 	#incompleteRecoveryAttempts = 0;
 	/** Latest rollover boundary that already received its pre-threshold notebook reminder. */
 	#experimentalNotesReminderBoundaryId: string | undefined;
-	/** The {@link probeSpotlightAccess} request in flight. */
-	#spotlightProbe: Promise<void> | undefined;
 	/** Each archive's no-reasoning view, rendered (or failed closed) once per compaction entry. */
 	readonly #withoutThinkingViews = new WeakMap<CompactionEntry, Promise<snapcompact.ArchiveView>>();
 	/** Each archive's text view for readers of text in place of frames, keyed by reader, model and text budget
@@ -1267,49 +1241,12 @@ export class SessionMaintenance {
 			thinkingSavings: message => this.#thinkingSavings(message, wire) ?? 0,
 		});
 
-		// Pre-check candidate eligibility before paying for Spotlight ranking or artifact allocation.
+		// Pre-check candidate eligibility before artifact allocation.
 		const probePlan = planProgressiveShake(branchEntries, this.#tokenizer, config, {
 			toolResultsOnly: opts.toolResultsOnly,
 		});
 		if (probePlan.items.length === 0) {
 			return { mode, toolResultsDropped: 0, blocksDropped: 0, tokensFreed: 0 };
-		}
-
-		let ranking: SpotlightCompactionRankResult | undefined;
-		if (opts.useSpotlight) {
-			const boundaryIndex =
-				config.keepBoundaryId === undefined
-					? 0
-					: Math.max(
-							0,
-							branchEntries.findIndex(entry => entry.id === config.keepBoundaryId),
-						);
-			let candidates = collectAllShakeRegions(branchEntries, this.#tokenizer, config);
-			if (opts.toolResultsOnly) candidates = candidates.filter(region => region.kind === "toolResult");
-			let ownedClient: SpotlightClient | undefined;
-			const client = opts.spotlightClient ?? (ownedClient = this.#spotlightClient());
-			try {
-				ranking = await rankShakeRegionsWithSpotlight(branchEntries, candidates, {
-					client,
-					query: opts.query,
-					boundaryIndex,
-					thinking: cfgSpotlightThinking.get(this.#host.settings),
-					signal: opts.signal,
-				});
-			} finally {
-				await ownedClient?.close();
-			}
-			assertCurrent();
-			if (opts.requireSpotlight && !ranking.usedSpotlight) {
-				return {
-					mode,
-					toolResultsDropped: 0,
-					blocksDropped: 0,
-					tokensFreed: 0,
-					usedSpotlight: false,
-					spotlightFallbackCause: ranking.fallbackCause,
-				};
-			}
 		}
 
 		let reservedArtifact: { id?: string; path?: string } = {};
@@ -1321,7 +1258,6 @@ export class SessionMaintenance {
 		let artifactId = reservedArtifact.id;
 		const buildPlan = (id: string | undefined) =>
 			planProgressiveShake(branchEntries, this.#tokenizer, config, {
-				scores: ranking?.scores,
 				artifactId: id,
 				toolResultsOnly: opts.toolResultsOnly,
 			});
@@ -1413,40 +1349,7 @@ export class SessionMaintenance {
 			thinkingBlocksDropped: plan.thinkingBlocksDropped,
 			tokensFreed: plan.tokensFreed,
 			artifactId,
-			...(ranking
-				? {
-						usedSpotlight: ranking.usedSpotlight,
-						spotlightMs: ranking.ms,
-						spotlightCostUsd: ranking.costUsd,
-						spotlightFallbackCause: ranking.fallbackCause,
-					}
-				: {}),
 		};
-	}
-
-	/**
-	 * A Spotlight client on the session's Stencil credential and model provider; the caller closes it. Ranks contextual
-	 * compaction and backs {@link probeSpotlightAccess}.
-	 */
-	#spotlightClient(): SpotlightClient {
-		return createSpotlightClient(this.#host.settings, {
-			sessionProvider: () => this.#model?.provider,
-			credential: new StencilCredential(this.#host.modelRegistry.authStorage),
-			timeoutMs: 30_000,
-		});
-	}
-
-	/**
-	 * Settles, in the background and at most once at a time, whether Spotlight serves the session's Stencil account
-	 * ({@link SpotlightClient.probeAccess}). Called by `/compact` while that is unknown.
-	 */
-	probeSpotlightAccess(): void {
-		if (this.#spotlightProbe) return;
-		const client = this.#spotlightClient();
-		this.#spotlightProbe = client.probeAccess().finally(() => {
-			client.close();
-			this.#spotlightProbe = undefined;
-		});
 	}
 
 	/** Provider replay state for {@link #thinkingSavings}, read once per shake pass. */
@@ -1480,15 +1383,6 @@ export class SessionMaintenance {
 		return Math.max(0, before - after);
 	}
 
-	/** Whether Spotlight compaction has policy permission, Stencil auth, and no active denial. */
-	#isSpotlightAvailable(): boolean {
-		return this.#host.isSpotlightCompactionAvailable();
-	}
-
-	#availability(): CompactionAvailabilityContext {
-		return { spotlightAvailable: this.#isSpotlightAvailable() };
-	}
-
 	/** Persist and surface a display-only transcript marker for a completed idle compaction. */
 	#appendIdleCompactionMarker(info: IdleCompactionMarkerInfo): void {
 		const label = formatIdleCompactionLabel(info);
@@ -1513,32 +1407,6 @@ export class SessionMaintenance {
 				true,
 			),
 		);
-	}
-
-	/**
-	 * Contextually compact the active session branch against `query` using
-	 * Spotlight-ranked progressive trimming until estimated context fits under
-	 * `targetTokens` (defaulting to `compaction.spotlightTargetTokens`).
-	 */
-	async compactSpotlight(
-		query?: string,
-		opts: {
-			targetTokens?: number;
-			signal?: AbortSignal;
-			spotlightClient?: SpotlightRanker;
-			requireSpotlight?: boolean;
-		} = {},
-	): Promise<ShakeResult> {
-		const targetTokens =
-			opts.targetTokens ?? this.#compactionSettings.spotlightTargetTokens ?? DEFAULT_SPOTLIGHT_COMPACT_TARGET_TOKENS;
-		return await this.shake("elide", {
-			config: { ...AGGRESSIVE_SHAKE_CONFIG, targetTokens },
-			query,
-			useSpotlight: true,
-			requireSpotlight: opts.requireSpotlight,
-			signal: opts.signal,
-			spotlightClient: opts.spotlightClient,
-		});
 	}
 
 	/** One-shot, artifact-backed mechanical reduction for a pre-output Responses body-read timeout. */
@@ -1744,8 +1612,6 @@ export class SessionMaintenance {
 			const handoffForReader = !compactMode && !!readerModel && this.overrunsNativeCompaction(readerModel);
 			if (handoffForReader) methods = ["handoff", ...methods.filter(method => method !== "handoff")];
 			const explicitSnapcompact = compactMode?.name === "snapcompact";
-			const explicitSpotlight = compactMode?.name === "spotlight";
-			const spotlightAvailable = this.#isSpotlightAvailable();
 			const runsManually = (method: CompactionMethod): boolean => {
 				switch (method) {
 					case "remote":
@@ -1761,8 +1627,6 @@ export class SessionMaintenance {
 						return compactMode?.name === "handoff" || handoffForReader;
 					case "shake":
 						return compactMode?.name === "shake";
-					case "spotlight":
-						return explicitSpotlight || spotlightAvailable;
 					case "smolscan":
 						// The `smol` role has no default: without one, `/compact` falls through to a soft
 						// summary, while `/compact smolscan` still reports the missing role.
@@ -1796,43 +1660,17 @@ export class SessionMaintenance {
 				return new Error(`${reason}. Run /compact ${fallback} instead.`);
 			};
 
-			if (selectedMethod === "spotlight" || selectedMethod === "shake") {
+			if (selectedMethod === "shake") {
 				const pathEntries = snapshot?.entries ?? manager.getBranch();
 				const latestCompaction = getLatestCompactionEntry(pathEntries);
 				const beforeTokens = this.#projectCurrentBranchContextTokens();
-				const targetTokens = compactionSettings.spotlightTargetTokens ?? DEFAULT_SPOTLIGHT_COMPACT_TARGET_TOKENS;
-				const result =
-					selectedMethod === "spotlight"
-						? await this.compactSpotlight(customInstructions, {
-								targetTokens,
-								signal: compactionSignal,
-								requireSpotlight: true,
-							})
-						: await this.shake("elide", {
-								config: { ...AGGRESSIVE_SHAKE_CONFIG, targetTokens },
-								signal: compactionSignal,
-							});
-				if (selectedMethod === "spotlight" && result.usedSpotlight === false) {
-					if (!explicitSpotlight && fallbackMethodIndex !== -1) {
-						return finish(
-							await this.compact(
-								customInstructions,
-								options,
-								fallbackMethodIndex,
-								compactionAbortController,
-								markCommitted,
-							),
-						);
-					}
-					const cause = result.spotlightFallbackCause ?? "unavailable";
-					throw new Error(
-						`spotlight compaction requires Stencil auth and Spotlight access (${cause}). Run /compact shake instead.`,
-					);
-				}
+				const targetTokens = compactionSettings.spotlightTargetTokens ?? DEFAULT_SHAKE_COMPACT_TARGET_TOKENS;
+				const result = await this.shake("elide", {
+					config: { ...AGGRESSIVE_SHAKE_CONFIG, targetTokens },
+					signal: compactionSignal,
+				});
 				if (countShakenItems(result) === 0 || result.tokensFreed === 0) {
-					throw new ManualCompactionNoOpError(
-						selectedMethod === "spotlight" ? "Nothing to compact with Spotlight" : "Nothing to shake",
-					);
+					throw new ManualCompactionNoOpError("Nothing to shake");
 				}
 				const compactionResult: CompactionResult = {
 					summary: formatShakeSummary(result),
@@ -1840,7 +1678,6 @@ export class SessionMaintenance {
 					tokensBefore: beforeTokens,
 					details: {
 						method: selectedMethod,
-						usedSpotlight: result.usedSpotlight,
 						tokensFreed: result.tokensFreed,
 						artifactId: result.artifactId,
 						toolResultsDropped: result.toolResultsDropped,
@@ -1878,7 +1715,6 @@ export class SessionMaintenance {
 					fromExtension: false,
 					preserveData: undefined,
 					method: "smolscan",
-					codexCompaction: undefined,
 					advisorResetReason: "manual_compaction",
 				});
 				options?.onComplete?.(smolResult);
@@ -2865,7 +2701,6 @@ export class SessionMaintenance {
 		if (!model) return;
 		const method = resolveSpeculationMethod(model, settings, {
 			skipRemote: this.#remoteSpeculationFailed(model),
-			spotlightAvailable: this.#isSpotlightAvailable(),
 		});
 		if (!method) return;
 		this.#startSpeculationRun(contextTokens, method);
@@ -2937,7 +2772,6 @@ export class SessionMaintenance {
 			{ ...settings, methodOrder },
 			{
 				skipRemote: this.#remoteSpeculationFailed(model),
-				spotlightAvailable: this.#isSpotlightAvailable(),
 			},
 		);
 		return method === "soft" ? undefined : method;
@@ -3021,7 +2855,6 @@ export class SessionMaintenance {
 		if (!model) return false;
 		const method = resolveSpeculationMethod(model, settings, {
 			skipRemote: this.#remoteSpeculationFailed(model),
-			spotlightAvailable: this.#isSpotlightAvailable(),
 		});
 		if (!method) return false;
 		const thresholdTokens = resolveThresholdTokens(contextWindow, settings);
@@ -3493,7 +3326,7 @@ export class SessionMaintenance {
 		if (contextWindow <= 0) return;
 		const compactionSettings = this.#compactionSettings;
 
-		// Deferred prefix-free idle compaction (`spotlight`, `shake`, `smolscan`,
+		// Deferred prefix-free idle compaction (`shake`, `smolscan`,
 		// `snapcompact`) shares the exact same trigger-point & threshold gate as
 		// the immediate idle timer, running here on cold resumption with the user's
 		// actual followup query before the cold request goes out.
@@ -3505,7 +3338,6 @@ export class SessionMaintenance {
 				model,
 				settings: compactionSettings,
 				contextTokens: currentTokens,
-				spotlightAvailable: this.#isSpotlightAvailable(),
 				isUserTurn: options?.isUserTurn === true,
 				promptCacheStatus: this.#host.getPromptCacheStatus(),
 				lastAssistantTimestamp: this.#host.findLastAssistantMessage()?.timestamp,
@@ -3900,7 +3732,6 @@ export class SessionMaintenance {
 					payloadModel,
 					payloadCompactionSettings,
 					excludeMediaForPayloadRejection,
-					this.#availability(),
 				));
 		// A cut point inside the failing turn is not older reclaimable history.
 		// Require a delivered assistant turn in the part being summarized;
@@ -3917,18 +3748,9 @@ export class SessionMaintenance {
 			) === true &&
 			(this.#usesExperimentalContextManagement() ||
 				resolveCompactionMethodOrder(payloadCompactionSettings.methodOrder).some(candidate => {
-					if (
-						!isCompactionMethodUsable(
-							candidate,
-							"overflow",
-							payloadModel,
-							payloadCompactionSettings,
-							true,
-							this.#availability(),
-						)
-					)
+					if (!isCompactionMethodUsable(candidate, "overflow", payloadModel, payloadCompactionSettings, true))
 						return false;
-					if (candidate === "shake" || candidate === "spotlight" || candidate === "smolscan") return true;
+					if (candidate === "shake" || candidate === "smolscan") return true;
 					const preparation = prepareCompaction(
 						payloadBranch,
 						resolveMethodSettings(payloadCompactionSettings, candidate),
@@ -6405,7 +6227,7 @@ export class SessionMaintenance {
 			bridgeSpeculation?: ArmedSpeculation;
 			/** Explicit ordered methods overriding `methodOrder` / `idleMethodOrder` for this pass. */
 			methodsOverride?: CompactionMethod[];
-			/** Followup query forwarded to query-aware methods (`spotlight`, `smolscan`). */
+			/** Followup query forwarded to query-aware methods (`smolscan`). */
 			followupQuery?: string;
 			/** Whether an idle pass came from the immediate timer or deferred cold resumption. */
 			idleTrigger?: IdleCompactionTrigger;
@@ -6441,7 +6263,6 @@ export class SessionMaintenance {
 			);
 		if (methods.length === 0) return COMPACTION_CHECK_NONE;
 		// Whether a method after `index` can still run for this reason on the live model; `skip` excludes one kind.
-		const availability = this.#availability();
 		const laterMethodUsable = (index: number, skip?: CompactionMethod) =>
 			methods
 				.slice(index + 1)
@@ -6454,7 +6275,6 @@ export class SessionMaintenance {
 							this.#model,
 							compactionSettings,
 							options.excludeMediaMethods === true,
-							availability,
 						),
 				);
 		const generation = this.#host.promptGeneration();
@@ -6477,7 +6297,6 @@ export class SessionMaintenance {
 					this.#model,
 					compactionSettings,
 					options.excludeMediaMethods === true,
-					availability,
 				)
 			)
 				continue;
@@ -6518,10 +6337,10 @@ export class SessionMaintenance {
 
 		const effectiveSettings = resolveMethodSettings(compactionSettings, method);
 		const fallbackFromShake = options.fallbackFromShake === true;
-		// Shake and Spotlight trim inline (no remote summary LLM). If they cannot
+		// Shake trims inline (no remote summary LLM). If it cannot
 		// recover enough context, resume from the next configured method instead of
 		// hardcoding a context-full summary.
-		if ((method === "shake" || method === "spotlight") && !armedSpec) {
+		if (method === "shake" && !armedSpec) {
 			const outcome = await this.#runAutoShake(
 				method,
 				reason,
@@ -7755,7 +7574,7 @@ export class SessionMaintenance {
 			purpose: "compaction:smolscan",
 			usageOnly: true,
 		});
-		const targetTokens = this.#compactionSettings.spotlightTargetTokens ?? DEFAULT_SPOTLIGHT_COMPACT_TARGET_TOKENS;
+		const targetTokens = this.#compactionSettings.spotlightTargetTokens ?? DEFAULT_SHAKE_COMPACT_TARGET_TOKENS;
 		return await runSmolscanCompaction({
 			entries: branchEntries,
 			tokenizer: this.#tokenizer,
@@ -7823,7 +7642,6 @@ export class SessionMaintenance {
 				details: result.details,
 				preserveData: undefined,
 				fromExtension: false,
-				codexCompaction: undefined,
 				method: "smolscan",
 				action: "smolscan",
 				reason,
@@ -7869,7 +7687,7 @@ export class SessionMaintenance {
 	}
 
 	async #runAutoShake(
-		action: "shake" | "spotlight",
+		action: "shake",
 		reason: "overflow" | "threshold" | "idle" | "incomplete",
 		willRetry: boolean,
 		generation: number,
@@ -7888,13 +7706,8 @@ export class SessionMaintenance {
 		const signal = controller.signal;
 		try {
 			await this.#emitLifecycleEvent({ type: "auto_compaction_start", reason, action }, false);
-			const targetTokens = this.#compactionSettings.spotlightTargetTokens ?? DEFAULT_SPOTLIGHT_COMPACT_TARGET_TOKENS;
-			const shakeConfig =
-				action === "spotlight"
-					? { ...AGGRESSIVE_SHAKE_CONFIG, targetTokens }
-					: reason === "idle"
-						? { ...AGGRESSIVE_SHAKE_CONFIG, targetTokens }
-						: DEFAULT_SHAKE_CONFIG;
+			const targetTokens = this.#compactionSettings.spotlightTargetTokens ?? DEFAULT_SHAKE_COMPACT_TARGET_TOKENS;
+			const shakeConfig = reason === "idle" ? { ...AGGRESSIVE_SHAKE_CONFIG, targetTokens } : DEFAULT_SHAKE_CONFIG;
 			const tokensBefore =
 				typeof triggerContextTokens === "number" && Number.isFinite(triggerContextTokens)
 					? Math.max(0, Math.round(triggerContextTokens))
@@ -7902,9 +7715,6 @@ export class SessionMaintenance {
 			const result = await this.#host.shake("elide", {
 				config: shakeConfig,
 				signal,
-				useSpotlight: action === "spotlight",
-				requireSpotlight: action === "spotlight",
-				query: action === "spotlight" ? followupQuery : undefined,
 			});
 			if (signal.aborted) {
 				await this.#emitLifecycleEvent(
@@ -7954,23 +7764,13 @@ export class SessionMaintenance {
 					stillOverThreshold = shouldCompact(postShakeTokens, contextWindow, compactionSettings);
 				}
 			}
-			const spotlightFailed = action === "spotlight" && result.usedSpotlight === false;
-			const spotlightUnavailable = spotlightFailed && !this.#isSpotlightAvailable();
 			const shouldFallBack =
-				spotlightFailed ||
 				(reason === "idle" && !reclaimed) ||
 				(reason !== "idle" && ((reason === "overflow" && !reclaimed) || stillOverThreshold));
 			if (shouldFallBack) {
-				const label = action === "spotlight" ? "Auto-spotlight" : "Auto-shake";
-				// Auth/privilege skips (missing Stencil login, 403 waitlisted/forbidden, offline policy)
-				// advance quietly to the next method without warning spam, matching how `find` skips Spotlight.
-				const errorMessage = spotlightUnavailable
-					? undefined
-					: spotlightFailed
-						? `${label} unavailable (${result.spotlightFallbackCause ?? "error"}); trying the next preferred compaction method.`
-						: reclaimed
-							? `${label} reclaimed ~${result.tokensFreed} tokens but context is still above the threshold; trying the next preferred compaction method.`
-							: `${label} found nothing eligible to drop; trying the next preferred compaction method.`;
+				const errorMessage = reclaimed
+					? `Auto-shake reclaimed ~${result.tokensFreed} tokens but context is still above the threshold; trying the next preferred compaction method.`
+					: "Auto-shake found nothing eligible to drop; trying the next preferred compaction method.";
 				await this.#emitLifecycleEvent(
 					{
 						type: "auto_compaction_end",

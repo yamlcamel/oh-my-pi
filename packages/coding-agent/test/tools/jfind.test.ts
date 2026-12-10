@@ -410,7 +410,7 @@ describe("jfind cascade", () => {
 	});
 
 	/** Cascades over `body` as one explicitly named file; verification hits passages naming the owner. */
-	async function namedFile(body: string, spotlight?: CascadeSpotlight) {
+	async function namedFile(body: string) {
 		const dir = await tree({ "authority.md": body });
 		const judge = new FakeJudge((request, key) =>
 			waveOf(request) === "file" &&
@@ -424,7 +424,6 @@ describe("jfind cascade", () => {
 			query: "who is in charge of the quarterly rollout?",
 			extraKeywords: [],
 			judge,
-			spotlight,
 			includeHidden: false,
 		});
 		return { judge, search };
@@ -435,10 +434,8 @@ describe("jfind cascade", () => {
 		const body = Array.from({ length: 30 }, (_, i) =>
 			i === 29 ? "The Production Planning team signs off on the release." : `section ${i}: ${"x".repeat(4090)}`,
 		).join("\n");
-		const { spotlight, requests } = fakeSpotlight(() => []);
-		const { judge, search } = await namedFile(body, spotlight);
+		const { judge, search } = await namedFile(body);
 		const result = await search;
-		expect(requests).toHaveLength(0);
 		expect(result.hits).toHaveLength(1);
 		expect(result.hits[0]!.contentScore).toBe(0.9);
 		expect(judge.requests.every(request => waveOf(request) === "file")).toBe(true);
@@ -672,8 +669,8 @@ describe("jfind cascade", () => {
 	});
 
 	it("reads the files the judge's filename ranking scores highest", async () => {
-		const dir = await fillerTree();
-		// The judge favors low-numbered files.
+		const dir = await fillerTree(180);
+		// The judge should find 127, not 179: only its top 128 lexical candidates are sent.
 		const judge = new FakeJudge((request, key) => {
 			if (waveOf(request) !== "tree") return 0.1;
 			const name = new RegExp(`${key} (filler\\d+\\.ts)`).exec(String(stateOf(request).tree))![1]!;
@@ -681,8 +678,15 @@ describe("jfind cascade", () => {
 		});
 		const result = await cascade(dir, { judge });
 
-		expect(countWave(judge, "tree")).toBe(1);
-		expect(result.ranking.read).toEqual(Array.from({ length: 20 }, (_, i) => `filler${i}.ts`));
+		const batches = judge.requests.filter(request => waveOf(request) === "tree");
+		expect(batches.map(batch => Object.keys(batch.questions).length)).toEqual([64, 64]);
+		expect(result.ranking.read).toEqual([
+			fillerName(0),
+			fillerName(1),
+			...Array.from({ length: 18 }, (_, i) => fillerName(127 - i)),
+		]);
+		expect(result.ranking).toMatchObject({ ranker: "judge", candidates: 128 });
+		expect(result.stats.judged).toBe(128);
 		expect(result.stats.failures).toEqual([]);
 		expect(result.coverage).toBe("complete");
 	});

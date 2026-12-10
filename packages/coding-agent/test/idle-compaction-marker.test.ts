@@ -16,7 +16,7 @@ describe("idle compaction marker", () => {
 	test("validates persisted details before rendering", () => {
 		expect(isIdleCompactionMarkerInfo(info)).toBe(true);
 		expect(
-			isIdleCompactionMarkerInfo({ ...info, tokensAfter: 0, tokensFreed: 280000, fallbackFrom: "spotlight" }),
+			isIdleCompactionMarkerInfo({ ...info, tokensAfter: 0, tokensFreed: 280000, fallbackFrom: "smolscan" }),
 		).toBe(true);
 		for (const value of [
 			null,
@@ -32,8 +32,8 @@ describe("idle compaction marker", () => {
 	});
 	test("labels cold resume with the actual method and before/after counts when known", () => {
 		expect(
-			formatIdleCompactionLabel({ ...info, fallbackFrom: "spotlight", tokensAfter: 0, tokensFreed: 280000 }),
-		).toBe("cold-resume compact (shake, fallback from spotlight) · 280K → 0 tokens");
+			formatIdleCompactionLabel({ ...info, fallbackFrom: "smolscan", tokensAfter: 0, tokensFreed: 280000 }),
+		).toBe("cold-resume compact (shake, fallback from smolscan) · 280K → 0 tokens");
 	});
 	test("uses freed tokens when no before/after comparison is available", () => {
 		expect(

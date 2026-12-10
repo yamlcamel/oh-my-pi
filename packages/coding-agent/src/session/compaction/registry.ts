@@ -13,7 +13,6 @@ import type { CompactionSettings } from "../context-settings";
 import type {
 	AutoCompactionReason,
 	CompactMode,
-	CompactionAvailabilityContext,
 	CompactionMethod,
 	CompactionMethodDef,
 	ParsedCompactArgs,
@@ -54,17 +53,6 @@ export const COMPACTION_METHOD_DEFS: readonly CompactionMethodDef[] = [
 		engineStrategy: "handoff",
 		background: true,
 		manualOverrides: { methodOrder: ["handoff"] },
-	},
-	{
-		value: "spotlight",
-		label: "Spotlight",
-		description:
-			"Rank conversation context against the followup query with Spotlight and progressively trim to budget",
-		modeDescription: "Rank context against a followup query with Spotlight and progressively trim to budget",
-		requiresWarmPrefix: false,
-		autoAction: "spotlight",
-		engineStrategy: "spotlight",
-		manualOverrides: { methodOrder: ["spotlight"] },
 	},
 	{
 		value: "shake",
@@ -116,14 +104,13 @@ export const DEFAULT_COMPACTION_METHOD_ORDER: CompactionMethod[] = [
 	"remote",
 	"snapcompact",
 	"handoff",
-	"spotlight",
 	"shake",
 	"smolscan",
 	"soft",
 ];
 
 /** Default idle-compaction order: prefix-free methods run on cold resumption rather than on an idle timer. */
-export const DEFAULT_IDLE_COMPACTION_METHOD_ORDER: CompactionMethod[] = ["spotlight", "shake"];
+export const DEFAULT_IDLE_COMPACTION_METHOD_ORDER: CompactionMethod[] = ["shake"];
 
 /** Look up the canonical {@link CompactionMethodDef} for `method`. */
 export function getCompactionMethodDef(method: CompactionMethod): CompactionMethodDef {
@@ -187,7 +174,6 @@ export function isCompactionMethodUsable(
 	model: Model | undefined,
 	settings: CompactionSettings,
 	excludeMedia = false,
-	availability?: CompactionAvailabilityContext,
 ): boolean {
 	switch (candidate) {
 		case "remote":
@@ -196,8 +182,6 @@ export function isCompactionMethodUsable(
 			return !excludeMedia && model !== undefined && sendsImageInputOnWire(model);
 		case "handoff":
 			return reason !== "overflow";
-		case "spotlight":
-			return availability?.spotlightAvailable !== false;
 		case "shake":
 		case "smolscan":
 		case "soft":
@@ -225,15 +209,9 @@ export interface IdleCompactionPlan {
  * Partition `compaction.idleMethodOrder` into warm-prefix (idle-timer) and
  * prefix-free (cold-resumption) methods for `model`.
  */
-export function resolveIdleCompactionPlan(
-	model: Model | undefined,
-	settings: CompactionSettings,
-	availability?: CompactionAvailabilityContext,
-): IdleCompactionPlan {
+export function resolveIdleCompactionPlan(model: Model | undefined, settings: CompactionSettings): IdleCompactionPlan {
 	const configured = resolveCompactionMethodOrder(settings.idleMethodOrder);
-	const usable = configured.filter(method =>
-		isCompactionMethodUsable(method, "idle", model, settings, false, availability),
-	);
+	const usable = configured.filter(method => isCompactionMethodUsable(method, "idle", model, settings));
 	const warmPrefixMethods = usable.filter(requiresWarmPrefix);
 	const coldResumeMethods = usable.filter(method => !requiresWarmPrefix(method));
 	const first = usable[0];
@@ -247,20 +225,17 @@ export function resolveIdleCompactionPlan(
 
 /**
  * First configured method a threshold pass would run, or undefined when it is
- * local/prefix-free (`snapcompact`/`shake`/`spotlight`/`smolscan`) — those do not
+ * local/prefix-free (`snapcompact`/`shake`/`smolscan`) — those do not
  * speculate against the active model's prefix.
  */
 export function resolveSpeculationMethod(
 	model: Model | null | undefined,
 	settings: CompactionSettings,
-	{ skipRemote = false, spotlightAvailable }: { skipRemote?: boolean; spotlightAvailable?: boolean } = {},
+	{ skipRemote = false }: { skipRemote?: boolean } = {},
 ): "remote" | "handoff" | "soft" | undefined {
 	for (const candidate of resolveCompactionMethodOrder(settings.methodOrder)) {
 		if (skipRemote && candidate === "remote") continue;
-		const available = isCompactionMethodUsable(candidate, "threshold", model ?? undefined, settings, false, {
-			spotlightAvailable,
-		});
-		if (!available) continue;
+		if (!isCompactionMethodUsable(candidate, "threshold", model ?? undefined, settings)) continue;
 		return candidate === "remote" || candidate === "handoff" || candidate === "soft" ? candidate : undefined;
 	}
 	return undefined;

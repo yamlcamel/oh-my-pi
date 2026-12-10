@@ -851,7 +851,7 @@ describe("spotlight shaping of any tool", () => {
 	});
 
 	it("collapses a repeated command after an intervening edit, even when the edit echoed the same rows", async () => {
-		const run = await experimentSession(ranked());
+		const run = await experimentSession();
 		await agentCall(fakeTool("board", BOARD.join("\n")), run, "t1");
 		vi.spyOn(bashExecutor, "executeBash").mockResolvedValue(bashOutput(NEXT_BOARD));
 		const command = new BashTool(run.session);

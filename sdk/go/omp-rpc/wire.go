@@ -3815,7 +3815,6 @@ const (
 	AutoCompactionActionRemote      AutoCompactionAction = "remote"
 	AutoCompactionActionHandoff     AutoCompactionAction = "handoff"
 	AutoCompactionActionShake       AutoCompactionAction = "shake"
-	AutoCompactionActionSpotlight   AutoCompactionAction = "spotlight"
 	AutoCompactionActionSmolscan    AutoCompactionAction = "smolscan"
 	AutoCompactionActionSnapcompact AutoCompactionAction = "snapcompact"
 )
@@ -3826,7 +3825,7 @@ func (v *AutoCompactionAction) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	switch value := AutoCompactionAction(s); value {
-	case AutoCompactionActionContextFull, AutoCompactionActionRemote, AutoCompactionActionHandoff, AutoCompactionActionShake, AutoCompactionActionSpotlight, AutoCompactionActionSmolscan, AutoCompactionActionSnapcompact:
+	case AutoCompactionActionContextFull, AutoCompactionActionRemote, AutoCompactionActionHandoff, AutoCompactionActionShake, AutoCompactionActionSmolscan, AutoCompactionActionSnapcompact:
 		*v = value
 		return nil
 	}

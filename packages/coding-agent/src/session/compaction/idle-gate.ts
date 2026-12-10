@@ -19,7 +19,6 @@ export type IdleCompactionGateInput = {
 	settings: CompactionSettings;
 	contextTokens: number;
 	nowMs?: number;
-	spotlightAvailable?: boolean;
 } & (
 	| { mode: "idle-timer"; promptCacheEntry?: PromptCacheEntry }
 	| {
@@ -72,14 +71,14 @@ export function computeIdleCompactionDelayMs(
 
 /** Determine whether idle compaction should be armed now or run on this returning user turn. */
 export function evaluateIdleCompactionGate(input: IdleCompactionGateInput): IdleCompactionGateDecision {
-	const { model, settings, contextTokens, spotlightAvailable } = input;
+	const { model, settings, contextTokens } = input;
 	const thresholdTokens = settings.idleThresholdTokens;
 	if (!settings.idleEnabled) return { shouldRun: false, reason: "disabled" };
 	if (thresholdTokens <= 0) return { shouldRun: false, reason: "invalid-threshold" };
 	if (model !== undefined && isPromptCachePersistent(model)) return { shouldRun: false, reason: "persistent-cache" };
 	if (contextTokens < thresholdTokens) return { shouldRun: false, reason: "below-threshold" };
 
-	const plan = resolveIdleCompactionPlan(model, settings, { spotlightAvailable });
+	const plan = resolveIdleCompactionPlan(model, settings);
 	if (input.mode === "idle-timer") {
 		if (!plan.armsIdleTimer || plan.warmPrefixMethods.length === 0)
 			return { shouldRun: false, reason: "no-eligible-methods" };

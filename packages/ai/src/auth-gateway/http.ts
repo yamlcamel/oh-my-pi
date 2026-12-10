@@ -398,14 +398,12 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 /**
- * Allow browser uploads with `Content-Encoding` only on the Spotlight route.
+ * CORS headers for the auth-gateway. Currently echoes a wildcard origin; the
+ * request is accepted so future tightening can mirror `Origin` without
+ * threading the request through every caller.
  */
-export function corsHeaders(req: Request): Record<string, string> {
-	const headers = { ...CORS_HEADERS };
-	if (req.method === "OPTIONS" && new URL(req.url).pathname === "/v1/spotlight") {
-		headers["Access-Control-Allow-Headers"] += ", content-encoding";
-	}
-	return headers;
+export function corsHeaders(_req: Request): Record<string, string> {
+	return { ...CORS_HEADERS };
 }
 
 /**
