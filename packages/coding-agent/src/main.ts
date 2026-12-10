@@ -162,8 +162,6 @@ import { cfgGoalEnabled } from "./goals/settings";
 import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "./plan-mode/settings";
 
 import { cfgAdvisorEnabled } from "./advisor/settings";
-import { cfgEvalAutoBackgroundEnabled } from "./eval/settings";
-import { cfgBashAutoBackgroundEnabled, cfgBashReapBackground } from "./exec/settings";
 import { cfgAsyncPrintWake, cfgLaunchPersist, cfgToolsApprovalMode } from "./tools/settings";
 import {
 	cfgAutocompleteMaxVisible,
@@ -311,7 +309,9 @@ async function checkForNewVersion(currentVersion: string): Promise<string | unde
 			({ version } = await getLatestRelease({ timeoutMs: 5_000, channel }));
 		}
 		return Bun.semver.order(version, currentVersion) > 0 ? version : undefined;
-	} catch {
+	} catch (error) {
+		// Offline or a refused (unsigned, forged) build: no notice, but leave a trace.
+		logger.warn("Update check failed", { error: error instanceof Error ? error.message : String(error) });
 		return undefined;
 	}
 }
@@ -964,12 +964,21 @@ async function exitOnSessionResolutionError<T>(fn: () => T | Promise<T>): Promis
 }
 
 function resolveForeignSessionSource(
-	parsed: Pick<Args, "continue" | "fork" | "fromClaude" | "fromCodex" | "noSession" | "resume" | "sessionId">,
+	parsed: Pick<
+		Args,
+		"continue" | "fork" | "fromClaude" | "fromCodex" | "fromAgy" | "noSession" | "resume" | "sessionId"
+	>,
 ): ForeignSessionSource | undefined {
-	if (parsed.fromClaude && parsed.fromCodex) {
-		throw new SessionResolutionError("--from-claude and --from-codex cannot be used together");
+	const requested: ForeignSessionSource[] = [];
+	if (parsed.fromClaude) requested.push("claude");
+	if (parsed.fromCodex) requested.push("codex");
+	if (parsed.fromAgy) requested.push("agy");
+	if (requested.length > 1) {
+		throw new SessionResolutionError(
+			`${requested.map(source => `--from-${source}`).join(" and ")} cannot be used together`,
+		);
 	}
-	const source = parsed.fromClaude ? "claude" : parsed.fromCodex ? "codex" : undefined;
+	const source = requested[0];
 	if (!source) return undefined;
 	if (parsed.noSession) {
 		throw new SessionResolutionError(`--from-${source} requires session persistence`);
@@ -982,8 +991,8 @@ function resolveForeignSessionSource(
 	return source;
 }
 
-function isForeignSessionImport(parsed: Pick<Args, "fromClaude" | "fromCodex">): boolean {
-	return parsed.fromClaude === true || parsed.fromCodex === true;
+function isForeignSessionImport(parsed: Pick<Args, "fromClaude" | "fromCodex" | "fromAgy">): boolean {
+	return parsed.fromClaude === true || parsed.fromCodex === true || parsed.fromAgy === true;
 }
 
 const SESSION_NOT_FOUND_HINT =
@@ -1925,18 +1934,10 @@ export async function runRootCommand(
 			cfgOmitThinking.override(settingsInstance, false);
 		}
 		// Print, RPC and ACP callers outlive the session and use the servers a run leaves, as `nohup cmd &` does.
-		if (!isInteractive) {
-			cfgLaunchPersist.override(settingsInstance, true);
-			cfgBashReapBackground.override(settingsInstance, false);
-		}
+		if (!isInteractive) cfgLaunchPersist.override(settingsInstance, true);
 		if (parsedArgs.hideThinking) cfgHideThinkingBlock.override(settingsInstance, true);
 		if (parsedArgs.advisor) cfgAdvisorEnabled.override(settingsInstance, true);
 		if (parsedArgs.waitAsync) cfgAsyncPrintWake.override(settingsInstance, true);
-		// Without print wake, a promoted job's follow-up never arrives: keep long calls in the foreground (#20971).
-		if (!isInteractive && !isProtocolMode && !cfgAsyncPrintWake.get(settingsInstance)) {
-			cfgBashAutoBackgroundEnabled.override(settingsInstance, false);
-			cfgEvalAutoBackgroundEnabled.override(settingsInstance, false);
-		}
 		if (parsedArgs.externalThinking) cfgExternalThinking.override(settingsInstance, true);
 		if (parsedArgs.spinnerInterval !== undefined) {
 			cfgTuiSpinnerInterval.override(settingsInstance, parsedArgs.spinnerInterval);
@@ -2189,6 +2190,7 @@ export async function runRootCommand(
 				allowSessionModelFallback: isInteractive,
 				settingsApproval: isInteractive,
 				tuiTranscript: isInteractive,
+				backgroundLifecycle: isInteractive ? "interactive" : "externalHost",
 				printMode: !isInteractive && !isProtocolMode,
 				autoTitle: isInteractive,
 				showsTitle: isProtocolMode,

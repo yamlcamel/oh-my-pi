@@ -29,7 +29,6 @@ describe("sdk edit-store session reset", () => {
 	function createSession(): Promise<AgentSession> {
 		const dir = kit.dir.path();
 		const settings = Settings.isolated({
-			"async.enabled": false,
 			"compaction.enabled": false,
 			"todo.enabled": false,
 		});
