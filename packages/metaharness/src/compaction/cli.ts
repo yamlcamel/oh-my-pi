@@ -16,7 +16,7 @@
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { isEnoent } from "@oh-my-pi/pi-utils";
-import { prepareAgentBinaries } from "../tb/agent";
+import { prepareAgentBinaries } from "./agent-binaries";
 import { FreshStart } from "./fresh";
 import { AGENT_WALL_SEC, programBenchTask } from "./programbench";
 import { RemoteHost, shq } from "./remote";

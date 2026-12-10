@@ -35,9 +35,6 @@
 			"path": "./packages/metaharness/src/compaction"
 		},
 		{
-			"path": "./packages/metaharness/src/tb"
-		},
-		{
 			"path": "./packages/metaharness/src/web"
 		},
 		{
