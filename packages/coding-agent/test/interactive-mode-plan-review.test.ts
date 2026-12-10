@@ -479,7 +479,7 @@ describe("InteractiveMode plan review rendering", () => {
 			expect(dispatched).toEqual([]);
 			writer.send({ t: "ui-response", reqId: changed.reqId, value: keep });
 			await settled;
-			expect(dispatched).toEqual([{ prompt: expect.stringContaining(revised), model: "claude-opus-4-6" }]);
+			expect(dispatched).toEqual([{ prompt: expect.stringContaining(revised), model: "claude-opus-5.5" }]);
 			expect(dispatched[0]?.prompt).not.toContain(draft);
 		});
 

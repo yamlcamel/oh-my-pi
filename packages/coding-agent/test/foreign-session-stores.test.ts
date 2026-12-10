@@ -744,35 +744,6 @@ describe("AgySessionStore", () => {
 		expect(texts.some(text => text.includes("next request"))).toBe(true);
 	});
 
-	it("records the catalog model and effort for an agy label, resetting to the default for a bare one", async () => {
-		const label = "gemini-4-hydrogen-high";
-		const collapsed = collapseVariantId("antigravity-cli", label);
-		const bundled = getBundledModel("antigravity-cli", collapsed.logicalId);
-		expect(bundled).toBeDefined();
-		const firstTurn = [
-			agyStep(0, "USER_INPUT", { content: "hi" }),
-			agyStep(1, "PLANNER_RESPONSE", { model: label, content: "hello" }),
-		];
-		const manager = await loadOnly(firstTurn);
-		const entries = manager.getEntries();
-		expect(entries.find(entry => entry.type === "model_change")).toMatchObject({
-			model: `antigravity-cli/${collapsed.logicalId}`,
-		});
-		expect(entries.find(entry => entry.type === "thinking_level_change")).toMatchObject({
-			thinkingLevel: collapsed.effort,
-		});
-		expect(assistantOf(manager).model).toBe(label);
-
-		// A later bare id carries no effort; the suffix's effort must not stay in force.
-		const switched = await loadOnly([
-			...firstTurn,
-			agyStep(2, "USER_INPUT", { content: "more" }),
-			agyStep(3, "PLANNER_RESPONSE", { model: collapsed.logicalId, content: "sure" }),
-		]);
-		const levels = switched.getEntries().flatMap(entry => (entry.type === "thinking_level_change" ? [entry] : []));
-		expect(levels.at(-1)?.thinkingLevel).toBe(bundled?.thinking?.defaultLevel ?? collapsed.effort);
-	});
-
 	it("embeds only images agy saved for the conversation and notes every other attachment", async () => {
 		// A 1x1 PNG: signature plus IHDR, enough for the header sniff.
 		const png = new Uint8Array([

@@ -333,7 +333,7 @@ describe("focused view of a worker-homed agent session", () => {
 
 		await probe.beginRequest("W1");
 		await waitFor(() => remote.requests.live?.frames === 1);
-		expect(remote.requests.live?.provider).toBe("anthropic");
+		expect(remote.requests.live?.provider).toBe("github-copilot");
 		expect(remote.requests.last?.id).toBe(remote.requests.live?.id);
 
 		// F5 on the mirror asks the worker to fail the attempt, instead of failing a local one twice.

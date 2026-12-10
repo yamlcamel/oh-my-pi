@@ -998,7 +998,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	it("adds todo for a prewalk's plan nudge while todo.enabled is off, and /new drops it", async () => {
-		grantAuth("openai");
+		grantAuth("github-copilot");
 		const session = await open({ settings: Settings.isolated({ "todo.enabled": false }) });
 		expect(session.getAllToolNames()).not.toContain("todo");
 		const mock = createMockModel({
@@ -1009,7 +1009,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			requestTools.push((context.tools ?? []).map(tool => tool.name));
 			return mock.stream(model, context, options);
 		};
-		expect(session.armPrewalk(getBundledModel("openai", "gpt-5"))).toBe(true);
+		expect(session.armPrewalk(getBundledModel("github-copilot", "gpt-5"))).toBe(true);
 
 		await session.prompt("trace the sync engine, then fix the stale cursor");
 

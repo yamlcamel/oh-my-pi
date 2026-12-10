@@ -10,7 +10,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/session/compaction";
 
 const tokenizer = new Tokenizer();
-const SMOL_MODEL = getBundledModel("anthropic", "claude-haiku-4-5")!;
+const SMOL_MODEL = getBundledModel("github-copilot", "claude-haiku-4.5")!;
 
 const ZERO_USAGE: Usage = {
 	input: 0,

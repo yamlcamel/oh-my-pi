@@ -54,7 +54,6 @@ it("revives a parked subagent on its prewalk handoff target, keeping its todo li
 			modelRegistry,
 			settings: quietWorkerSettings({
 				"task.agentPrewalk": { task: `${targetSelector}:high` },
-				"async.enabled": false,
 				modelRoles: { default: sourceSelector },
 			}),
 			enableLsp: false,
