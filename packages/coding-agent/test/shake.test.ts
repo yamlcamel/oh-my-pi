@@ -428,9 +428,9 @@ describe("AgentSession shake", () => {
 		});
 
 		it("keeps thinking the Responses request replays from native history", async () => {
-			session.agent.setModel(GLM47);
+			session.agent.setModel(RESPONSES_MODEL);
 			const replayed = nativeTurn(
-				GLM47,
+				RESPONSES_MODEL,
 				"replayed reasoning ".repeat(1_000),
 				"answer",
 				[encryptedReasoning("rs_elide"), answerItem("answer")],
